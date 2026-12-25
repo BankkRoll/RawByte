@@ -7,6 +7,7 @@
 !include LogicLib.nsh
 !include nsDialogs.nsh
 !include WinMessages.nsh
+!include WordFunc.nsh
 
 !define WINDOW_WIDTH 560
 !define MARGIN 32
@@ -36,11 +37,11 @@ Var SecondaryButton
 Var ButtonTop
 
 ; Gives a control a text color (TEXT, QUIET, ON, OFF) on a background (BACK, ON, OFF).
-!macro Paint control text back
+!macro Paint control ink back
   ${If} $Colors == "dark"
-    SetCtlColors ${control} ${DARK_${text}} ${DARK_${back}}
+    SetCtlColors ${control} ${DARK_${ink}} ${DARK_${back}}
   ${ElseIf} $Colors == "light"
-    SetCtlColors ${control} ${LIGHT_${text}} ${LIGHT_${back}}
+    SetCtlColors ${control} ${LIGHT_${ink}} ${LIGHT_${back}}
   ${EndIf}
 !macroend
 !define Paint "!insertmacro Paint"
@@ -62,19 +63,32 @@ Var ButtonTop
 !define Place "!insertmacro Place"
 
 ; Adds text to the page and leaves the control in $R0.
-!macro Text x y width height font color text
+!macro Text x y width height font color words
   ${Place} ${x} ${y} ${width} ${height}
-  ${NSD_CreateLabel} $R1 $R2 $R3 $R4 "${text}"
+  ${NSD_CreateLabel} $R1 $R2 $R3 $R4 "${words}"
   Pop $R0
   SendMessage $R0 ${WM_SETFONT} ${font} 0
   ${Paint} $R0 ${color} BACK
 !macroend
 !define Text "!insertmacro Text"
 
+; Makes a path fit into one line of `length` characters, with "..." for what is left out. The result
+; is only for labels: it has "&&" for "&", which would underline the next letter otherwise.
+!macro Shorten path length out
+  StrCpy $R1 "${path}"
+  StrCpy $R2 0
+  System::Call 'shlwapi::PathCompactPathExW(w .R0, w R1, i ${length}, i 0) i .R2'
+  ${If} $R2 <> 1
+    StrCpy $R0 $R1
+  ${EndIf}
+  ${WordReplace} $R0 "&" "&&" "+" ${out}
+!macroend
+!define Shorten "!insertmacro Shorten"
+
 ; Adds a check box with several lines, so that a screen reader reads all of them as its name.
-!macro Check y height text out
+!macro Check y height words out
   ${Place} ${MARGIN} ${y} ${CONTENT_WIDTH} ${height}
-  ${NSD_CreateCheckBox} $R1 $R2 $R3 $R4 "${text}"
+  ${NSD_CreateCheckBox} $R1 $R2 $R3 $R4 "${words}"
   Pop ${out}
   ; The usual style centers the box, and this bit is the difference between center and top.
   ${NSD_RemoveStyle} ${out} ${BS_BOTTOM}
@@ -93,8 +107,8 @@ Var ButtonTop
   !define /math BIT_Y ${row} * 24
   !define /math BIT_TOP ${BIT_Y} + ${MARGIN}
   ${Place} ${BIT_LEFT} ${BIT_TOP} 10 22
-  ${NSD_CreateLabel} $R1 $R2 $R3 $R4 ""
-  Pop $R0
+  ; Not with nsDialogs, because the progress page is none of its pages.
+  System::Call 'user32::CreateWindowExW(i 0, w "STATIC", w "", i ${WS_CHILD}|${WS_VISIBLE}, i R1, i R2, i R3, i R4, p $Page, p 0, p 0, p 0) p .R0'
   ${If} $Colors == "contrast"
     ShowWindow $R0 ${SW_HIDE}
   ${EndIf}
@@ -153,6 +167,13 @@ Var ButtonTop
 ; Reduces the progress page to a title, a line of text and the bar.
 !macro ShowProgress title
   FindWindow $Page "#32770" "" $HWNDPARENT
+  ; NSIS keeps this page at its usual size, which would cut off the bar.
+  GetDlgItem $R0 $HWNDPARENT 1018
+  System::Call '*(i, i, i, i) p .R9'
+  System::Call 'user32::GetClientRect(p R0, p R9)'
+  System::Call '*$R9(i, i, i .R3, i .R4)'
+  System::Free $R9
+  System::Call 'user32::SetWindowPos(p $Page, p 0, i 0, i 0, i R3, i R4, i 0x14)'
   ${Paint} $Page TEXT BACK
   System::Call 'user32::GetWindow(p $Page, i 5) p .R0'
   ${DoWhile} $R0 P<> 0
@@ -171,10 +192,10 @@ Var ButtonTop
   GetDlgItem $R0 $Page 1006
   System::Call 'user32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x14)'
   SendMessage $R0 ${WM_SETFONT} $TextFont 0
+  ; SS_ENDELLIPSIS: a long line ends with "..." and is not cut without a mark.
+  ${NSD_AddStyle} $R0 0x4000
   ${Paint} $R0 QUIET BACK
-  ${Place} ${MARGIN} 216 ${CONTENT_WIDTH} 4
   GetDlgItem $R0 $Page 1004
-  System::Call 'user32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x14)'
   ${If} $Colors != "contrast"
     System::Call 'uxtheme::SetWindowTheme(p R0, w " ", w " ")'
     ; Without its theme the bar has a sunken edge.
@@ -187,6 +208,10 @@ Var ButtonTop
       SendMessage $R0 ${PBM_SETBKCOLOR} 0 0xEBEBEB
     ${EndIf}
   ${EndIf}
+  ; 0x20 calculates the inside again. The bar would keep the space for its edge otherwise.
+  ${Place} ${MARGIN} 216 ${CONTENT_WIDTH} 4
+  System::Call 'user32::SetWindowPos(p R0, p 0, i R1, i R2, i R3, i R4, i 0x34)'
+  !insertmacro Mark
   !insertmacro Buttons "" "Cancel"
   EnableWindow $SecondaryButton 0
 !macroend

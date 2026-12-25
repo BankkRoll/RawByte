@@ -1,13 +1,15 @@
 //! The Rawbyte desktop shell.
 //!
 //! It opens one window around the bundled interface and remembers how that window looks. It
-//! starts the engine beside it and passes the calls of the interface on. It gives the interface no
-//! access to files, processes or the network.
+//! starts the engine beside it, passes the calls of the interface on, and opens pages of the
+//! website in the browser of the system. It gives the interface no access to files, processes or
+//! the network.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appearance;
 mod confirm;
 mod engine;
+mod pages;
 mod window;
 
 use tauri::RunEvent;
@@ -23,6 +25,7 @@ fn main() -> tauri::Result<()> {
             engine::engine_forecast,
             engine::engine_retry,
             engine::engine_state,
+            pages::open_page,
         ])
         .setup(|app| {
             engine::start(app.handle())?;

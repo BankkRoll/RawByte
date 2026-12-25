@@ -151,6 +151,7 @@ mod tests {
                 "allow-engine-forecast",
                 "allow-engine-retry",
                 "allow-engine-state",
+                "allow-open-page",
                 "allow-save-appearance",
                 "core:event:allow-listen",
                 "core:event:allow-unlisten"

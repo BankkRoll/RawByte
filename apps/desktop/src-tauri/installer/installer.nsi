@@ -90,6 +90,8 @@ Var RemovesSecrets
 Var RemovesAuthority
 Var RemovesProjects
 Var Top
+; The folder of the projects, short enough for a label
+Var ProjectsText
 ; What the uninstaller could not remove
 Var Problems
 
@@ -104,6 +106,7 @@ AllowSkipFiles off
 AutoCloseWindow true
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
+InstProgressFlags smooth
 Icon "{{installer_icon}}"
 UninstallIcon "{{uninstaller_icon}}"
 
@@ -143,7 +146,7 @@ LangString webview2InstallError ${LANG_ENGLISH} "Microsoft Edge WebView2 could n
 LangString webview2AbortError ${LANG_ENGLISH} "${PRODUCTNAME} needs Microsoft Edge WebView2, which could not be installed. Check the internet connection and start this program again."
 
 !insertmacro DefineOpenWindow "" 432
-!insertmacro DefineOpenWindow "un." 592
+!insertmacro DefineOpenWindow "un." 624
 
 Function .onGUIInit
   Call OpenWindow
@@ -334,7 +337,8 @@ Function StartPage
     ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 60 $TextFont QUIET "Version ${VERSION}, for your account only. It needs no administrator rights and changes no proxy or certificate setting."
   ${EndIf}
   ${Text} ${MARGIN} 216 ${CONTENT_WIDTH} 20 $TextFont TEXT "Folder"
-  ${Text} ${MARGIN} 238 376 40 $TextFont QUIET "$INSTDIR"
+  ${Shorten} "$INSTDIR" 47 $R5
+  ${Text} ${MARGIN} 238 376 40 $TextFont QUIET "$R5"
   StrCpy $FolderText $R0
 
   ${If} $Task == "install"
@@ -374,7 +378,8 @@ Function ChangeFolder
       StrCpy $R0 "$R0\${PRODUCTNAME}"
     ${EndIf}
     StrCpy $INSTDIR $R0
-    ${NSD_SetText} $FolderText $INSTDIR
+    ${Shorten} "$INSTDIR" 47 $R5
+    ${NSD_SetText} $FolderText $R5
   ${EndIf}
 FunctionEnd
 
@@ -498,10 +503,10 @@ Function un.onInit
 FunctionEnd
 
 ; Adds one choice to the page when there is something to remove.
-!macro Choice count height text out
+!macro Choice count height words out
   StrCpy ${out} ""
   ${If} ${count} > 0
-    ${Check} $Top ${height} "${text}" ${out}
+    ${Check} $Top ${height} "${words}" ${out}
     IntOp $Top $Top + ${height}
     IntOp $Top $Top + 12
   ${EndIf}
@@ -512,17 +517,21 @@ Function un.StartPage
     Abort
   ${EndIf}
   Call un.FindLeftovers
+  ${Shorten} "${PROJECTS}" 42 $ProjectsText
   !insertmacro StartPage "Uninstall ${PRODUCTNAME}"
-  ${If} "$HasSettings$SecretCount$AuthorityCount$ProjectCount" == "0000"
+  ${If} "$SkippedFolder" != ""
+    ${Shorten} "$SkippedFolder" 60 $R5
+    ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 50 $TextFont QUIET "Only what you tick is deleted with the program, for good. This folder is a link or cannot be read, so it stays in any case:$\r$\n$R5"
+  ${ElseIf} "$HasSettings$SecretCount$AuthorityCount$ProjectCount" == "0000"
     ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 60 $TextFont QUIET "The program is removed. It left no projects, settings, passwords or certificate in this account."
   ${Else}
     ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 44 $TextFont QUIET "The program is removed and your data stays. Tick only what should be deleted as well. This cannot be undone."
   ${EndIf}
   StrCpy $Top 200
   !insertmacro Choice $HasSettings 60 "&Settings$\r$\nAppearance, AI setup and the scopes you confirmed. A project that stays asks for its scope again." $SettingsCheck
-  !insertmacro Choice $SecretCount 60 "Pass&words and keys in Windows ($SecretCount)$\r$\nLogins and API keys. Encrypted projects can never be opened again, even if they stay." $SecretsCheck
+  !insertmacro Choice $SecretCount 78 "Pass&words and keys in Windows ($SecretCount)$\r$\nLogins, API keys and saved project keys. Encrypted projects then open only with their passphrase or recovery key, and without either never." $SecretsCheck
   !insertmacro Choice $AuthorityCount 78 "&Certificate for HTTPS capture$\r$\nWindows asks you to confirm. Its key is deleted too. In Firefox, Java and on other devices, remove the certificate yourself." $AuthorityCheck
-  !insertmacro Choice $ProjectCount 78 "&Projects ($ProjectCount) in ${PROJECTS}$\r$\nAll traffic, findings and evidence in them, for good and not into the Recycle Bin. Projects in other folders stay." $ProjectsCheck
+  !insertmacro Choice $ProjectCount 78 "&Projects ($ProjectCount) in $ProjectsText$\r$\nAll traffic, findings and evidence in them, for good and not into the Recycle Bin. Projects in other folders stay." $ProjectsCheck
   !insertmacro Buttons "&Uninstall" "Cancel"
   nsDialogs::Show
 FunctionEnd
@@ -550,8 +559,8 @@ Function un.Progress
   !insertmacro ShowProgress "Uninstalling ${PRODUCTNAME}"
 FunctionEnd
 
-!macro Report text
-  StrCpy $Problems "$Problems${text}$\r$\n$\r$\n"
+!macro Report words
+  StrCpy $Problems "$Problems${words}$\r$\n$\r$\n"
 !macroend
 
 Section Uninstall
@@ -596,14 +605,15 @@ Section Uninstall
     DetailPrint "Removing the certificate"
     Call un.RemoveAuthorities
     ${If} $AuthorityCount > 0
-      !insertmacro Report "Windows still trusts the certificate. Its key is deleted, so it cannot be used. To remove it, open certmgr.msc and look for $\"Rawbyte Local Authority$\" under Trusted Root Certification Authorities."
+      !insertmacro Report "Windows can still trust the certificate. Its key is deleted, so it cannot be used. To remove it, open certmgr.msc and look for $\"Rawbyte Local Authority$\" under Trusted Root Certification Authorities."
     ${EndIf}
   ${EndIf}
   ${If} $RemovesProjects = 1
     DetailPrint "Deleting projects"
     !insertmacro VisitProjects 1
     ${If} $ProjectCount > 0
-      !insertmacro Report "Some projects could not be deleted completely. Look in ${PROJECTS}."
+      ${Shorten} "${PROJECTS}" 60 $R5
+      !insertmacro Report "Some projects could not be deleted completely. Look in:$\r$\n$R5"
     ${EndIf}
   ${EndIf}
   ${If} $RemovesSecrets = 1
@@ -619,7 +629,7 @@ Section Uninstall
     Push 1
     Call un.VisitSettings
     ${If} $HasSettings = 1
-      !insertmacro Report "Some settings could not be deleted. Look for the folder ${BUNDLEID} in $APPDATA and $LOCALAPPDATA."
+      !insertmacro Report "Some settings could not be deleted. Look for the folder ${BUNDLEID} in %APPDATA% and %LOCALAPPDATA%."
     ${EndIf}
   ${EndIf}
 SectionEnd
@@ -632,8 +642,12 @@ Function un.DonePage
   ${If} $Problems == ""
     !insertmacro StartPage "${PRODUCTNAME} is uninstalled"
     Call un.FindLeftovers
-    ${If} $ProjectCount > 0
-      ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 100 $TextFont QUIET "Your projects are still in ${PROJECTS}. They can contain live passwords and private traffic, so do not leave them there for long."
+    ${If} $SkippedFolder != ""
+      ${Shorten} "$SkippedFolder" 60 $R5
+      ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 100 $TextFont QUIET "This folder is a link or cannot be read, so it is still there. It can contain live passwords and private traffic:$\r$\n$R5"
+    ${ElseIf} $ProjectCount > 0
+      ${Shorten} "${PROJECTS}" 60 $R5
+      ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 120 $TextFont QUIET "Your projects are still here:$\r$\n$R5$\r$\n$\r$\nThey can contain live passwords and private traffic, so do not leave them there for long."
     ${ElseIf} "$HasSettings$SecretCount$AuthorityCount" == "000"
       ${Text} ${MARGIN} 144 ${CONTENT_WIDTH} 100 $TextFont QUIET "Nothing of it is left in the places that ${PRODUCTNAME} uses in this account."
     ${Else}

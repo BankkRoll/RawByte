@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "engine_forecast",
         "engine_retry",
         "engine_state",
+        "open_page",
         "save_appearance",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))?;

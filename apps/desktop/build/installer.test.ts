@@ -36,6 +36,18 @@ it("never ends the engine by force", () => {
   expect(code).not.toMatch(/KillProcess[^\n]*engine/i)
 })
 
+it("gives no macro parameter the name of a constant", () => {
+  // NSIS ignores case, so inside such a macro the parameter silently replaces the constant.
+  const names = (pattern: RegExp) =>
+    [...code.matchAll(pattern)].flatMap(([, found = ""]) =>
+      found.trim().toLowerCase().split(/\s+/)
+    )
+  const constants = new Set(names(/^\s*!define (?:\/\w+ )?(\w+)/gm))
+  const parameters = names(/^\s*!macro \w+ (.+)$/gm)
+  expect(parameters).toContain("folder")
+  expect(parameters.filter((name) => constants.has(name))).toEqual([])
+})
+
 it("has nothing ticked for removal", () => {
   expect(code).not.toMatch(/BM_SETCHECK|NSD_Check\b|NSD_SetState/)
 })
