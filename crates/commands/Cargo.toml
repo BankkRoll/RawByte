@@ -1,0 +1,21 @@
+[package]
+name = "rawbyte-commands"
+description = "Command definitions, permission decisions, approvals, jobs, undo and the activity record."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rawbyte-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

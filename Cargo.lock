@@ -505,6 +505,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawbyte-commands"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rawbyte-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "rawbyte-core"
 version = "0.0.0"
 dependencies = [
@@ -529,6 +540,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawbyte-lab-access"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "serde",
+]
+
+[[package]]
+name = "rawbyte-query"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rawbyte-core",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "rawbyte-secrets"
 version = "0.0.0"
 dependencies = [
@@ -537,6 +566,27 @@ dependencies = [
  "proptest",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "rawbyte-store"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rawbyte-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "rawbyte-transform"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rawbyte-core",
+ "serde",
+ "thiserror",
 ]
 
 [[package]]

@@ -1,0 +1,18 @@
+[package]
+name = "rawbyte-lab-access"
+description = "A deliberately vulnerable multi-tenant web app and its fixed twin."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
