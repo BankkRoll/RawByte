@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.zst binary
+Cargo.lock linguist-generated
+pnpm-lock.yaml linguist-generated
+packages/protocol/src/generated/** linguist-generated
