@@ -1,0 +1,509 @@
+.landing > section {
+  border-bottom-width: 1px;
+}
+
+.landing > section:last-child {
+  border-bottom-width: 0;
+}
+
+.landing h2 {
+  font-size: var(--text-title);
+  line-height: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.opening {
+  padding: 3rem var(--gutter);
+  display: grid;
+  gap: 2rem;
+}
+
+.opening h1 {
+  font-size: clamp(1.625rem, 1.1rem + 2vw, 2.5rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.opening p + p {
+  margin-top: 1rem;
+}
+
+.opening div {
+  color: var(--muted-foreground);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+}
+
+.opening .actions {
+  margin-top: 1.5rem;
+  color: var(--foreground);
+}
+
+.button {
+  height: 2.5rem;
+  padding-inline: 1rem;
+  display: flex;
+  align-items: center;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.intro {
+  padding: 3rem var(--gutter) 2rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.intro > div {
+  /* Puts the first line on the baseline of the larger heading. */
+  padding-top: 0.25rem;
+  max-width: 68ch;
+  color: var(--muted-foreground);
+}
+
+.source-note {
+  padding: 1rem var(--gutter);
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+.showcase,
+.agent {
+  display: grid;
+}
+
+.showcase > *,
+.agent > :first-child {
+  min-width: 0;
+  padding: 3rem var(--gutter);
+}
+
+.showcase > div {
+  padding-bottom: 0;
+}
+
+.showcase figure a {
+  display: block;
+}
+
+html.dark .showcase figure .only-light,
+html:not(.dark) .showcase figure .only-dark {
+  display: none;
+}
+
+.showcase figure img {
+  border-width: 1px;
+}
+
+.showcase figcaption {
+  max-width: 80ch;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+.showcase dl + p {
+  padding-top: 0.75rem;
+  border-top-width: 1px;
+}
+
+:is(.showcase, .agent) h2 + p {
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+}
+
+.showcase dl {
+  margin-top: 1.5rem;
+}
+
+.showcase dl > div {
+  padding-block: 0.75rem;
+  border-top-width: 1px;
+}
+
+.showcase dd {
+  color: var(--muted-foreground);
+}
+
+.agent h3 {
+  margin-top: 2rem;
+}
+
+.agent dt {
+  margin-top: 0.75rem;
+}
+
+.agent dd {
+  color: var(--muted-foreground);
+}
+
+.agent > :last-child {
+  min-width: 0;
+  border-top-width: 1px;
+}
+
+.approvals table {
+  min-width: 52rem;
+}
+
+.approvals th,
+.approvals td {
+  padding: var(--row-padding, 0.5rem) 1rem;
+  border-left-width: 1px;
+}
+
+.approvals th:first-child {
+  padding-left: max(1rem, var(--approvals-start, var(--gutter)));
+  border-left-width: 0;
+  font-weight: 400;
+}
+
+.approvals td {
+  white-space: nowrap;
+}
+
+/* Belongs to the second row of the head, where it is not the start of the line. */
+.approvals thead tr + tr th:first-child {
+  padding-left: 1rem;
+  border-left-width: 1px;
+}
+
+.approvals tbody tr:hover {
+  background: var(--sidebar);
+}
+
+.approvals [data-tone="ask"] {
+  color: var(--warning);
+}
+
+.approvals [data-tone="block"] {
+  color: var(--muted-foreground);
+}
+
+.proof ol {
+  border-top-width: 1px;
+}
+
+.proof li {
+  padding: 1.5rem var(--gutter);
+}
+
+.proof li + li {
+  border-top-width: 1px;
+}
+
+.proof li p {
+  margin-top: 0.25rem;
+  color: var(--muted-foreground);
+}
+
+.split {
+  display: grid;
+}
+
+.split > div {
+  min-width: 0;
+  padding: 3rem var(--gutter);
+}
+
+.split > div + div {
+  border-top-width: 1px;
+}
+
+.split h2 + p {
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+}
+
+.split h4 {
+  margin-top: 2rem;
+  font-weight: 500;
+}
+
+.split code {
+  overflow-wrap: anywhere;
+}
+
+.queries dl,
+.chain {
+  margin-top: 1.5rem;
+  border-top-width: 1px;
+}
+
+.queries dl > div,
+.chain li {
+  padding-block: 0.75rem;
+  border-bottom-width: 1px;
+}
+
+.queries dd,
+.mistake p,
+.chain span,
+.template dt {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+.mistake {
+  margin-top: 1rem;
+}
+
+.mistake mark {
+  background: none;
+  color: var(--scope-expired);
+  text-decoration: underline wavy 1px;
+  text-underline-offset: 0.25rem;
+}
+
+.mistake .fix code {
+  color: var(--foreground);
+  font-size: var(--text-body);
+}
+
+.chain li {
+  display: grid;
+}
+
+.template dt {
+  margin-top: 1rem;
+}
+
+.areas {
+  border-top-width: 1px;
+  display: grid;
+}
+
+.areas li {
+  padding: 0.75rem var(--gutter);
+  display: grid;
+}
+
+.areas li + li {
+  border-top-width: 1px;
+}
+
+.areas li > a {
+  justify-self: start;
+  align-self: start;
+}
+
+.areas li > span {
+  color: var(--muted-foreground);
+}
+
+.packs {
+  padding: 2rem var(--gutter) 3rem;
+  display: grid;
+  gap: 1.5rem 4rem;
+  border-top-width: 1px;
+}
+
+.packs p {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+}
+
+.packs dl > div,
+.free dl > div,
+.download dl > div {
+  padding-block: 0.75rem;
+  border-top-width: 1px;
+}
+
+.packs dd,
+.free dd,
+.download dd > span {
+  color: var(--muted-foreground);
+}
+
+.free,
+.download,
+.permission {
+  align-items: start;
+  padding: 3rem var(--gutter);
+  display: grid;
+  gap: 2rem;
+}
+
+.free p {
+  max-width: 60ch;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+}
+
+.download h2 + p {
+  max-width: 60ch;
+  margin-block: 1rem 1.5rem;
+  color: var(--muted-foreground);
+}
+
+.download dd > * {
+  display: block;
+}
+
+.download dd > a {
+  width: fit-content;
+}
+
+.permission p {
+  max-width: 68ch;
+  font-size: var(--text-large);
+  line-height: 1.75rem;
+}
+
+@media (width >= 48rem) {
+  .proof ol {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .proof li {
+    padding-inline: 1rem;
+  }
+
+  .proof li:first-child {
+    padding-left: var(--gutter);
+  }
+
+  .proof li + li {
+    border-top-width: 0;
+    border-left-width: 1px;
+  }
+
+  .packs dl > div,
+  .free dl > div,
+  .download dl > div {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    gap: 1rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .opening,
+  .intro,
+  .free,
+  .download,
+  .permission {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    column-gap: 4rem;
+  }
+
+  .opening {
+    padding-block: 5rem 4rem;
+  }
+
+  .intro {
+    padding-top: 4rem;
+  }
+
+  .split {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .split > div + div {
+    border-top-width: 0;
+    border-left-width: 1px;
+  }
+
+  .areas {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .areas li {
+    grid-template-columns: 9rem 1fr;
+    column-gap: 1rem;
+  }
+
+  .areas li:nth-child(2) {
+    border-top-width: 0;
+  }
+
+  .areas li:nth-child(even) {
+    border-left-width: 1px;
+  }
+
+  .packs {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+
+@media (width >= 80rem) {
+  .showcase {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  }
+
+  /* The text comes first on narrow screens and stands on the right here. */
+  .showcase figure {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .agent {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  }
+
+  .showcase > div {
+    grid-column: 2;
+    padding-bottom: 3rem;
+  }
+
+  .showcase > div,
+  .agent > :last-child {
+    border-left-width: 1px;
+  }
+
+  .showcase > div,
+  .agent > :first-child {
+    padding-inline: 2rem;
+  }
+
+  .agent > :first-child {
+    padding-left: var(--gutter);
+  }
+
+  .agent > :last-child {
+    border-top-width: 0;
+  }
+
+  .agent {
+    --row-padding: 0.75rem;
+    --approvals-start: 1.5rem;
+  }
+}
+
+@media (width < 48rem) {
+  .approvals table {
+    min-width: 42rem;
+  }
+
+  /* Keeps the action readable while the modes scroll past it. */
+  .approvals tr:not(tr + tr) th:first-child,
+  .approvals tbody th {
+    position: sticky;
+    left: 0;
+    width: 9.5rem;
+    border-right-width: 1px;
+    background: var(--background);
+  }
+
+  .approvals td:nth-child(2) {
+    border-left-width: 0;
+  }
+}

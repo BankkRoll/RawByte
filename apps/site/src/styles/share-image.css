@@ -1,0 +1,60 @@
+.share {
+  width: 1200px;
+  height: 630px;
+  display: grid;
+  grid-template-columns: 1fr 440px;
+}
+
+.share > div {
+  padding: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.share .brand {
+  gap: 20px;
+  font-size: 32px;
+}
+
+.share h1 {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 52px;
+}
+
+.share p:last-child {
+  color: var(--muted-foreground);
+  font-size: 20px;
+}
+
+.share ol {
+  border-left-width: 1px;
+  display: grid;
+}
+
+.share li {
+  padding-inline: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 20px;
+}
+
+.share li + li {
+  border-top-width: 1px;
+}
+
+.share li span:last-child {
+  color: var(--muted-foreground);
+}
+
+.share li[data-outcome="blocked"] {
+  background: var(--accent);
+}
+
+.share li[data-outcome="blocked"] span:last-child {
+  color: var(--scope-expired);
+  font-weight: 600;
+}

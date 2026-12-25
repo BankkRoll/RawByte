@@ -49,6 +49,10 @@ const LAYERS: &[Layer] = &[
         may_use: &["rawbyte-core", "rawbyte-secrets"],
     },
     Layer {
+        name: "rawbyte-vault",
+        may_use: &["rawbyte-core", "rawbyte-secrets", "rawbyte-keychain"],
+    },
+    Layer {
         name: "rawbyte-authority",
         may_use: &["rawbyte-core", "rawbyte-secrets"],
     },

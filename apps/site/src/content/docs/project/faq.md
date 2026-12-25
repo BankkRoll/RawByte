@@ -1,0 +1,85 @@
+---
+title: Frequently asked questions
+description: Short answers about cost, licenses, AI, your data, permission to test, and how Rawbyte relates to other security tools.
+section: Project
+order: 7
+---
+
+Short answers to common questions, with links to the full story.
+
+## Does it cost anything?
+
+No. There is no paid version, no license key and no locked feature. Models from a cloud provider cost what the provider charges you.
+
+## Do I need an account?
+
+No. The app opens without one and works offline. A login is needed only for an AI provider that you choose.
+
+## Do I need AI?
+
+No. Every feature works completely by hand. The agent uses the same commands as you, and you can turn it off.
+
+## Which systems does it run on?
+
+Windows, macOS and Linux, on x64 and ARM64 processors. [Supported systems](/docs/reference/supported-systems/) has the versions.
+
+## What data leaves my machine?
+
+| Destination                             | When                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| Your targets                            | When you, or something you allowed, sends a request                     |
+| An AI provider                          | Only if you connect a cloud model. It receives what the agent reads     |
+| Your callback listener or remote engine | Only if you set one up                                                  |
+| Download sources                        | When you allow an update check, or agree to an update, a pack or a tool |
+
+There is no telemetry, no usage statistics and no automatic crash upload. The [privacy policy](/privacy/) has the complete list.
+
+## Is a project encrypted?
+
+It can be. Turn on encryption for the project, or keep it on an encrypted disk. A project contains live secrets, so do one of the two. See [Projects and storage](/docs/concepts/projects-and-storage/).
+
+## Is this legal?
+
+The tool is, in most places. Testing a system without permission is a crime in many countries, and some also restrict the tools. Check the law where you are, and read [Authorized use](/docs/start/authorized-use/).
+
+## May I use it for paid work?
+
+Yes, without conditions on your reports or results. See [Licenses](/docs/project/licenses/).
+
+## Why the AGPL?
+
+A workbench that opens encrypted traffic should be open to inspection, and so should every changed version. The AGPL requires that also from those who offer a changed version as a service. The pack SDK has the more permissive Apache-2.0 license, so that you can choose the license of your own packs.
+
+## How does it relate to other tools?
+
+There are good tools in this field, and many of the ideas here come from them:
+
+- [Burp Suite](https://portswigger.net/burp) is a mature and widely used workbench with a free edition and commercial ones.
+- [ZAP](https://www.zaproxy.org/) is a free, open-source proxy and scanner with a long history and many add-ons.
+- [Caido](https://caido.io/) is a modern workbench with a query language and visual workflows.
+- [mitmproxy](https://www.mitmproxy.org/) is a free, open-source proxy that is strong in scripting.
+- [Nuclei](https://github.com/projectdiscovery/nuclei) runs community templates in large numbers.
+
+Several of them also have AI features, an MCP server or limits on scope, so none of these ideas is new here.
+
+What Rawbyte offers is one combination: completely open source, complete by hand, free choice of the model including local ones, one enforced scope for people and agents, and findings that need a clean reproduction. Whether that is worth a change depends on your work.
+
+## Can I bring my work from another tool?
+
+Traffic, yes. Rawbyte imports HAR, cURL, raw HTTP, Postman collections and Burp XML. There are guides for [Burp Suite](/docs/guides/move-from-burp/) and [Caido](/docs/guides/move-from-caido/).
+
+## Will it find vulnerabilities by itself?
+
+It finds leads. Access rules and business logic need somebody who understands what the app is supposed to do. A scanner and an agent help with that, but they do not replace it.
+
+## Can I trust the scope check?
+
+It checks every connection, and it has limits that you should know, for example with encrypted traffic. Read the [known limits](/docs/concepts/scope-and-gate/#known-limits), and [report](/docs/project/security/) any way around it.
+
+## Why does my antivirus program warn me?
+
+Security tools contain texts and functions that look like attacks. [Verify the download](/docs/start/verify-a-download/) first. If it is genuine, you can allow it. If it is not, delete it.
+
+## How can I help?
+
+Try to break it, use the practice labs, and report what is unclear in these pages. [Contributing](/docs/project/contributing/) explains what is likely to be accepted.

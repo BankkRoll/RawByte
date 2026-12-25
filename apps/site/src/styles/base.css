@@ -1,0 +1,166 @@
+:root {
+  --font:
+    "Geist Mono Variable", ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --text-small: 0.75rem;
+  --text-body: 0.875rem;
+  --text-large: 1rem;
+  --text-title: 1.375rem;
+  --gutter: 1rem;
+  --header-height: 3rem;
+}
+
+@media (width >= 48rem) {
+  :root {
+    --gutter: 2rem;
+  }
+}
+
+@media (width >= 75rem) {
+  :root {
+    --gutter: 3rem;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid var(--border);
+}
+
+html {
+  color-scheme: light;
+  scroll-padding-top: calc(var(--header-height) + 1.5rem);
+  text-size-adjust: 100%;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font: 400 var(--text-body) / 1.5rem var(--font);
+  font-synthesis: none;
+  /* Joined characters would hide the exact bytes of an example. */
+  font-variant-ligatures: none;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-size: inherit;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+p,
+dd {
+  text-wrap: pretty;
+}
+
+strong,
+th {
+  font-weight: 600;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button,
+input {
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+/* Browsers draw radio buttons round unless their native look is removed. */
+input[type="radio"] {
+  appearance: none;
+}
+
+button,
+label,
+summary {
+  cursor: pointer;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+svg {
+  flex: none;
+}
+
+pre,
+code,
+kbd {
+  font-family: inherit;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--muted-foreground);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25rem;
+}
+
+a:hover {
+  color: var(--link);
+  text-decoration-color: currentcolor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+::selection {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+html:not(.has-script) .needs-script,
+html.dark .only-light,
+html:not(.dark) .only-dark {
+  display: none;
+}
+
+.hidden-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a,
+  button,
+  label {
+    transition: color var(--duration-fast);
+  }
+}

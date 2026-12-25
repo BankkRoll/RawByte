@@ -1,0 +1,81 @@
+name: Site
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/site.yml
+      - apps/desktop/public/icon.svg
+      - apps/site/**
+      - packages/config/**
+      - packages/ui/src/styles/globals.css
+      - pnpm-lock.yaml
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/site.yml
+      - apps/desktop/public/icon.svg
+      - apps/site/**
+      - packages/config/**
+      - packages/ui/src/styles/globals.css
+      - pnpm-lock.yaml
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer change replaces a check, but a deployment always finishes.
+concurrency:
+  group: site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # to read the code
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+        with:
+          packages: "true"
+
+      - name: Test
+        run: pnpm --filter @rawbyte/site test
+
+      # Builds the site first. This image has Chrome installed, so nothing is downloaded.
+      - name: Build and test in a browser
+        run: pnpm --filter @rawbyte/site test:browser
+
+      - name: Keep the finished site for the deployment
+        if: github.repository == 'BankkRoll/RawByte' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: apps/site/dist
+
+  # Runs no code of this repository. It only publishes what the job above has checked.
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.repository == 'BankkRoll/RawByte' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write # to publish the site
+      id-token: write # to prove which workflow publishes it
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Fails with an explanation while Pages is turned off in the repository settings.
+      - name: Check that Pages is turned on
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

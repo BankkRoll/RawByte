@@ -1,0 +1,247 @@
+.gate {
+  display: grid;
+  border-block-width: 1px;
+}
+
+.gate h3,
+.gate legend {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.gate-scope {
+  padding: 1rem var(--gutter);
+  border-top-width: 1px;
+}
+
+.gate-scope dl {
+  margin-top: 0.5rem;
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+}
+
+.gate-scope dt {
+  color: var(--muted-foreground);
+}
+
+.gate-cases {
+  min-width: 0;
+}
+
+.gate-cases legend {
+  /* A legend sits on the border unless it floats. */
+  float: left;
+  width: 100%;
+  padding: 1rem var(--gutter) 0.5rem;
+}
+
+.gate-cases label {
+  position: relative;
+  clear: both;
+  padding: 0.625rem calc(var(--gutter) - 2px);
+  display: block;
+  border-top-width: 1px;
+  border-left: 2px solid transparent;
+}
+
+.gate-cases label:hover {
+  background: var(--sidebar);
+}
+
+.gate-cases label:has(:checked) {
+  border-left-color: var(--link);
+  background: var(--accent);
+}
+
+.gate-cases label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.gate-case-label,
+.gate-case-url {
+  display: block;
+}
+
+.gate-case-label {
+  font-weight: 500;
+}
+
+.gate-case-url {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All results share one cell, so the page never moves when another one shows. */
+.gate-result {
+  grid-column: 1;
+  grid-row: 3;
+  min-width: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  border-top-width: 1px;
+}
+
+.gate:has([value="allowed"]:checked) [data-case="allowed"],
+.gate:has([value="excluded"]:checked) [data-case="excluded"],
+.gate:has([value="metadata"]:checked) [data-case="metadata"],
+.gate:has([value="redirect"]:checked) [data-case="redirect"],
+.gate:has([value="stopped"]:checked) [data-case="stopped"] {
+  visibility: visible;
+}
+
+.gate .gate-result h3 {
+  padding: 1rem var(--gutter);
+  color: var(--foreground);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+.gate-result .method {
+  margin-right: 0.5rem;
+  color: var(--method-read);
+}
+
+.gate-hop {
+  margin-top: -0.75rem;
+  padding: 0 var(--gutter) 1rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.gate-hop span {
+  color: var(--foreground);
+}
+
+.gate-result li {
+  position: relative;
+  padding: 0.5rem var(--gutter) 0.5rem calc(var(--gutter) + 1.5rem);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 1rem;
+  border-top-width: 1px;
+}
+
+/* The path of the request: one line with a node at every check. */
+.gate-result li::before,
+.gate-result li::after {
+  position: absolute;
+  left: var(--gutter);
+  content: "";
+}
+
+.gate-result li::before {
+  top: -1px;
+  bottom: 0;
+  margin-left: 0.25rem;
+  border-left: 1px solid var(--muted-foreground);
+}
+
+.gate-result li::after {
+  top: 1rem;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border: 1px solid var(--muted-foreground);
+  background: var(--background);
+}
+
+.gate-result li[data-outcome="passed"]::after {
+  background: var(--muted-foreground);
+}
+
+.gate-result li[data-outcome="blocked"] {
+  background: var(--accent);
+}
+
+.gate-result li[data-outcome="blocked"]::after {
+  border-color: var(--scope-expired);
+  background: var(--scope-expired);
+}
+
+.gate-result li[data-outcome="not_checked"]::before {
+  border-left-style: dotted;
+}
+
+.gate-result li[data-outcome="not_checked"] {
+  color: var(--muted-foreground);
+}
+
+.check-detail {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  color: var(--muted-foreground);
+}
+
+.check-outcome {
+  color: var(--muted-foreground);
+}
+
+.gate-result li[data-outcome="blocked"] .check-detail {
+  color: var(--foreground);
+}
+
+.gate-result li[data-outcome="blocked"] .check-outcome {
+  color: var(--scope-expired);
+  font-weight: 600;
+}
+
+.gate-verdict {
+  padding: 1rem var(--gutter);
+  flex: 1;
+  border-top-width: 1px;
+}
+
+.gate-verdict[data-verdict="blocked"] strong {
+  color: var(--scope-expired);
+}
+
+.gate-verdict[data-verdict="allowed"] strong {
+  color: var(--success);
+}
+
+@media (width >= 40rem) {
+  .gate-result li {
+    grid-template-columns: 11rem 1fr 5rem;
+  }
+
+  .check-detail {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .check-outcome {
+    text-align: right;
+  }
+
+  .gate-verdict {
+    display: grid;
+    grid-template-columns: calc(11rem + 1.5rem) 1fr;
+    column-gap: 1rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .gate {
+    grid-template-columns: 24rem 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .gate-result {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    border-top-width: 0;
+    border-left-width: 1px;
+  }
+
+  .gate-result h3,
+  .gate-result li,
+  .gate-hop,
+  .gate-verdict {
+    --gutter: 2rem;
+  }
+}

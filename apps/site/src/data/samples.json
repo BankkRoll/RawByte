@@ -1,0 +1,605 @@
+{
+  "gate": {
+    "include": ["*.example.com"],
+    "exclude": ["shop.example.com/admin"],
+    "cases": [
+      {
+        "id": "allowed",
+        "requests": [
+          {
+            "url": "https://shop.example.com/orders/1042",
+            "explanation": {
+              "target": "https://shop.example.com:443",
+              "verdict": "allowed",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "passed",
+                  "rule": "*.example.com",
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "address",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": "93.184.215.14",
+                  "reason": null
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "excluded",
+        "requests": [
+          {
+            "url": "https://shop.example.com/%61dmin/users",
+            "explanation": {
+              "target": "https://shop.example.com:443",
+              "verdict": "blocked",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "blocked",
+                  "rule": "shop.example.com/admin",
+                  "address": null,
+                  "reason": "excluded by the rule `shop.example.com/admin`"
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "passed",
+                  "rule": "*.example.com",
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                },
+                {
+                  "step": "address",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "requests": [
+          {
+            "url": "https://img.example.com/logo.png",
+            "explanation": {
+              "target": "https://img.example.com:443",
+              "verdict": "blocked",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "passed",
+                  "rule": "*.example.com",
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "address",
+                  "outcome": "blocked",
+                  "rule": null,
+                  "address": "169.254.169.254",
+                  "reason": "169.254.169.254 is a cloud metadata address, which needs its own scope rule"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "redirect",
+        "requests": [
+          {
+            "url": "https://shop.example.com/login",
+            "explanation": {
+              "target": "https://shop.example.com:443",
+              "verdict": "allowed",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "passed",
+                  "rule": "*.example.com",
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "address",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": "93.184.215.14",
+                  "reason": null
+                }
+              ]
+            }
+          },
+          {
+            "url": "https://login.example.net/start",
+            "explanation": {
+              "target": "https://login.example.net:443",
+              "verdict": "blocked",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "blocked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "no scope rule includes this target"
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                },
+                {
+                  "step": "address",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "stopped",
+        "requests": [
+          {
+            "url": "https://shop.example.com/orders/1042",
+            "explanation": {
+              "target": "https://shop.example.com:443",
+              "verdict": "blocked",
+              "reduced_checks": false,
+              "checks": [
+                {
+                  "step": "stop_switch",
+                  "outcome": "blocked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "target traffic is stopped"
+                },
+                {
+                  "step": "expiry",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "testing_hours",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "exclusions",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "inclusions",
+                  "outcome": "passed",
+                  "rule": "*.example.com",
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "test_kind",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "limits",
+                  "outcome": "passed",
+                  "rule": null,
+                  "address": null,
+                  "reason": null
+                },
+                {
+                  "step": "lookup",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                },
+                {
+                  "step": "address",
+                  "outcome": "not_checked",
+                  "rule": null,
+                  "address": null,
+                  "reason": "an earlier check blocks this target"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "queries": [
+    {
+      "text": "host:api.example.com status:5xx body~\"trace\"",
+      "formatted": "host:api.example.com status:5xx body~trace"
+    },
+    {
+      "text": "method:POST -type:image duration>2s",
+      "formatted": "method:POST -type:image duration>2s"
+    },
+    {
+      "text": "(status:401 or status:403) and path~api since:24h",
+      "formatted": "(status:401 or status:403) path~api since:1d"
+    },
+    {
+      "text": "path=/api/v1",
+      "start": 10,
+      "end": 12,
+      "message": "Only the flags i, m and s can follow a regular expression. For a plain path, use a colon.",
+      "fix": "path:/api/v1"
+    },
+    {
+      "text": "stauts:500",
+      "start": 0,
+      "end": 6,
+      "message": "There is no field named stauts. Did you mean status?",
+      "fix": "status:500"
+    }
+  ],
+  "transforms": {
+    "count": 116,
+    "chain": {
+      "input": "eyJzdWIiOiIxMDQyIiwicm9sZSI6InZpZXdlciJ9",
+      "outputs": [
+        {
+          "transform": "base64url_decode",
+          "output": "{\"sub\":\"1042\",\"role\":\"viewer\"}"
+        },
+        {
+          "transform": "sha256",
+          "output": "fdbb5d9610ac4908b593e0ce90a2a427d2c5ae1f9673356287468452c3efce7e"
+        }
+      ]
+    },
+    "template": {
+      "text": "GET /orders/{{order.id | url}}\nAuthorization: Bearer {{admin.token}}",
+      "shown": "GET /orders/1042%2Fa%20b\nAuthorization: Bearer {{admin.token}}"
+    }
+  },
+  "approvals": [
+    {
+      "situation": "read_project",
+      "person": "allow",
+      "watch": "allow",
+      "ask": "allow",
+      "auto_in_scope": "allow"
+    },
+    {
+      "situation": "change_local",
+      "person": "allow",
+      "watch": "ask",
+      "ask": "allow",
+      "auto_in_scope": "allow"
+    },
+    {
+      "situation": "change_local_for_good",
+      "person": "allow",
+      "watch": "ask",
+      "ask": "ask",
+      "auto_in_scope": "ask"
+    },
+    {
+      "situation": "send_read",
+      "person": "allow",
+      "watch": "blocked",
+      "ask": "ask",
+      "auto_in_scope": "within_budget"
+    },
+    {
+      "situation": "send_change",
+      "person": "allow",
+      "watch": "blocked",
+      "ask": "ask",
+      "auto_in_scope": "in_plan"
+    },
+    {
+      "situation": "other_identity",
+      "person": "allow",
+      "watch": "blocked",
+      "ask": "ask",
+      "auto_in_scope": "identity_in_plan"
+    },
+    {
+      "situation": "high_risk",
+      "person": "allow",
+      "watch": "blocked",
+      "ask": "ask",
+      "auto_in_scope": "ask"
+    },
+    {
+      "situation": "denial_of_service",
+      "person": "blocked_by_default",
+      "watch": "blocked",
+      "ask": "blocked_by_default",
+      "auto_in_scope": "blocked_by_default"
+    },
+    {
+      "situation": "out_of_scope",
+      "person": "blocked",
+      "watch": "blocked",
+      "ask": "blocked",
+      "auto_in_scope": "blocked"
+    },
+    {
+      "situation": "reveal_secret",
+      "person": "allow",
+      "watch": "blocked",
+      "ask": "ask",
+      "auto_in_scope": "ask"
+    },
+    {
+      "situation": "change_controls",
+      "person": "allow",
+      "watch": "person_only",
+      "ask": "person_only",
+      "auto_in_scope": "person_only"
+    },
+    {
+      "situation": "delete_for_good",
+      "person": "allow",
+      "watch": "person_only",
+      "ask": "person_only",
+      "auto_in_scope": "person_only"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+/* Pieces that the start page and the documentation share. */
+
+.code {
+  position: relative;
+  border-width: 1px;
+  background: var(--sidebar);
+}
+
+.code pre,
+.template pre {
+  overflow-x: auto;
+}
+
+.code pre {
+  padding: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.copy {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  height: 1.75rem;
+  padding-inline: 0.5rem;
+  border-width: 1px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.copy:hover {
+  color: var(--foreground);
+}
+
+.token-comment {
+  color: var(--syntax-comment);
+}
+
+.token-constant {
+  color: var(--syntax-number);
+}
+
+.token-function {
+  color: var(--syntax-key);
+}
+
+.token-keyword {
+  color: var(--syntax-keyword);
+}
+
+.token-string,
+.token-string-expression,
+.token-link {
+  color: var(--syntax-string);
+}
+
+.token-punctuation {
+  color: var(--muted-foreground);
+}
+
+.table-box {
+  overflow-x: auto;
+}
+
+.table-box th,
+.table-box td {
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-bottom-width: 1px;
+  vertical-align: top;
+}
+
+.table-box :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.table-box thead th {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.table-box .is-right {
+  text-align: right;
+}

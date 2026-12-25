@@ -1,0 +1,409 @@
+.docs {
+  display: grid;
+  align-content: start;
+}
+
+.docs main {
+  min-width: 0;
+  padding: 2rem var(--gutter) 3rem;
+}
+
+.docs > .sidebar,
+.contents {
+  display: none;
+}
+
+.docs-menu {
+  border-bottom-width: 1px;
+}
+
+.docs-menu summary {
+  padding: 0.75rem var(--gutter);
+}
+
+.docs-menu summary span {
+  color: var(--muted-foreground);
+}
+
+.docs-menu .sidebar {
+  padding: 0 var(--gutter) 1.5rem;
+}
+
+.sidebar h2,
+.contents h2,
+.page-head nav h2 {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.sidebar section + section {
+  margin-top: 1.5rem;
+}
+
+.sidebar h2 {
+  padding-block: 0.25rem;
+}
+
+.sidebar a {
+  padding: 0.125rem 0 0.125rem 0.75rem;
+  display: block;
+  border-left: 2px solid var(--border);
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+
+.sidebar a[aria-current] {
+  border-left-color: var(--link);
+  background: var(--accent);
+}
+
+:is(.contents, .page-head nav) ul {
+  margin-top: 0.5rem;
+}
+
+:is(.contents, .page-head nav) a {
+  padding-block: 0.25rem;
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1rem;
+  text-decoration: none;
+}
+
+:is(.contents, .page-head nav) a:hover,
+.contents a[aria-current] {
+  color: var(--foreground);
+}
+
+:is(.contents, .page-head nav) [data-level="3"] a {
+  padding-left: 1rem;
+}
+
+@media (width >= 60rem) {
+  .docs {
+    grid-template-columns: 16rem minmax(0, 1fr);
+    align-content: stretch;
+  }
+
+  .docs-menu {
+    display: none;
+  }
+
+  .docs > .sidebar {
+    position: sticky;
+    top: var(--header-height);
+    height: calc(100vh - var(--header-height));
+    padding: 2rem 1rem 2rem var(--gutter);
+    overflow-y: auto;
+    display: block;
+  }
+
+  .docs main {
+    border-left-width: 1px;
+  }
+}
+
+@media (width >= 80rem) {
+  .docs {
+    grid-template-columns: 18rem minmax(0, 1fr) 16rem;
+  }
+
+  .contents {
+    display: block;
+  }
+
+  .contents nav {
+    position: sticky;
+    top: var(--header-height);
+    max-height: calc(100vh - var(--header-height));
+    padding: 2rem 1.5rem 2rem 0;
+    overflow-y: auto;
+  }
+}
+
+.page-head {
+  padding-bottom: 1.5rem;
+}
+
+.page-head h1,
+.not-found h1 {
+  font-size: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 2.25rem;
+}
+
+.page-lead {
+  max-width: 68ch;
+  margin-block: 0.75rem 1rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-large);
+}
+
+.prose {
+  max-width: 48rem;
+}
+
+.prose > * + * {
+  margin-top: 1rem;
+}
+
+.prose > :is(p, ul, ol, blockquote) {
+  max-width: 72ch;
+}
+
+.prose .page-head {
+  border-bottom-width: 1px;
+}
+
+.prose h2 {
+  margin-top: 3rem;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  line-height: 1.75rem;
+}
+
+.prose h3 {
+  margin-top: 2rem;
+  font-size: var(--text-large);
+}
+
+.prose .page-head + h2 {
+  margin-top: 1.5rem;
+}
+
+.anchor {
+  margin-left: 0.5rem;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+}
+
+:is(h2, h3):hover > .anchor,
+.anchor:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .anchor {
+    opacity: 1;
+  }
+}
+
+.prose > :is(ul, ol),
+.prose :is(li, .callout) > :is(ul, ol) {
+  padding-left: 1.5rem;
+}
+
+.prose > ul,
+.prose :is(li, .callout) > ul {
+  list-style: "- ";
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li::marker {
+  color: var(--muted-foreground);
+}
+
+.prose li + li,
+.prose li > :is(ul, ol) {
+  margin-top: 0.25rem;
+}
+
+.prose hr {
+  margin-block: 2rem;
+  border-top-width: 1px;
+}
+
+.prose blockquote {
+  padding-left: 1rem;
+  border-left-width: 2px;
+  color: var(--muted-foreground);
+}
+
+.prose :not(pre) > code {
+  padding: 0.0625rem 0.25rem;
+  background: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.prose .table-box {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.prose .table-box thead th {
+  white-space: nowrap;
+}
+
+.prose .table-box td {
+  min-width: 8rem;
+}
+
+@media (width >= 60rem) {
+  .prose .table-box td {
+    min-width: 4rem;
+  }
+
+  .prose .table-box td:first-child:nth-last-child(n + 5) code {
+    white-space: nowrap;
+  }
+}
+
+.callout {
+  padding: 0.75rem 1rem;
+  border-width: 1px;
+  border-left-width: 4px;
+}
+
+.callout > * + * {
+  margin-top: 0.5rem;
+}
+
+.callout-label {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.callout-label + * {
+  margin-top: 0.25rem;
+}
+
+.callout[data-kind="note"] {
+  border-left-color: var(--info);
+}
+
+.callout[data-kind="note"] .callout-label {
+  color: var(--info);
+}
+
+.callout[data-kind="warning"] {
+  border-left-color: var(--warning);
+}
+
+.callout[data-kind="warning"] .callout-label {
+  color: var(--warning);
+}
+
+.edit {
+  margin-top: 3rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.pager {
+  max-width: 48rem;
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-width: 1px;
+}
+
+.pager a {
+  padding: 0.75rem 1rem;
+  text-decoration: none;
+}
+
+.pager span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.pager [rel="next"] {
+  grid-column: 2;
+  border-left-width: 1px;
+  text-align: right;
+}
+
+.legal .page-head > .effective {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.legal .page-head > nav {
+  margin-top: 1.5rem;
+}
+
+@media (width >= 60rem) {
+  .docs.legal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docs.legal main {
+    border-left-width: 0;
+  }
+}
+
+@media (width >= 80rem) {
+  .docs.legal {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+  }
+
+  .legal .page-head > nav {
+    display: none;
+  }
+}
+
+.docs-index {
+  padding-block: 3rem;
+}
+
+.docs-index > .page-head {
+  padding-inline: var(--gutter);
+}
+
+.docs-index section {
+  padding: 1.5rem var(--gutter);
+  display: grid;
+  gap: 0.5rem 2rem;
+  border-top-width: 1px;
+}
+
+.docs-index h2 {
+  padding-block: 0.625rem;
+}
+
+.docs-index li {
+  padding-block: 0.625rem;
+  display: grid;
+  gap: 0 2rem;
+}
+
+.docs-index li + li {
+  border-top-width: 1px;
+}
+
+.docs-index li p {
+  color: var(--muted-foreground);
+}
+
+@media (width >= 60rem) {
+  .docs-index section {
+    grid-template-columns: 12rem 1fr;
+  }
+
+  .docs-index li {
+    grid-template-columns: 18rem 1fr;
+    align-items: baseline;
+  }
+}
+
+.not-found {
+  padding: 5rem var(--gutter);
+}
+
+.not-found p {
+  max-width: 60ch;
+  margin-top: 1rem;
+}
+
+.not-found .not-found-code {
+  margin: 0 0 1rem;
+  color: var(--muted-foreground);
+}
