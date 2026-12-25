@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5611552a231575a4de20b2b22a51f08250d45970dd3876c14dfad239131f4c24 # shrinks to base = Parts { command: "", input: Null, effect: SendRead, targets: [], identity: None, bodies: [[], [97]], risk: Passive, denial_of_service: false, requests: 0, sentence: "", details: [] }, other = Parts { command: "", input: Null, effect: SendRead, targets: [], identity: None, bodies: [[97], []], risk: Passive, denial_of_service: false, requests: 0, sentence: "", details: [] }, field = 5
