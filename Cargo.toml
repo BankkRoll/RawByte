@@ -18,6 +18,8 @@ rawbyte-secrets = { path = "crates/secrets" }
 aho-corasick = "1.1.4"
 base64 = "0.22.1"
 blake3 = "1.8.9"
+brotli-decompressor = "6.4.2"
+flate2 = "1.1.11"
 memchr = "2.8.4"
 regex = "1.13.1"
 regex-syntax = "0.8.12"
@@ -35,6 +37,31 @@ uuid = { version = "1.18.1", features = ["v7", "serde"] }
 proptest = "1.9.0"
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+aes = { version = "0.9.4", features = ["zeroize"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+blake2 = "0.11.0"
+brotli = { version = "9.1.6", default-features = false, features = ["std"] }
+cbc = { version = "0.2.1", features = ["alloc", "zeroize"] }
+chacha20 = { version = "0.10.1", default-features = false, features = ["cipher", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+csv = "1.4.0"
+ctr = { version = "0.10.1", features = ["zeroize"] }
+data-encoding = "2.11.1"
+ecb = { version = "0.2.1", features = ["alloc", "zeroize"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "pem", "zeroize"] }
+hmac = { version = "0.13.0", features = ["zeroize"] }
+htmlize = { version = "1.1.0", features = ["unescape"] }
+idna = "1.1.0"
+md-5 = "0.11.0"
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "pem", "std"] }
+p384 = { version = "0.14.0", default-features = false, features = ["ecdsa", "pem", "std"] }
+quick-xml = "0.42.0"
+rsa = { version = "0.10.0", default-features = false, features = ["encoding", "getrandom", "pkcs1v15", "std"] }
+ruzstd = "0.9.1"
+saphyr-parser = "0.4.1"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+sha3 = "0.12.0"
 time = { version = "0.3.55", default-features = false, features = ["formatting", "parsing", "std"] }
 axum = { version = "0.8.9", default-features = false }
 bytes = "1.10.1"

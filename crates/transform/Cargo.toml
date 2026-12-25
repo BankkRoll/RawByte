@@ -10,8 +10,41 @@ publish.workspace = true
 
 [dependencies]
 rawbyte-core.workspace = true
+rawbyte-secrets.workspace = true
+aes.workspace = true
+aes-gcm.workspace = true
+blake2.workspace = true
+blake3.workspace = true
+brotli.workspace = true
+brotli-decompressor.workspace = true
+cbc.workspace = true
+chacha20.workspace = true
+chacha20poly1305.workspace = true
+csv.workspace = true
+ctr.workspace = true
+data-encoding.workspace = true
+ecb.workspace = true
+ed25519-dalek.workspace = true
+flate2.workspace = true
+hmac.workspace = true
+htmlize.workspace = true
+idna.workspace = true
+md-5.workspace = true
+p256.workspace = true
+p384.workspace = true
+quick-xml.workspace = true
+rsa.workspace = true
+ruzstd.workspace = true
+saphyr-parser.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+sha3.workspace = true
 thiserror.workspace = true
+time.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
