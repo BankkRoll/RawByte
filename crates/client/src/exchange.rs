@@ -1,0 +1,519 @@
+//! Moves the bytes of one exchange, and keeps an honest account of what left.
+
+use std::{
+    fmt,
+    io::{self, ErrorKind},
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
+
+use rawbyte_gate::GateStream;
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
+    time::{Instant, sleep_until},
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::{ClientError, Step, announce::Cleared};
+
+/// Receives a response while it arrives, so that a large one never has to fit in memory.
+///
+/// Both calls run between two reads from the network. A slow sink slows the server down.
+pub trait Sink: Send {
+    /// Every byte received inside this exchange, exactly as it came out of TLS: heads, chunk
+    /// framing, trailers, HTTP/2 frames, and whatever follows.
+    fn raw(&mut self, bytes: &[u8]) -> io::Result<()>;
+
+    /// The next part of a body without chunk or frame headers. `response` is its position in
+    /// [`crate::Exchange::responses`].
+    fn body(&mut self, response: usize, bytes: &[u8]) -> io::Result<()>;
+}
+
+/// Keeps a response in memory, up to a limit for all of it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Memory {
+    limit: usize,
+    /// Every byte received.
+    pub raw: Vec<u8>,
+    /// The body of each response.
+    pub bodies: Vec<Vec<u8>>,
+}
+
+impl Memory {
+    /// Fails when the raw bytes or the bodies exceed this many bytes.
+    pub const fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            raw: Vec::new(),
+            bodies: Vec::new(),
+        }
+    }
+
+    /// The first body.
+    pub fn body(&self) -> &[u8] {
+        self.bodies.first().map_or(&[], Vec::as_slice)
+    }
+}
+
+impl fmt::Debug for Memory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Memory({} bytes)", self.raw.len())
+    }
+}
+
+impl Sink for Memory {
+    fn raw(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.raw.len().saturating_add(bytes.len()) > self.limit {
+            return Err(ErrorKind::OutOfMemory.into());
+        }
+        self.raw.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn body(&mut self, response: usize, bytes: &[u8]) -> io::Result<()> {
+        // The raw bytes are at least as long as the bodies, and they were counted.
+        while self.bodies.len() <= response {
+            self.bodies.push(Vec::new());
+        }
+        if let Some(body) = self.bodies.get_mut(response) {
+            body.extend_from_slice(bytes);
+        }
+        Ok(())
+    }
+}
+
+/// How much of a request left.
+///
+/// "Left" means that the operating system took the bytes. Whether they arrived is only certain
+/// once the server answers. For HTTP/2 this counts header blocks and body, without frame headers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// Bytes that certainly left.
+    pub at_least: u64,
+    /// Bytes that may have left. It is higher than `at_least` when a TLS record was cut.
+    pub at_most: u64,
+    /// Bytes of the whole request.
+    pub total: u64,
+}
+
+impl Sent {
+    /// Whether nothing left, so the server cannot have seen the request.
+    pub const fn is_nothing(&self) -> bool {
+        self.at_most == 0
+    }
+
+    /// Whether all of it left.
+    pub const fn is_all(&self) -> bool {
+        self.at_least >= self.total && self.total > 0
+    }
+}
+
+/// Time limits. Each one ends the exchange with [`ClientError::TimedOut`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timeouts {
+    /// Name lookup and connecting, over all addresses.
+    pub connect: Duration,
+    /// TLS handshake.
+    pub handshake: Duration,
+    /// Waiting for the rate limit. Zero fails at once instead of waiting.
+    pub turn: Duration,
+    /// Time without progress while sending.
+    pub send: Duration,
+    /// From the last byte sent to the first byte received.
+    pub first_byte: Duration,
+    /// Time between two parts of a response.
+    pub idle: Duration,
+    /// Everything together.
+    pub total: Duration,
+    /// How long to listen for answers to hidden requests that the server may not have seen. When
+    /// it passes, the exchange ends without an error.
+    pub quiet: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(30),
+            handshake: Duration::from_secs(15),
+            turn: Duration::from_secs(10),
+            send: Duration::from_secs(30),
+            first_byte: Duration::from_secs(60),
+            idle: Duration::from_secs(30),
+            total: Duration::from_secs(300),
+            quiet: Duration::from_secs(1),
+        }
+    }
+}
+
+impl Timeouts {
+    /// The limit of a step or of the whole exchange, whichever comes first.
+    fn earliest(
+        &self,
+        start: Instant,
+        last_progress: Instant,
+        step: Step,
+        wait: Duration,
+    ) -> (Step, Instant) {
+        let (end, next) = (later(start, self.total), later(last_progress, wait));
+        if end < next {
+            (Step::Total, end)
+        } else {
+            (step, next)
+        }
+    }
+
+    /// What to wait for while nothing is left to send, and for how long.
+    fn while_reading(&self, progress: Progress, waits_for_answer: bool) -> (Step, Duration) {
+        if progress == Progress::MaybeMore {
+            (Step::Idle, self.quiet)
+        } else if waits_for_answer {
+            (Step::FirstByte, self.first_byte)
+        } else {
+            (Step::Idle, self.idle)
+        }
+    }
+}
+
+/// How long each part took, counted from the start of the exchange.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timings {
+    /// The connection was open. `None` if an open one was reused.
+    pub connected: Option<Duration>,
+    /// The TLS handshake was complete.
+    pub secured: Option<Duration>,
+    /// The first byte of the request was handed over.
+    pub first_sent: Option<Duration>,
+    /// The last byte of the request was handed over.
+    pub last_sent: Option<Duration>,
+    /// The first byte of the response arrived.
+    pub first_received: Option<Duration>,
+    /// The exchange ended.
+    pub finished: Option<Duration>,
+}
+
+/// Bytes to write next.
+#[derive(Default)]
+pub(crate) struct Output {
+    pub(crate) bytes: Vec<u8>,
+    /// How many of them count for [`Sent`].
+    pub(crate) units: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Progress {
+    /// More has to come.
+    Open,
+    /// Everything certain has come, but a server may answer a hidden request as well.
+    MaybeMore,
+    /// Complete.
+    Done,
+}
+
+/// One HTTP version, without any input or output of its own.
+pub(crate) trait Protocol: Send {
+    fn next_output(&mut self) -> Option<Output>;
+    fn receive(&mut self, bytes: &[u8], sink: &mut dyn Sink) -> Result<(), ClientError>;
+    /// The server closed the connection. `is_clean` is false if TLS did not mark the end.
+    fn close(&mut self, sink: &mut dyn Sink, is_clean: bool) -> Result<(), ClientError>;
+    fn progress(&self) -> Progress;
+    fn has_started(&self) -> bool;
+}
+
+/// Counts the bytes that the operating system takes, below TLS.
+pub(crate) struct Counted {
+    stream: GateStream,
+    taken: Arc<AtomicU64>,
+}
+
+impl Counted {
+    pub(crate) fn new(stream: GateStream) -> (Self, Arc<AtomicU64>) {
+        let taken = Arc::new(AtomicU64::new(0));
+        let counted = Self {
+            stream,
+            taken: Arc::clone(&taken),
+        };
+        (counted, taken)
+    }
+}
+
+impl AsyncRead for Counted {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buffer)
+    }
+}
+
+impl AsyncWrite for Counted {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let result = Pin::new(&mut self.stream).poll_write(cx, data);
+        if let Poll::Ready(Ok(count)) = &result {
+            let count = u64::try_from(*count).unwrap_or(u64::MAX);
+            self.taken.fetch_add(count, Ordering::SeqCst);
+        }
+        result
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+/// A connection in either form, plain or with TLS.
+pub(crate) trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
+
+/// Everything one exchange needs besides its protocol.
+pub(crate) struct Transfer<'a> {
+    pub(crate) wire: &'a mut dyn Wire,
+    pub(crate) taken: &'a AtomicU64,
+    pub(crate) is_encrypted: bool,
+    pub(crate) cleared: &'a Cleared,
+    pub(crate) cancel: &'a CancellationToken,
+    pub(crate) timeouts: &'a Timeouts,
+    pub(crate) start: Instant,
+    pub(crate) sent: &'a mut Sent,
+    pub(crate) timings: &'a mut Timings,
+}
+
+/// The part that is being written.
+struct Writing {
+    output: Output,
+    at: usize,
+    taken_before: u64,
+}
+
+/// Follows how much of the request left.
+struct Account<'a> {
+    taken: &'a AtomicU64,
+    is_encrypted: bool,
+    /// Units of the parts that were handed over completely.
+    complete: u64,
+    sent: &'a mut Sent,
+}
+
+impl Account<'_> {
+    fn begin(&self, output: Output) -> Writing {
+        Writing {
+            output,
+            at: 0,
+            taken_before: self.taken.load(Ordering::SeqCst),
+        }
+    }
+
+    fn finish(&mut self, writing: &Writing) {
+        self.complete = self.complete.saturating_add(writing.output.units);
+        self.sent.at_least = self.complete;
+        self.sent.at_most = self.complete;
+    }
+
+    fn update(&mut self, writing: Option<&Writing>) {
+        let Some(Writing {
+            output,
+            taken_before,
+            ..
+        }) = writing
+        else {
+            return;
+        };
+        let taken = self
+            .taken
+            .load(Ordering::SeqCst)
+            .saturating_sub(*taken_before);
+        let is_one_to_one = !self.is_encrypted
+            && u64::try_from(output.bytes.len()).is_ok_and(|n| n == output.units);
+        let (least, most) = match taken {
+            0 => (0, 0),
+            _ if is_one_to_one => (taken, taken),
+            // Inside a TLS record or between frame headers the exact number is unknown.
+            _ => (0, output.units),
+        };
+        self.sent.at_least = self.complete.saturating_add(least);
+        self.sent.at_most = self.complete.saturating_add(most);
+    }
+}
+
+/// How long an answer may still arrive after writing failed, and how long the last bytes of a
+/// request may take after its answer is complete.
+const AFTERMATH: Duration = Duration::from_secs(1);
+
+impl Transfer<'_> {
+    /// Sends and receives at the same time, because a server may answer before it has read
+    /// everything, and may stop reading until its answer is read.
+    pub(crate) async fn run(
+        self,
+        protocol: &mut dyn Protocol,
+        sink: &mut dyn Sink,
+    ) -> Result<(), ClientError> {
+        let (cleared, timeouts, start) = (self.cleared, self.timeouts, self.start);
+        let timings = self.timings;
+        let (mut reader, mut writer) = tokio::io::split(self.wire);
+        let mut account = Account {
+            taken: self.taken,
+            is_encrypted: self.is_encrypted,
+            complete: 0,
+            sent: self.sent,
+        };
+        let mut buffer = vec![0; 16 * 1024];
+        let mut writing: Option<Writing> = None;
+        let mut write_error: Option<io::Error> = None;
+        let mut last_progress = Instant::now();
+        loop {
+            if writing.is_none()
+                && write_error.is_none()
+                && let Some(output) = protocol.next_output()
+            {
+                // SECURITY: the scope may have changed since the last part.
+                check_until(cleared, self.cancel, later(start, timeouts.total)).await?;
+                writing = Some(account.begin(output));
+            }
+            let progress = protocol.progress();
+            let is_done = progress == Progress::Done;
+            let is_last_part = writing.as_ref().is_some_and(|writing| {
+                account.complete.saturating_add(writing.output.units) >= account.sent.total
+            });
+            if is_done && !is_last_part {
+                account.update(writing.as_ref());
+                return Ok(());
+            }
+            let (step, wait) = if write_error.is_some() || is_done {
+                (Step::Send, AFTERMATH)
+            } else if writing.is_some() {
+                (Step::Send, timeouts.send)
+            } else {
+                let waits_for_answer = account.sent.is_all() && !protocol.has_started();
+                timeouts.while_reading(progress, waits_for_answer)
+            };
+            let (step, deadline) = timeouts.earliest(start, last_progress, step, wait);
+            let is_writing = writing.is_some();
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => {
+                    account.update(writing.as_ref());
+                    return Err(ClientError::Cancelled);
+                }
+                () = sleep_until(deadline) => {
+                    account.update(writing.as_ref());
+                    return after_waiting(progress, step, write_error);
+                }
+                result = write_on(&mut writer, writing.as_mut()), if is_writing => {
+                    account.update(writing.as_ref());
+                    last_progress = Instant::now();
+                    if account.sent.at_most > 0 {
+                        timings.first_sent.get_or_insert_with(|| start.elapsed());
+                    }
+                    match result {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            if let Some(done) = writing.take() {
+                                account.finish(&done);
+                            }
+                            if account.sent.is_all() {
+                                timings.last_sent.get_or_insert_with(|| start.elapsed());
+                            }
+                        }
+                        // The server may have answered and closed. Its answer is still readable.
+                        Err(error) => {
+                            write_error = Some(error);
+                            writing = None;
+                        }
+                    }
+                }
+                result = reader.read(&mut buffer) => {
+                    last_progress = Instant::now();
+                    let is_clean = match result {
+                        Ok(0) => true,
+                        Ok(count) => {
+                            timings.first_received.get_or_insert_with(|| start.elapsed());
+                            account.update(writing.as_ref());
+                            let bytes = buffer.get(..count).unwrap_or_default();
+                            sink.raw(bytes).map_err(ClientError::Sink)?;
+                            protocol.receive(bytes, sink)?;
+                            continue;
+                        }
+                        // rustls reports a connection that ended without its closing message.
+                        Err(error) if error.kind() == ErrorKind::UnexpectedEof => false,
+                        Err(error) => {
+                            account.update(writing.as_ref());
+                            return Err(ClientError::Connection(write_error.unwrap_or(error)));
+                        }
+                    };
+                    account.update(writing.as_ref());
+                    return protocol.close(sink, is_clean);
+                }
+            }
+        }
+    }
+}
+
+/// Checks the message again, unless the caller cancels or the time is over.
+async fn check_until(
+    cleared: &Cleared,
+    cancel: &CancellationToken,
+    end: Instant,
+) -> Result<(), ClientError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(ClientError::Cancelled),
+        () = sleep_until(end) => Err(ClientError::TimedOut(Step::Total)),
+        checked = cleared.check() => checked,
+    }
+}
+
+/// The result once a time limit has passed.
+fn after_waiting(
+    progress: Progress,
+    step: Step,
+    write_error: Option<io::Error>,
+) -> Result<(), ClientError> {
+    match write_error {
+        _ if progress == Progress::Done => Ok(()),
+        Some(error) => Err(ClientError::Connection(error)),
+        None if progress == Progress::MaybeMore && step == Step::Idle => Ok(()),
+        None => Err(ClientError::TimedOut(step)),
+    }
+}
+
+/// Writes or flushes once, and returns whether the part is complete. Nothing is lost when this
+/// future is dropped before it finishes.
+async fn write_on(
+    writer: &mut (dyn AsyncWrite + Send + Unpin),
+    writing: Option<&mut Writing>,
+) -> io::Result<bool> {
+    let Some(writing) = writing else {
+        return Ok(true);
+    };
+    let rest = writing.output.bytes.get(writing.at..).unwrap_or_default();
+    if rest.is_empty() {
+        writer.flush().await?;
+        return Ok(true);
+    }
+    let count = writer.write(rest).await?;
+    if count == 0 {
+        return Err(ErrorKind::WriteZero.into());
+    }
+    writing.at = writing.at.saturating_add(count);
+    Ok(false)
+}
+
+/// A point in time that stays in reach even for an unlimited duration.
+pub(crate) fn later(start: Instant, wait: Duration) -> Instant {
+    const FOREVER: Duration = Duration::from_hours(24 * 365);
+    start.checked_add(wait.min(FOREVER)).unwrap_or(start)
+}

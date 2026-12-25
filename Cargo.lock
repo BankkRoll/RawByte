@@ -3670,6 +3670,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawbyte-client"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "brotli-decompressor",
+ "flate2",
+ "httparse",
+ "memchr",
+ "proptest",
+ "rawbyte-core",
+ "rawbyte-gate",
+ "rawbyte-lab-protocols",
+ "rawbyte-lab-support",
+ "rawbyte-secrets",
+ "rcgen",
+ "rustls",
+ "rustls-native-certs",
+ "ruzstd",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "zeroize",
+]
+
+[[package]]
 name = "rawbyte-commands"
 version = "0.0.0"
 dependencies = [

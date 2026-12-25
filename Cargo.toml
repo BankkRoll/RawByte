@@ -94,6 +94,8 @@ interprocess = { version = "2.4.11", default-features = false, features = ["toki
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 widestring = "1.2.1"
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+httparse = "1.10.1"
+rustls-native-certs = "0.8.5"
 wtransport = { version = "0.7.0", default-features = false, features = ["ring"] }
 keyring-core = "1.0.1"
 secret-service = { version = "6.0.0", default-features = false, features = ["crypto-rust", "rt-tokio"] }
