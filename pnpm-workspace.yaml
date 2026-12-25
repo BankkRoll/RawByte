@@ -1,0 +1,17 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+saveExact: true
+engineStrict: true
+strictPeerDependencies: false
+
+# Most hostile releases are found within days, so a version must be public for a week first.
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+blockExoticSubdeps: true
+
+# Install scripts run only for packages named here, and an unlisted one fails the install.
+strictDepBuilds: true
+allowBuilds:
+  esbuild: false

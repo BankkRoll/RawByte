@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "radix-mira",
+  "rsc": false,
+  "tsx": true,
+  "iconLibrary": "phosphor",
+  "rtl": false,
+  "menuColor": "inverted-translucent",
+  "menuAccent": "subtle",
+  "registries": {},
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "aliases": {
+    "utils": "@rawbyte/ui/lib/utils",
+    "ui": "@rawbyte/ui/components",
+    "lib": "@rawbyte/ui/lib",
+    "hooks": "@rawbyte/ui/hooks",
+    "components": "@rawbyte/ui/components"
+  }
+}

@@ -1,0 +1,116 @@
+import * as React from "react"
+import { MagnifyingGlassIcon } from "@phosphor-icons/react"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@rawbyte/ui/components/input-group"
+import { Kbd } from "@rawbyte/ui/components/kbd"
+import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
+
+import { useActions } from "@/actions/action-context"
+import { t } from "@/messages"
+
+import { areaTitle } from "./areas"
+import { LAYOUTS, type PaneArea, type ViewId } from "./layouts"
+import { PaneTree } from "./pane-tree"
+import { Toolbar } from "./toolbar"
+
+/**
+ * One area: its views, its toolbar and its panes.
+ *
+ * @param props.view The open view, or null for the first one.
+ */
+export function AreaView({
+  area,
+  view,
+  onViewChange,
+}: {
+  area: PaneArea
+  view: ViewId | null
+  onViewChange: (view: ViewId) => void
+}) {
+  const views = LAYOUTS[area]
+  const current = views.find(({ id }) => id === view) ?? views[0]
+  const name = t(areaTitle(area))
+  const panelId = React.useId()
+
+  return (
+    <div className="flex size-full min-h-0 flex-col">
+      <h1 className="sr-only">{name}</h1>
+      <div className="flex h-[calc(var(--control-height)+0.75rem)] shrink-0 items-center gap-2 border-b px-(--pane-padding)">
+        {views.length > 1 && (
+          <Tabs
+            value={current.id}
+            onValueChange={(value) => {
+              const next = views.find(({ id }) => id === value)
+              if (next) onViewChange(next.id)
+            }}
+            className="shrink-0"
+          >
+            <TabsList
+              aria-label={t("workspace.views", { name })}
+              className="h-(--control-height)!"
+            >
+              {views.map(({ id }) => (
+                <TabsTrigger key={id} value={id} aria-controls={panelId}>
+                  {t(`view.${id}`)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
+        <Toolbar key={current.id} actions={current.actions} name={name} />
+      </div>
+      {current.hasQueryBar && <QueryBar />}
+      <div
+        id={panelId}
+        role={views.length > 1 ? "tabpanel" : undefined}
+        aria-label={views.length > 1 ? t(`view.${current.id}`) : undefined}
+        className="min-h-0 flex-1"
+      >
+        <PaneTree
+          key={current.id}
+          spec={current.layout}
+          name={t(`view.${current.id}`)}
+        />
+      </div>
+    </div>
+  )
+}
+
+function QueryBar() {
+  const { reasonFor, shortcutFor } = useActions()
+  const reasonId = React.useId()
+  const reason = reasonFor("traffic.query")
+  const shortcut = shortcutFor("traffic.query")
+  return (
+    <div className="flex h-[calc(var(--control-height)+0.75rem)] shrink-0 items-center border-b px-(--pane-padding)">
+      <InputGroup className="h-(--control-height)">
+        <InputGroupAddon>
+          <MagnifyingGlassIcon />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label={t("query.label")}
+          aria-describedby={reason && reasonId}
+          aria-disabled={reason !== undefined || undefined}
+          readOnly={reason !== undefined}
+          placeholder={t("query.placeholder")}
+          title={reason}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {shortcut && (
+          <InputGroupAddon align="inline-end">
+            <Kbd>{shortcut}</Kbd>
+          </InputGroupAddon>
+        )}
+      </InputGroup>
+      {reason && (
+        <span id={reasonId} hidden>
+          {reason}
+        </span>
+      )}
+    </div>
+  )
+}

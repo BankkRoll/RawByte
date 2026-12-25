@@ -1,0 +1,27 @@
+import { defineConfig } from "@playwright/test"
+
+const BROWSER_SUITE_URL = "http://127.0.0.1:4173"
+
+export default defineConfig({
+  testDir: "e2e",
+  outputDir: "test-results",
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  reporter: "list",
+  timeout: 180_000,
+  use: {
+    actionTimeout: 10_000,
+    baseURL: BROWSER_SUITE_URL,
+    // Uses the browser of the system, so nothing is downloaded.
+    channel: process.env.RAWBYTE_BROWSER ?? "chrome",
+    // The end state is what counts, and animations would make it depend on timing.
+    contextOptions: { reducedMotion: "reduce" },
+  },
+  webServer: {
+    command: "pnpm build:browser && pnpm preview:browser",
+    url: BROWSER_SUITE_URL,
+    reuseExistingServer: false,
+    timeout: 120_000,
+  },
+})

@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The main window can save its appearance and hear when another window changed it. It has no file, shell or network access.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "allow-save-appearance",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

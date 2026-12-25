@@ -1,0 +1,16 @@
+# Everything outside the frontend has its own formatter or owner.
+/*
+!/apps/
+!/packages/
+!/package.json
+!/pnpm-workspace.yaml
+!/tsconfig.base.json
+!/.prettierrc.json
+
+dist/
+dist-browser/
+node_modules/
+gen/
+target/
+pnpm-lock.yaml
+LICENSE

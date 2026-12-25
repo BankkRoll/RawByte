@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 31" shape-rendering="crispEdges">
+  <title>Rawbyte: the letter R as eight bits, 01010010</title>
+  <path fill="#0a0a0a" d="M0 0h31v31H0z" />
+  <path fill="#525252" d="M4 4h5v11H4zM16 4h5v11h-5zM4 16h5v11H4zM10 16h5v11h-5zM22 16h5v11h-5z" />
+  <path fill="#7ccf00" d="M10 4h5v11h-5zM22 4h5v11h-5zM16 16h5v11h-5z" />
+</svg>

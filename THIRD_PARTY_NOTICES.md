@@ -8,6 +8,7 @@ Rawbyte is licensed under [AGPL-3.0-or-later](LICENSE). The pack SDK in `package
 | --- | --- | --- |
 | [Geist Mono](https://github.com/vercel/geist-font) | The Geist Project Authors | [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/) |
 | [Phosphor Icons](https://github.com/phosphor-icons/react) | Phosphor Icons | [MIT](https://github.com/phosphor-icons/react/blob/master/LICENSE) |
+| [shadcn/ui](https://github.com/shadcn-ui/ui) components and stylesheet, changed | shadcn | [MIT](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md) |
 
 ## Libraries
 
