@@ -13,11 +13,11 @@ Rawbyte works without AI. If you want an agent to help, connect a model of your 
 | ---------------------------------- | ---------------------------------------------------------- | --------------- |
 | Ollama, LM Studio, llama.cpp, vLLM | The program and a downloaded model                         | Your computer   |
 | OpenAI                             | An API key, a ChatGPT plan, or your own Codex installation | OpenAI          |
-| Claude                             | An API key, or your own Claude Code installation           | Anthropic       |
+| Claude                             | An API key, or your local Claude Code install              | Anthropic       |
 | Google, OpenRouter, Bedrock, Azure | Your own key or cloud credentials                          | That provider   |
 | A compatible endpoint              | Its address, and a key if it asks for one                  | Whoever runs it |
 
-With Claude Code or Codex, you sign in to that program as usual. Rawbyte starts your own installation and never reads or stores its credentials.
+For Claude, we suggest an API key. [Your local Claude Code install](#use-your-local-claude-code-install) is the other way.
 
 ## Connect a local model
 
@@ -36,6 +36,21 @@ With Claude Code or Codex, you sign in to that program as usual. Rawbyte starts 
 3. Run the connection test.
 4. Set a spending limit. Rawbyte asks for one before the first run that costs money.
 
+## Use your local Claude Code install
+
+If you already use [Claude Code](https://code.claude.com/docs/en/overview), Rawbyte can run the copy on your computer, unchanged. Choose **Use your local Claude Code install** under **Settings**, then **AI**.
+
+Know this before you choose it:
+
+- **It counts toward the limits of your own plan.** An agent makes many more calls than a chat, so a run can use them up. Rawbyte limits how many agents run on it at once.
+- **Anthropic's terms apply to you.** Read [its rules for sign-in and use](https://code.claude.com/docs/en/legal-and-compliance), and decide whether they fit your work. Anthropic points developers of products to API keys, which is why we suggest a key.
+- **Rawbyte never sees your login.** You sign in to Claude Code itself. If it is not signed in, Rawbyte tells you to run `claude` in your terminal. There is no sign-in for Claude in Rawbyte.
+- **Only Rawbyte's tools work in it.** Its own tools for commands, files and the web are off in this mode, because they would go around the scope. The confirmations are the same as for any other agent.
+
+Rawbyte is not made, endorsed or supported by Anthropic.
+
+A local Codex install works in a similar way. It counts toward the limits of your plan, OpenAI's terms apply to you, and Rawbyte never sees your login.
+
 ## Choose a model for each job
 
 Different jobs need different models. These are good starting points:
@@ -53,11 +68,11 @@ The facts of a test belong to the project and not to the chat. You can change th
 
 ## Start a first run
 
-1. Open a project with a confirmed scope. A [practice lab](/docs/project/practice-labs/) is ideal.
+1. Open a project with a confirmed scope. An app of your own or a [practice lab](/docs/project/practice-labs/) is ideal.
 2. Press `Ctrl+J`, or `Cmd+J` on macOS, to open the agent.
 3. Leave the mode at **Ask**. The agent then proposes each request and waits for you.
 4. Give it a narrow task, such as: "Check whether Mia can read private notes of other users. Do not change any data."
-5. Read each action before you approve it. The card shows the purpose, target, identity and request.
+5. Read each action before you allow it. The card shows the target, identity, risk and request. **Decline with a message** tells the agent what to do instead.
 
 [Agent](/docs/workbench/ai-agent/) describes the panel, and [Working with an agent](/docs/concepts/working-with-an-agent/) explains how to give good instructions.
 
@@ -70,4 +85,6 @@ The facts of a test belong to the project and not to the chat. You can change th
 | The model cannot use tools                  | Choose another model. An agent run needs one that can call tools                                                                             |
 | **The model refused**                       | Some providers refuse security work even when it is authorized. Choose another model, or stop the run. Rawbyte does not disguise the request |
 | The run stops because of the limit          | Raise the spending limit, or use a smaller model for simple jobs                                                                             |
+| Claude Code is not signed in                | Run `claude` in your terminal and sign in there                                                                                              |
+| Your plan limit is reached                  | Wait until it is renewed, or choose another connection                                                                                       |
 | A provider is blocked                       | **Local only** is on for this project                                                                                                        |

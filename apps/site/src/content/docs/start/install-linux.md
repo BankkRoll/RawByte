@@ -30,7 +30,7 @@ Rawbyte keeps passwords and keys in the Secret Service, which GNOME Keyring and 
 
 ## Install
 
-Download the package for your processor from the [latest release](https://github.com/BankkRoll/RawByte/releases/latest) and [verify it](/docs/start/verify-a-download/). In the commands below, replace the file name with the one you downloaded.
+Download the package for your processor from the [latest release](https://github.com/BankkRoll/RawByte/releases/latest) and [verify it](/docs/start/verify-a-download/) before you install it. Package tools do not know who built a downloaded file, so this check is yours. In the commands below, replace the file name with the one you downloaded.
 
 On Ubuntu and Debian:
 
@@ -61,9 +61,7 @@ The release page also shows how to add the package repository for your distribut
 
 ## The first start
 
-Rawbyte guides you through four steps: a project, its scope, the certificate with the test browser, and an optional AI provider. Each step tests itself and shows **Working**, **Needs action** or **Skipped**. You can skip a step, leave, and come back.
-
-The sample project works offline and holds traffic from a practice lab, if you only want to look around.
+A [welcome screen](/docs/start/app-tour/#the-welcome-screen) asks a few questions once.
 
 ## When something goes wrong
 

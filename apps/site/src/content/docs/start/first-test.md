@@ -5,7 +5,9 @@ section: Start
 order: 8
 ---
 
-In this guide you find a real access problem in a practice app and turn it into a confirmed finding. You need no permission from anyone, because the app runs on your own computer.
+In this guide you find a real access problem in a practice app and turn it into a confirmed finding. You need no permission from anyone, because the practice app runs on your own computer.
+
+The practice app is part of the source code of Rawbyte and not of the installed program, so this guide needs [Rust and the source code](/docs/project/build-from-source/). If you would rather start with an app of your own, use its address and accounts in the same steps.
 
 The app is the `access` lab: a small notes app with two companies and several users, made vulnerable on purpose.
 
@@ -73,7 +75,7 @@ The matrix shows a mismatch for Mia. It compared the content too, so you know th
 2. Choose **New finding** and write the claim in one sentence: "A member can read private notes of other members by changing the note number."
 3. Add the impact, the affected address and a suggested fix, such as "Check the owner of the note on the server".
 4. Reproduce it. Rawbyte repeats the saved steps with a new session.
-5. Review it. The checklist shows evidence, clean replay, review and scope. **Confirm finding** is available once all of them pass.
+5. Read the evidence once more, and look for a harmless explanation. Then choose **Confirm finding**. If nobody else reviewed it, the finding is marked as **self-reviewed**, also in the report.
 
 ## 8. Export the report
 

@@ -1,7 +1,10 @@
 import { SAMPLES, type Approval } from "../data/samples.ts"
 
-const SITUATIONS: Record<string, string> = {
+/** Name of each row of the table. */
+export const SITUATIONS: Record<string, string> = {
   read_project: "Read project data",
+  ask_person: "Ask you a question",
+  stop_own_job: "Stop its own job",
   change_local: "Change notes or tags, with undo",
   change_local_for_good: "Change local data without undo",
   send_read: "Send a read request in scope",
@@ -13,9 +16,11 @@ const SITUATIONS: Record<string, string> = {
   reveal_secret: "Reveal a secret",
   change_controls: "Change scope, limits or permissions",
   delete_for_good: "Delete data for good",
+  answer_person: "Answer a confirmation or question",
 }
 
-const APPROVALS: Record<Approval, { text: string; tone: string }> = {
+/** Words and color of each entry. */
+export const APPROVALS: Record<Approval, { text: string; tone: string }> = {
   allow: { text: "Allowed", tone: "allow" },
   ask: { text: "Asks you", tone: "ask" },
   within_budget: { text: "Within budget", tone: "plan" },
@@ -24,6 +29,7 @@ const APPROVALS: Record<Approval, { text: string; tone: string }> = {
   blocked: { text: "Blocked", tone: "block" },
   blocked_by_default: { text: "Off by default", tone: "block" },
   person_only: { text: "You only", tone: "block" },
+  confirm_own: { text: "System window", tone: "ask" },
 }
 
 const MODES = [

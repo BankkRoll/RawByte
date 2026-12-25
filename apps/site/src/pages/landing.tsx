@@ -143,8 +143,11 @@ const PACKS = [
 const STATES = [
   ["Lead", "Something looks wrong. It carries its evidence, and nothing more."],
   ["Reproduced", "The saved steps gave the same result again."],
-  ["Challenged", "Reviewers tried to disprove it from the evidence alone."],
-  ["Confirmed", "It passed a clean replay with fresh sessions."],
+  ["Challenged", "Somebody tried to disprove it from the evidence alone."],
+  [
+    "Confirmed",
+    "It passed a clean replay, and a person accepted it. Without a second reviewer it is marked as self-reviewed.",
+  ],
   [
     "Reported",
     "You exported it, with secrets removed. You submit it yourself.",
@@ -267,24 +270,32 @@ export function Landing() {
 
         <section aria-labelledby="agent" className="agent">
           <div>
-            <h2 id="agent">An agent gets your tools, not your permissions</h2>
+            <h2 id="agent">An agent may ask for anything. You decide</h2>
             <p>
               A button, a script and an agent all run the same command, and the
-              same table decides whether it may happen. You choose the mode. AI
-              is optional, and every feature works without it.
+              same table decides whether it may happen. That holds for the
+              built-in agent and for outside clients such as Claude Code. AI is
+              optional, and every feature works without it.
             </p>
             <h3>When it asks, you have three answers</h3>
             <dl>
-              <dt>Once</dt>
-              <dd>This action, now.</dd>
-              <dt>For this run</dt>
+              <dt>Allow once</dt>
+              <dd>Exactly this action, now.</dd>
+              <dt>Allow all of this kind</dt>
               <dd>
-                Exactly this action until the run ends. If the target, identity,
-                body or risk changes, it asks again.
+                You read the rule in words first. It has a limit and an end, and
+                you can revoke it.
               </dd>
-              <dt>Deny</dt>
-              <dd>Closing the prompt also means no.</dd>
+              <dt>Decline with a message</dt>
+              <dd>
+                Tells the agent what to do instead. No answer also means no.
+              </dd>
             </dl>
+            <p>
+              A wider scope, a higher limit, more permission or deletion for
+              good asks every time. You confirm it in a window of the system,
+              where no page and no agent can reach the button.
+            </p>
           </div>
           <div>
             <Approvals />
@@ -384,8 +395,9 @@ export function Landing() {
               Apache-2.0, so anyone can write a pack.
             </p>
             <p>
-              Each release is signed, with a bill of materials and build
-              provenance, so you can check what you install.
+              Each release has checksums, a bill of materials and build
+              provenance, so you can check what you install and which source
+              code it was built from.
             </p>
           </div>
           <dl>
@@ -406,7 +418,9 @@ export function Landing() {
               <a href={href("/docs/start/verify-a-download/")}>
                 verify the download
               </a>{" "}
-              with its checksum and build provenance.
+              with its checksum and build provenance. Windows and macOS warn
+              about Rawbyte, because it has no paid certificate. The
+              installation pages explain what you will see.
             </p>
             <p className="actions">
               <a className="button" href={DOWNLOAD_URL}>

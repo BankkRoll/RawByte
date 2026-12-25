@@ -64,6 +64,12 @@ Delete the profile when you are done.
 
 The proxy listens only on your own computer. To reach it from another device, add a listener for a network address. Rawbyte warns you first and requires access control, because an open proxy can be used by everybody on that network. Use a network that you control, and remove the listener afterwards.
 
+## What these sources may reach
+
+A program behind the proxy is treated like your own browser. It may leave the scope, has no request limit and obeys **Stop**. Hosts outside the scope stay encrypted, and Rawbyte records only the facts of the connection. See [Your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing).
+
+Do not send an AI tool that runs commands through the proxy. Rawbyte could not tell its requests from yours. [Connect it through MCP](/docs/guides/connect-an-mcp-client/) instead, where the scope and the confirmations apply.
+
 ## Apps that pin their certificate
 
 An app with pinning refuses every certificate but its own, so its connection fails while others work. Rawbyte names this cause. You can:

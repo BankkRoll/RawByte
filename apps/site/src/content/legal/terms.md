@@ -34,6 +34,8 @@ You may use, study, copy, change and share the software as its license allows. Y
 
 By using the website, the official download service or a project space, you accept these terms for that use. If you do not accept them, please do not use these services. You can still receive and use the software from any other source under its license.
 
+The official app shows these terms at its first start and asks you to accept them. Your acceptance concerns the services in section 1 and your own duties in section 4. It adds no condition to the software license, which lets you change that screen or remove it.
+
 If you act for an organization, you confirm that you may accept these terms for it.
 
 ## 4. Permission to test
@@ -41,7 +43,9 @@ If you act for an organization, you confirm that you may accept these terms for 
 Testing a system without permission is a crime in many countries. This duty comes from the law and from your agreements with the owner of the system. It is not a condition of the software license.
 
 - You are responsible for having permission for every system that you test, and for keeping to its scope, dates and rules.
-- Rawbyte checks traffic against the scope that you confirm. It cannot know whether that scope is right, and a scope rule is not proof of permission.
+- Rawbyte checks the traffic of its test tools against the scope that you confirm. It cannot know whether that scope is right, and a scope rule is not proof of permission.
+- An agent may ask you to widen the scope or a limit. The decision is yours, and so is the responsibility for it.
+- Your own browsing through the proxy may leave the scope. You are responsible for it as in any other browser.
 - A test can disturb a service, change data or lock accounts, even with careful settings. You are responsible for the effects of your tests on targets and on other people.
 - The documentation is general information and not legal advice.
 
@@ -68,11 +72,11 @@ We do not have to accept a contribution. [Contributing](/docs/project/contributi
 
 ## 7. Services and tools from others
 
-Rawbyte can work with services and programs that we do not run, such as AI providers, MCP servers and clients, external security tools, community packs, and platforms for bug bounty programs. You decide whether to use them. Their terms, prices and privacy rules apply, and you are responsible for keeping to them. We do not control them, and a mention in the documentation is not a guarantee.
+Rawbyte can work with services and programs that we do not run, such as AI providers, MCP servers and clients, external security tools, community packs, and platforms for bug bounty programs. You decide whether to use them. Their terms, prices and privacy rules apply, and you are responsible for keeping to them. This includes a program of your own that Rawbyte starts for you, such as Claude Code or Codex with your own plan. We do not control them, and a mention in the documentation is not a guarantee.
 
 ## 8. Results from AI and automatic checks
 
-AI models, scanners and packs make mistakes. They can miss a weakness, invent one, or suggest a step that does harm. Review a request before you approve it, and check each result before you rely on it or report it. A test without findings does not prove that a system is secure.
+AI models, scanners and packs make mistakes. They can miss a weakness, invent one, or suggest a step that does harm. Read a request before you allow it, think about what a rule for "all of this kind" covers, and check each result before you rely on it or report it. A test without findings does not prove that a system is secure.
 
 ## 9. No warranty
 
@@ -96,7 +100,7 @@ If you publish a changed version, we ask you to choose a name that people will n
 
 ## 12. Official and unofficial builds
 
-Official builds are the signed files on the [release page](https://github.com/BankkRoll/RawByte/releases) of the repository, and packages that the documentation names. Anyone may build and share Rawbyte under its license, but we have not checked such builds and cannot support them. [Verify a download](/docs/start/verify-a-download/) shows how to tell the difference.
+Official builds are the files on the [release page](https://github.com/BankkRoll/RawByte/releases) of the repository, and packages that the documentation names. Anyone may build and share Rawbyte under its license, but we have not checked such builds and cannot support them. Official builds have a checksum and build provenance, and no certificate from Microsoft or Apple. [Verify a download](/docs/start/verify-a-download/) shows how to tell the difference.
 
 ## 13. Ending access to project spaces
 

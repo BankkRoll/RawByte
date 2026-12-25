@@ -1,11 +1,11 @@
 ---
 title: Permissions and approvals
-description: What an agent, script or pack may do in each mode, when a person must decide, and what an approval covers.
+description: What an agent, script or pack may do in each mode, when Rawbyte asks you, and what "allow all of this kind" covers.
 section: Concepts
 order: 2
 ---
 
-This page explains who may do what in Rawbyte: the five classes of action, the four agent modes, the full decision table and what happens when Rawbyte asks you.
+This page explains who may do what in Rawbyte: the five classes of action, the four modes, the full decision table, and the answers that you can give when Rawbyte asks.
 
 ## Five classes of action
 
@@ -23,7 +23,7 @@ Each action also has a risk level: passive, low, medium or high. High risk means
 
 ## Four modes
 
-The mode applies to everyone who is not a person: the agent, scripts, packs and connected programs.
+The mode applies to everyone who is not a person: the agent, scripts, packs and connected programs. You choose it beside the message box in the agent panel.
 
 | Mode          | In short                                                           |
 | ------------- | ------------------------------------------------------------------ |
@@ -34,26 +34,29 @@ The mode applies to everyone who is not a person: the agent, scripts, packs and 
 
 ## The decision table
 
-An action can match several rows. A high-risk request with another account matches at least three. The strictest answer wins, and an action that matches no row is refused.
+An action can match several rows. A high-risk request with another account matches at least three. The strictest answer wins, and an action that matches no row is refused. In the mode **Off**, everything is refused.
 
-| Action                                    | You                       | Off     | Watch       | Ask                       | Auto in scope                                          |
-| ----------------------------------------- | ------------------------- | ------- | ----------- | ------------------------- | ------------------------------------------------------ |
-| Read project data                         | Allowed                   | Blocked | Allowed     | Allowed                   | Allowed                                                |
-| Change local data, with undo              | Allowed                   | Blocked | Asks        | Allowed                   | Allowed                                                |
-| Change local data, without undo           | Allowed                   | Blocked | Asks        | Asks                      | Asks                                                   |
-| Send a request that only reads            | Allowed                   | Blocked | Blocked     | Asks                      | Allowed within the plan's budget, otherwise asks       |
-| Send a request that can change the target | Allowed                   | Blocked | Blocked     | Asks                      | Allowed if the plan lists the change, otherwise asks   |
-| Use another identity than its own         | Allowed                   | Blocked | Blocked     | Asks                      | Allowed if the plan names the identity, otherwise asks |
-| Do something with high risk               | Allowed                   | Blocked | Blocked     | Asks                      | Asks                                                   |
-| Test for denial of service                | Blocked until switched on | Blocked | Blocked     | Blocked until switched on | Blocked until switched on                              |
-| Reach a target outside the scope          | Blocked                   | Blocked | Blocked     | Blocked                   | Blocked                                                |
-| Show a secret                             | Allowed                   | Blocked | Blocked     | Asks                      | Asks                                                   |
-| Change scope, limits or permissions       | Allowed                   | Blocked | Person only | Person only               | Person only                                            |
-| Delete data for good                      | Allowed                   | Blocked | Person only | Person only               | Person only                                            |
+| Action                              | You            | Watch    | Ask            | Auto in scope  | Allow all of this kind   |
+| ----------------------------------- | -------------- | -------- | -------------- | -------------- | ------------------------ |
+| Read project data                   | Allowed        | Allowed  | Allowed        | Allowed        | Not needed               |
+| Ask you a question                  | Allowed        | Allowed  | Allowed        | Allowed        | Not needed               |
+| Stop its own job                    | Allowed        | Allowed  | Allowed        | Allowed        | Not needed               |
+| Change notes or tags, with undo     | Allowed        | Asks you | Allowed        | Allowed        | Same command, 25 times   |
+| Change local data without undo      | Allowed        | Asks you | Asks you       | Asks you       | Same command, 25 times   |
+| Send a read request in scope        | Allowed        | Blocked  | Asks you       | Within budget  | Same host, 250 requests  |
+| Send a request that changes state   | Allowed        | Blocked  | Asks you       | If in the plan | Same target, 50 requests |
+| Use another identity                | Allowed        | Blocked  | Asks you       | If in the plan | Same host, 250 requests  |
+| Run a high-risk check               | Allowed        | Blocked  | Asks you       | Asks you       | Same action, 10 times    |
+| Test for denial of service          | Off by default | Blocked  | Off by default | Off by default | Never                    |
+| Send out of scope                   | Blocked        | Blocked  | Blocked        | Blocked        | Never                    |
+| Reveal a secret                     | Allowed        | Blocked  | Asks you       | Asks you       | Same action, 10 times    |
+| Change scope, limits or permissions | System window  | Asks you | Asks you       | Asks you       | Never                    |
+| Delete data for good                | System window  | Asks you | Asks you       | Asks you       | Never                    |
+| Answer a confirmation or question   | Allowed        | You only | You only       | You only       | Never                    |
 
-The column **You** is about a person working in the app. Your own click is the decision, so nothing asks you again. The scope still applies to you.
-
-Some tests can take a service down. They stay blocked for everyone until a person switches them on for the project. Afterwards an agent still has to ask each time, and Watch still blocks them.
+- **Within budget** and **If in the plan** mean that the action goes ahead when the plan that you approved covers it. Otherwise Rawbyte asks.
+- **Off by default** means that nobody can do it until a person switches it on for the project. Some tests can take a service down. Even then, an agent has to ask each time.
+- The column **You** is about a person working in the app. Your own click is the decision, so nothing asks you again, with two exceptions that need a system window. The scope applies to you as well.
 
 ## Plans
 
@@ -63,25 +66,74 @@ A plan starts with 250 requests unless you choose another number, and lasts two 
 
 ## When Rawbyte asks
 
-The request shows the action and the target first, then the exact change, then the reason and the risk. Text from the target stands apart, so it cannot pretend to be part of the question. You have three choices:
+Rawbyte writes the question itself, from the real action and not from the words of the agent. You see who asks, what would happen, the target, the identity, the risk and the number of requests. Text from an agent or a target is marked as such and stands apart.
 
-| Choice                              | Effect                                                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **Approve once**                    | Allows this one action                                                                                    |
-| **Approve this action for the run** | Allows exactly the same action again until the run ends, for two hours at most. Offered only inside a run |
-| **Deny**                            | Refuses it. Closing the prompt does the same                                                              |
+| Answer                     | Effect                                            |
+| -------------------------- | ------------------------------------------------- |
+| **Allow once**             | Allows this one action                            |
+| **Allow all of this kind** | Allows it and adds a rule for actions like it     |
+| **Decline**                | Refuses it                                        |
+| **Decline with a message** | Refuses it and tells the agent what to do instead |
 
-Several requests can wait at the same time. You find them under **Approvals** in the top bar. Sensitive and destructive actions are approved one at a time.
+No answer means no. A confirmation that runs out, or that is open when you close Rawbyte, counts as refused.
 
-There is no "always allow". The approval belongs to the exact action: project, command, input, target, identity, body, risk and number of requests. If one of them changes, you are asked again. That stops a program from showing you a harmless request and sending another one.
+"Once" belongs to the exact action: project, command, input, target, identity, body, risk and number of requests. If one of them changes, you are asked again. A program cannot show you a harmless request and send another one.
 
-Only a person can answer. An agent cannot approve its own request, nor that of another program. One caller can have at most 32 open questions, so nobody can wear you down with hundreds of prompts.
+## What "all of this kind" covers
+
+Rawbyte derives the rule from the action in front of you and shows it in words before you agree. An agent cannot suggest or widen a rule. The widest rule depends on the action:
+
+| Action                            | The rule covers                                             | Limit        |
+| --------------------------------- | ----------------------------------------------------------- | ------------ |
+| Change local data                 | The same command on any item of the project                 | 25 times     |
+| Send a read request               | The same command to the same protocol, host and port        | 250 requests |
+| Use another identity              | The same command to the same place, with that identity only | 250 requests |
+| Send a request that changes state | The same command and method to exactly the same target      | 50 requests  |
+| Run a high-risk check             | Exactly this action, with nothing changed                   | 10 times     |
+| Reveal a secret                   | Exactly this action, with nothing changed                   | 10 times     |
+
+A destructive command, or an action with more than five targets, also gets a rule for exactly this action only.
+
+Every rule has these borders:
+
+- **One holder.** It belongs to the agent, client, script or pack that asked, and to nobody else.
+- **An end.** It ends with the run, after two hours at most. A rule for read requests can last until a date that you choose, up to 30 days ahead. Only the built-in agent and paired clients can get one, and you confirm it in a system window.
+- **No higher risk.** An action with a higher risk, another identity or a new reason to ask is not covered.
+- **No way around the table.** A rule answers what the table would ask. What the table blocks stays blocked, and nothing leaves the scope.
+
+The rules that apply are listed beside the message box, with their use so far. **Revoke** ends one at once.
+
+## Changes that always ask
+
+An agent may ask to change the scope, a limit or a permission, to resume after **Stop**, or to delete data for good. It never does so without you, in any mode:
+
+- **There is no "all of this kind".** Every change gets its own answer.
+- **You see the difference.** Rawbyte shows what is added, removed or raised, and warns you about wide rules, unusual names and removed exclusions.
+- **You confirm it in a system window.** This window belongs to the app itself and stands outside the area that shows content of targets. Text from a page or an agent cannot draw or press its buttons.
+
+Your own changes of this kind are confirmed in the same window. A change that only makes a rule stricter needs no confirmation. Revealing a secret to an agent also uses the system window.
+
+## The same for every program
+
+Rawbyte's own agent and outside MCP clients, such as Claude Code or Codex, use the same tools, the same table and the same confirmations. The confirmation appears in Rawbyte and never in the outside program. If Rawbyte is not open, a request that needs you is refused with an error that says so.
+
+No agent, model, page or client can answer a confirmation, neither its own nor that of another program.
+
+## Fewer questions
+
+People who are asked too often stop reading. Rawbyte therefore limits each program:
+
+- Equal requests are joined into one confirmation.
+- At most 8 confirmations can be open, and 20 new ones in ten minutes.
+- After three refusals in a row the program is paused, until you let it ask again.
+
+An agent can also ask you a **question**, for example which of two accounts it should use. It looks different from a confirmation. Your answer is only information and allows nothing.
 
 ## The activity record
 
 Each action and each refusal is recorded with the actor, the command and the decision. For anything that sends, reveals or destroys, the record is written before the action, so a crash cannot hide it.
 
-Each entry contains a hash, a kind of fingerprint, of the one before it. A changed or removed entry breaks the chain. There is one gap: someone who removes the newest entries leaves a valid shorter chain. Only a copy of the latest hash in another place can prove that nothing is missing. For a project that has to stand up as evidence, write down the hash or keep a backup.
+Each entry contains a hash, a kind of fingerprint, of the one before it. A changed or removed entry breaks the chain. Rawbyte also keeps the latest hash outside the project folder and compares it when you open the project, so that missing entries at the end are noticed on this computer. For a project that has to stand up as evidence, write down the hash or keep a backup elsewhere.
 
 ## Undo
 

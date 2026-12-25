@@ -34,7 +34,7 @@ The built-in help lists each command with its options and examples. Manual pages
 
 The command line is not a way around the rules. The scope applies, and so do limits and **Stop**.
 
-In a terminal, Rawbyte can ask you. In a pipeline there is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`. No policy can widen the scope.
+In a terminal, Rawbyte can ask you. In a pipeline there is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`. No policy can widen the scope, raise a limit or delete data for good.
 
 ## Secrets
 

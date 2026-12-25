@@ -42,7 +42,7 @@ Use a project value when one client needs something special, such as a lower rat
 
 Most changes apply at once. Changes to certificates, the network, privacy and permissions, and those that need a restart, show their effect first. Nothing happens until you choose to apply them.
 
-An agent, a script or a connected program cannot change settings that concern security.
+An agent or a connected program can ask to change a setting that concerns security. You confirm each change in a system window.
 
 ## Appearance
 
@@ -50,6 +50,8 @@ An agent, a script or a connected program cannot change settings that concern se
 | ------- | -------------------- | ------- |
 | Theme   | Dark, Light, System  | Dark    |
 | Density | Compact, Comfortable | Compact |
+
+The name that an AI uses for you, your AI connection and the first permission mode come from the [welcome screen](/docs/start/app-tour/#the-welcome-screen).
 
 Theme and density are stored in the file `appearance.json` in the app's own configuration folder. Delete the file to return to the defaults. If it cannot be written, the app says so and keeps your choice until it closes. [Uninstall](/docs/start/uninstall/) names the folder for each system.
 
@@ -60,6 +62,6 @@ Theme and density are stored in the file `appearance.json` in the app's own conf
 | Save disk space                       | **Storage**, retention and cleanup |
 | Keep a project away from cloud models | **AI**, local only                 |
 | Protect an unattended computer        | **Privacy**, automatic lock        |
-| Stop recording your own browsing      | **Privacy**, stored traffic        |
+| Record no sites outside the scope     | **Privacy**, stored traffic        |
 | Leave a banking site encrypted        | **Proxy**, pass-through            |
 | Feel at home after another tool       | **Shortcuts**, preset              |

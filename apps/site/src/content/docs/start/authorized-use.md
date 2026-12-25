@@ -48,7 +48,7 @@ Each answer has a place in Rawbyte. Enter the targets, banned tests, limits, hea
 - Prefer the smallest test that answers the question. One changed record proves as much as a thousand.
 - Never extract real data to make a report more convincing.
 - Press **Stop** as soon as something looks wrong. It ends all target traffic at once.
-- Practice on something built for it. The [practice labs](/docs/project/practice-labs/) run on your own machine and need no permission from anyone.
+- Practice on something built for it. The [practice labs](/docs/project/practice-labs/) in the source code run on your own machine and need no permission from anyone.
 
 ## Your duty, not a license condition
 

@@ -29,13 +29,15 @@ The website runs on GitHub Pages. GitHub [states](https://docs.github.com/en/pag
 
 ## 3. What the app stores on your computer
 
-| Data         | Contents                                                                                              | Where                                                                                                             |
-| ------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Projects     | Scope, captured requests and responses, identities, notes, evidence, findings and the activity record | The project folder that you choose, with its snapshots and backups                                                |
-| Secrets      | Passwords, tokens, API keys and the key of the local certificate authority                            | The keychain of your system: Windows Credential Manager, the macOS login keychain, or the Secret Service on Linux |
-| Settings     | Appearance, shortcuts, proxy, AI and other choices                                                    | The app's configuration folder in your user account                                                               |
-| Logs         | Technical events and errors, with known secrets removed                                               | Your user account                                                                                                 |
-| Test browser | Profiles with cookies, history and storage of the pages you opened in it                              | Your user account                                                                                                 |
+| Data         | Contents                                                                                                                         | Where                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Projects     | Scope, captured requests and responses, identities, notes, evidence, findings and the activity record                            | The folder `Rawbyte` in your home folder, or one that you choose, with its snapshots and backups                  |
+| Secrets      | Passwords, tokens, API keys and the key of the local certificate authority                                                       | The keychain of your system: Windows Credential Manager, the macOS login keychain, or the Secret Service on Linux |
+| Settings     | Appearance, shortcuts, proxy, AI and other choices, the name you entered for the AI, and which version of the terms you accepted | The app's folders in your user account                                                                            |
+| Logs         | Technical events and errors, with known secrets removed                                                                          | Your user account                                                                                                 |
+| Test browser | Profiles with cookies, history and storage of the pages you opened in it                                                         | Your user account                                                                                                 |
+
+When you browse through the proxy, Rawbyte records complete requests only for targets in your scope. For other hosts it records only the facts of the connection: host, address, port, time and size, and for unencrypted requests also the method and status. For a path outside the scope on a host in the scope, it records the same facts with method and status, and neither the path nor the content. You can turn off these entries.
 
 > [!WARNING]
 > Captured traffic is stored exactly as it was sent and received. It can contain live passwords and sessions, and personal data of other people. Protect a project folder like a password file.
@@ -44,7 +46,7 @@ The website runs on GitHub Pages. GitHub [states](https://docs.github.com/en/pag
 
 1. In Rawbyte, delete your projects for good, and delete the backups and exports that you made elsewhere.
 2. Remove the local certificate and the stored identities and API keys.
-3. Uninstall the app and delete its configuration folder.
+3. Uninstall the app and delete its folders. On Windows, the uninstaller offers all of this in one list.
 
 [Uninstall completely](/docs/start/uninstall/) has the steps for each system. Uninstalling alone keeps your projects, so that you do not lose work by accident.
 
@@ -52,19 +54,19 @@ The website runs on GitHub Pages. GitHub [states](https://docs.github.com/en/pag
 
 The app connects to other computers only for the purposes in this table. Any computer that you contact learns your IP address, or that of the proxy or remote engine in between.
 
-| Connection                        | When                                                                                                   | What is sent                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Targets                           | When you, or an agent, scan, flow or pack that you allowed, sends a request within the confirmed scope | The request, with the credentials of the identity you chose and the headers your program requires |
-| Your own browsing                 | When you use the test browser or another program through the proxy                                     | Whatever that page or program sends. This traffic may leave the scope                             |
-| Name lookups                      | Before a connection to a name                                                                          | The host name, to the DNS server of your system or the one you set                                |
-| Update check                      | When you start or allow it. Updates are under **General** in Settings                                  | A request for the current release information. No project data                                    |
-| Packs and tools                   | When you agree to open a pack index or to download a pack or external tool                             | A request for that file. No project data                                                          |
-| Scope import                      | When you import the scope of a program from a platform such as HackerOne                               | The request for that program, with your sign-in for the platform if it needs one                  |
-| AI provider                       | Only after you connect one                                                                             | See section 5                                                                                     |
-| Your callback listener            | Only if you set one up                                                                                 | Markers and settings, and a request for new events                                                |
-| Your remote engine                | Only if you pair one                                                                                   | Your commands and the projects that you move there                                                |
-| Outside MCP servers               | Only for a server that you approved by name                                                            | Nothing from the project, unless you allow that server to receive it                              |
-| Cloud provider or blockchain node | Only when you give a pack read-only access for a review, or choose the source of a local fork          | Requests to read the data that you selected                                                       |
+| Connection                        | When                                                                                                   | What is sent                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Targets                           | When you, or an agent, scan, flow or pack that you allowed, sends a request within the confirmed scope | The request, with the credentials of the identity you chose and the headers your program requires               |
+| Your own browsing                 | When you use the test browser or another program through the proxy                                     | Whatever that page or program sends. This traffic may leave the scope. Outside it, we never open the encryption |
+| Name lookups                      | Before a connection to a name                                                                          | The host name, to the DNS server of your system or the one you set                                              |
+| Update check                      | When you start or allow it. Updates are under **General** in Settings                                  | A request for the current release information. No project data                                                  |
+| Packs and tools                   | When you agree to open a pack index or to download a pack or external tool                             | A request for that file. No project data                                                                        |
+| Scope import                      | When you import the scope of a program from a platform such as HackerOne                               | The request for that program, with your sign-in for the platform if it needs one                                |
+| AI provider                       | Only after you connect one                                                                             | See section 5                                                                                                   |
+| Your callback listener            | Only if you set one up                                                                                 | Markers and settings, and a request for new events                                                              |
+| Your remote engine                | Only if you pair one                                                                                   | Your commands and the projects that you move there                                                              |
+| Outside MCP servers               | Only for a server that you approved by name                                                            | Nothing from the project, unless you allow that server to receive it                                            |
+| Cloud provider or blockchain node | Only when you give a pack read-only access for a review, or choose the source of a local fork          | Requests to read the data that you selected                                                                     |
 
 If you set an upstream proxy, it handles your target connections and can see what is not encrypted.
 
@@ -74,13 +76,13 @@ The app draws its window with the web view of your system, for example Microsoft
 
 AI is optional. The app calls no model until you connect one.
 
-- **What is sent.** Your instructions and the parts of the project that the task needs. That can include requests, responses, source code, notes and findings.
+- **What is sent.** Your instructions, the name you entered for the AI, and the parts of the project that the task needs. That can include requests, responses, source code, notes and findings.
 - **What is replaced.** Secrets that Rawbyte knows are replaced by labels such as `{{admin.token}}`. This cannot find every secret or all personal data. [Secrets and labels](/docs/concepts/secrets-and-labels/) lists the limits.
 - **What you can check.** A preview shows the outgoing text after redaction. You can set rules for each host.
-- **Who receives it.** The provider that you chose, under your own account or key. Its terms and privacy policy decide how long it keeps the data and whether it uses the data for training. We receive nothing.
+- **Who receives it.** The provider that you chose, under your own account or key. If you use your local Claude Code or Codex install, that program sends it, and Rawbyte never sees your login. Its terms and privacy policy decide how long it keeps the data and whether it uses the data for training. We receive nothing.
 - **How to avoid it.** Use a model on your own computer and turn on **local only** for the project. This blocks every cloud provider. A model server on another machine counts as remote.
 
-An MCP client that you connect to Rawbyte, such as a coding assistant, can read what you granted it and usually sends that to its own model provider. The policy of that client applies.
+An MCP client that you connect to Rawbyte, such as a coding assistant, can read what you granted it and what you confirm and usually sends that to its own model provider. The policy of that client applies.
 
 [AI and your data](/docs/guides/ai-privacy/) explains these settings.
 

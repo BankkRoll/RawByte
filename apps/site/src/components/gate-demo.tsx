@@ -53,7 +53,7 @@ const CASES = [
     id: "stopped",
     label: "Traffic stopped",
     result:
-      "Nothing is sent, even to a target in scope. Only a person can resume.",
+      "Nothing is sent, even to a target in scope. An agent may ask to resume, and only a person can allow it.",
   },
 ] as const
 

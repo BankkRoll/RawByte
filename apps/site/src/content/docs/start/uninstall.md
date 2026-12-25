@@ -1,58 +1,71 @@
 ---
 title: Uninstall completely
-description: Remove Rawbyte with its certificate, proxy settings, secrets and projects from Windows, macOS, Linux and test devices.
+description: Remove Rawbyte from Windows, macOS or Linux, and decide about its settings, passwords, certificate and projects.
 section: Start
 order: 11
 ---
 
-Removing the app is quick. Removing everything it touched takes a few more steps, because Rawbyte never deletes your projects by accident. Follow this page in order.
+Removing the app is quick. Your data stays until you decide otherwise, because a project can be the only evidence of a test. This page explains each decision.
 
-## 1. Undo the system changes
+## Before you uninstall
 
-Do this while Rawbyte is still installed:
+1. Finish or stop your tests, and close Rawbyte. It restores the proxy setting that your system had before.
+2. Check what your contract says about keeping data from a test. Back up what you have to keep, to an encrypted disk.
+3. Remove the certificate or profile from Firefox, Java, phones, emulators and other computers that you tested with. Rawbyte cannot reach them later.
+4. If you set up a [remote engine](/docs/guides/self-host-engine/) or a [callback listener](/docs/guides/self-host-callbacks/), remove it from its server too.
 
-1. Stop the proxy. Rawbyte restores the proxy setting that your system had before.
-2. Remove the certificate under **Settings**, then **Proxy**. Rawbyte looks into each store and confirms that the certificate is gone.
-3. Remove the certificate or profile from phones, emulators and other computers that you tested with.
-4. Delete the stored identities and the API keys of AI providers. This removes their secrets from the keychain.
+## Windows
 
-If you connected a [remote engine](/docs/guides/self-host-engine/) or a [callback listener](/docs/guides/self-host-callbacks/), remove it from its server too.
+Open **Settings**, then **Apps**, then **Installed apps**. Find Rawbyte and choose **Uninstall**. The program is removed, and the uninstaller lists what else it found. Nothing is ticked, so without a choice all of it stays:
 
-## 2. Keep or delete your projects
-
-Your projects stay on the disk after you uninstall. Check what your contract says about keeping data from a test. Then either back the projects up to an encrypted disk, or delete them for good in Rawbyte. Also delete exports, backups and copies in other places.
+| Choice                            | What is deleted                                                             | What you lose                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Settings**                      | The two settings folders [below](#where-the-data-is)                        | Appearance, AI setup and confirmed scopes. A project that stays asks for its scope again |
+| **Passwords and keys in Windows** | The entries of Rawbyte in Credential Manager                                | Logins, API keys, and this computer's access to encrypted projects                       |
+| **Certificate for HTTPS capture** | The certificate in Windows and its private key. Windows asks you once more  | HTTPS capture, until you set it up again                                                 |
+| **Projects**                      | The projects in the `Rawbyte` folder, for good and not into the Recycle Bin | All traffic, findings and evidence in them. You confirm this a second time               |
 
 > [!WARNING]
-> A project contains live passwords and private traffic. Do not leave an old one lying around.
+> If you delete the passwords and keep an encrypted project, this computer can no longer open it. You then need its passphrase or its recovery key. Without either one, the project is lost for good.
 
-## 3. Uninstall the app
+The uninstaller does not touch projects in other folders. At the end it tells you what is left, and what it could not remove.
 
-- **Windows:** open **Settings**, then **Apps**, then **Installed apps**. Find Rawbyte and choose **Uninstall**.
+## macOS and Linux
+
+On these systems nothing of Rawbyte runs when the app is removed. Delete the data in Rawbyte first, as far as you want to:
+
+1. Remove the certificate under **Settings**, then **Proxy**. Rawbyte looks into the store and confirms that it is gone.
+2. Delete the stored identities and the API keys of AI providers. This removes them from the keychain.
+3. Delete the projects that you no longer need, for good.
+
+Then remove the app:
+
 - **macOS:** move Rawbyte from **Applications** to the Trash. If you used Homebrew, uninstall it there.
 - **Ubuntu and Debian:** run `sudo apt remove` with the name of the package.
 - **Fedora:** run `sudo dnf remove` with the name of the package.
 - **Flatpak:** run `flatpak uninstall` with the name of the app.
 - **AppImage:** delete the file.
 
-If the certificate or the proxy setting is still there, the uninstaller offers to remove the certificate and to restore the proxy. Accept both.
+Settings and projects stay in your account. Delete their folders by hand if you do not plan to come back.
 
-## 4. Delete the settings
+## Where the data is
 
-The app keeps its settings in a folder of your user account. Its name is `io.github.bankkroll.rawbyte`, in the usual place for settings:
+Projects are in the folder `Rawbyte` in your home folder, unless you chose another place. Settings are in folders with the name `io.github.bankkroll.rawbyte`:
 
-| System  | Folder                          |
-| ------- | ------------------------------- |
-| Windows | `%APPDATA%`                     |
-| macOS   | `~/Library/Application Support` |
-| Linux   | `~/.config`                     |
+| System  | Settings                        | Engine data, such as confirmed scopes and logs |
+| ------- | ------------------------------- | ---------------------------------------------- |
+| Windows | `%APPDATA%`                     | `%LOCALAPPDATA%`                               |
+| macOS   | `~/Library/Application Support` | The same folder                                |
+| Linux   | `~/.config`                     | `~/.local/share`                               |
 
-Delete the folder if you do not plan to come back.
+> [!WARNING]
+> A project contains live passwords and private traffic. Do not leave an old one lying around.
 
 ## Check the result
 
 1. Open a website in your everyday browser. If it loads, the proxy setting is back to normal.
-2. Look for a Rawbyte certificate in the certificate store: `certmgr.msc` on Windows, **Keychain Access** on macOS, and the certificate settings of Firefox. There should be none.
-3. Search the keychain for entries of Rawbyte.
+2. Look for **Rawbyte Local Authority** in the certificate store: `certmgr.msc` on Windows, **Keychain Access** on macOS, and the certificate settings of Firefox. There should be none.
+3. Search the keychain, or Credential Manager on Windows, for entries that begin with `Rawbyte`.
 
 ## If the internet does not work afterwards
 

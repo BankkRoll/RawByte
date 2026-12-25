@@ -34,11 +34,19 @@ Never click through a warning in your everyday browser to make a test work.
 | -------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | **Blocked by scope**                               | No rule allows the target, or an exclusion covers it            | Choose **Edit scope** and read the named rule. Use **Test a URL** to try a change |
 | The address is loopback, private or cloud metadata | Special addresses need a rule of their own                      | Add the address or its network, if you may test it                                |
-| Target traffic is stopped                          | **Stop** was pressed, or Rawbyte could not read the saved state | Check why it was stopped, then resume. Only a person can                          |
+| Target traffic is stopped                          | **Stop** was pressed, or Rawbyte could not read the saved state | Check why it was stopped, then resume and confirm it                              |
 | The scope has expired                              | The end date has passed                                         | Renew it only if your permission was renewed too                                  |
 | Outside the testing hours                          | The program allows tests only at certain times                  | Wait, or correct the hours and their time zone                                    |
 | **Approval needed**                                | An action waits for you                                         | Open **Approvals** in the top bar                                                 |
 | **Rate limited**                                   | A limit of the scope, or the target asks you to slow down       | Wait. Raise the limit only if the program allows it                               |
+
+## A row has no content
+
+| What you see                               | Cause                                                            | Fix                                             |
+| ------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------- |
+| Only host, port, time and size             | You opened a host outside the scope. Its traffic stays encrypted | Add the host to the scope, if you may test it   |
+| A request without a path                   | The path is outside the scope, on a host in the scope            | Check the rule with **Test a URL**              |
+| No row at all for a site outside the scope | Recording of these rows is off                                   | Turn it on under **Settings**, then **Privacy** |
 
 ## The answer is not what you expect
 
@@ -51,6 +59,8 @@ Never click through a warning in your everyday browser to make a test work.
 | The body ends early                                        | It was too large to store completely, or the connection broke | The inspector says which. Raise the body limit if you need all of it  |
 
 ## The app or a project does not open
+
+If Windows or macOS refuses to open the app, see [Install on Windows](/docs/start/install-windows/) or [Install on macOS](/docs/start/install-macos/).
 
 | What you see                      | Cause                                | Fix                                                               |
 | --------------------------------- | ------------------------------------ | ----------------------------------------------------------------- |
@@ -78,6 +88,6 @@ Never click through a warning in your everyday browser to make a test work.
 3. [Open an issue](https://github.com/BankkRoll/RawByte/issues/new/choose) with your version, your system, the exact steps and the exact message.
 
 > [!WARNING]
-> Issues are public. Never add client names, captured traffic, tokens or personal data. Rebuild the problem with a [practice lab](/docs/project/practice-labs/).
+> Issues are public. Never add client names, captured traffic, tokens or personal data. Rebuild the problem with a [practice lab](/docs/project/practice-labs/) or an invented example.
 
 If you found a weakness in Rawbyte itself, [report it privately](/docs/project/security/).

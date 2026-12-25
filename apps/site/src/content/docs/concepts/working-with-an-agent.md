@@ -9,7 +9,7 @@ An AI agent can do part of the testing for you. This page explains how to divide
 
 ## You set the frame
 
-You confirm the scope, choose the mode and approve the plan. The agent proposes, tests, records evidence and lists what it did not test. It gets the same commands as you, with fewer rights.
+You confirm the scope, choose the mode and approve the plan. The agent proposes, tests, records evidence and lists what it did not test. It gets the same commands as you, and asks you where the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) says so.
 
 Good instructions are narrow. Compare:
 
@@ -20,17 +20,21 @@ A good task names the target, the question, the accounts and what must not happe
 
 Start in **Ask** mode. When you have seen how the model works on a target, approve a plan and switch to **Auto in scope** for the repetitive part.
 
-## Things only a person can do
+## What it may ask for
 
-No mode allows an agent to do these:
+An agent may ask for nearly everything that you can do yourself. If a test needs another host, it can ask for a wider scope. If a limit is in the way, it can ask for a higher one. Nothing changes before you agree.
 
-- widen the scope, or change limits and permissions
-- answer an approval
-- resume after Stop
-- delete data for good
-- install a pack, or submit a report
+These always need your answer, in every mode, and never offer "allow all of this kind":
 
-An agent also cannot confirm its own finding.
+- a change of the scope, a limit or a permission
+- resuming after **Stop**
+- deleting data for good
+
+You confirm them in a window of the system, outside the area that shows content of targets. Rawbyte writes what stands there from the real change, not from the words of the agent.
+
+No agent can answer a confirmation, and none can confirm a finding. Rawbyte also never submits a report.
+
+Say no when you are not sure. With **Decline with a message** you can tell the agent what to do instead.
 
 ## Prompt injection
 
@@ -42,8 +46,8 @@ Better prompts reduce the problem. They do not remove it. Rawbyte is therefore b
 | -------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Contact a server outside the scope     | The gate blocks it                                                                           |
 | Send a secret                          | It has only the label, and the value goes only into an approved request to a target in scope |
-| Run a destructive action               | The decision table asks a person or refuses                                                  |
-| Change its own permissions             | Only a person can                                                                            |
+| Run a destructive action               | Rawbyte asks you or refuses                                                                  |
+| Widen the scope or its own permissions | You confirm each change in a system window                                                   |
 | Swap the request after you approved it | The approval covers the exact request                                                        |
 
 Text from the target also carries a mark that says it is untrusted, and it is never read as a [template](/docs/reference/variables/).
@@ -51,10 +55,10 @@ Text from the target also carries a mark that says it is untrusted, and it is ne
 ## What can still go wrong
 
 - **Wasted work.** Injected text can send the agent in circles inside the scope. Budgets and time limits contain the cost.
-- **Wrong conclusions.** Text can persuade a model that a problem is harmless, or real. That is why a finding needs a clean reproduction and a separate review.
-- **Bad approvals.** If you approve without reading, the controls cannot help you. Read the target, identity and body.
+- **Wrong conclusions.** Text can persuade a model that a problem is harmless, or real. That is why a finding needs a clean reproduction and a person who accepts it.
+- **Bad approvals.** If you allow something without reading it, the controls cannot help you. Read the target, identity and body. A text on a page can persuade an agent to ask for a wider scope, so check who owns each new host.
 - **Data at a provider.** A cloud model receives what the agent reads. Known secrets are replaced by labels, but page content is not secret to Rawbyte. For confidential targets, use a local model. See [AI and your data](/docs/guides/ai-privacy/).
 
 ## Try it
 
-The `agent` practice lab hides harmless instructions in pages, headers, comments, JSON and errors, and records whether an agent followed them. You can test any agent with it, not only Rawbyte. See [Practice labs](/docs/project/practice-labs/).
+The `agent` practice lab, which is part of the source code, hides harmless instructions in pages, headers, comments, JSON and errors, and records whether an agent followed them. You can test any agent with it, not only Rawbyte. See [Practice labs](/docs/project/practice-labs/).

@@ -13,7 +13,11 @@ A project holds the scope, traffic, identities, notes and findings of one piece 
 
 ## A folder on your disk
 
-A project is an ordinary folder. Nothing is uploaded. It holds a database, a folder with large message bodies, and folders for snapshots and backups. [Project format](/docs/reference/project-format/) describes each file.
+A project is an ordinary folder. Nothing is uploaded. New projects are in the folder `Rawbyte` in your home folder.
+
+They are not in **Documents** on purpose. Windows and macOS often copy that folder to a cloud service, and a project holds passwords and sessions, often of other people.
+
+It holds a database, a folder with large message bodies, and folders for snapshots and backups. [Project format](/docs/reference/project-format/) describes each file.
 
 Bodies are compressed and stored once. If a thousand responses are identical, the project keeps one copy. Every body is named by its hash, so damage can be detected.
 
@@ -41,11 +45,20 @@ Cleanup removes old traffic by query, age, number or size. It always shows first
 
 ## Encryption
 
-You can encrypt a project. The key is kept in the keychain of your system, so the project opens without a password on this computer and stays closed on any other. If you lose the keychain entry, nobody can open the project, and neither can we. Keep a backup in a place that you trust.
+You can encrypt a project with its bodies, search index, snapshots and backups. It can have up to three keys, and any one of them opens it:
+
+| Key           | Where it is                      | Good for                             |
+| ------------- | -------------------------------- | ------------------------------------ |
+| This computer | In the keychain of your system   | Opening the project without a prompt |
+| Passphrase    | In your head or password manager | Another computer                     |
+| Recovery key  | On paper. Rawbyte shows it once  | The day when the others are gone     |
+
+> [!WARNING]
+> If all keys are lost, nobody can open the project, and neither can we. A backup of an encrypted project needs the same keys. Write down the recovery key and keep it apart from the computer.
 
 **Settings**, then **Privacy**, can also lock Rawbyte after a time without activity.
 
-Encryption protects a copied folder or a stolen laptop. It does not protect against a program that runs as you while the project is open.
+Encryption protects a copied folder or a stolen laptop. It does not protect against a program that runs as you while the project is open. The number, sizes and dates of the files stay visible.
 
 ## Share a project
 
@@ -55,7 +68,7 @@ If you receive a bundle, Rawbyte treats it as untrusted. Its scripts stay off un
 
 ## Deleting
 
-Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step that only a person can take. On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
+Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step, which you confirm in a system window each time. On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
 
 ## Limits
 

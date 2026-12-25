@@ -27,6 +27,17 @@ const UNFINISHED = [
   /\{(?:built|partial|planned)\}/,
 ]
 
+/** Claims that would not be true: releases have provenance, and nobody outside reviews the project. */
+const UNTRUE = [
+  /\b(?<!not )notari[sz]ed\b/i,
+  /\b(?<!not )(?:code-?)?signed (?:and \w+ )?(?:app|binar(?:y|ies)|builds?|downloads?|files?|images?|installers?|packages?|releases?)\b/i,
+  /\bverified publisher\b/i,
+  /\bdigital signatures?\b/i,
+  /\b(?:external|independent|outside|professional|third-party)(?: \w+)? (?:audit|review)(?:s|ed|ers?)?\b/i,
+  /\bindependently (?:audited|reviewed)\b/i,
+  /\bsample project\b/i,
+]
+
 let files: OutputFile[]
 
 beforeAll(async () => {
@@ -42,8 +53,10 @@ const wordsOf = ({ contents }: OutputFile) =>
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
 
-const findUnfinished = (text: string) =>
-  UNFINISHED.flatMap((pattern) => pattern.exec(text)?.[0] ?? [])
+const find = (patterns: readonly RegExp[], text: string) =>
+  patterns.flatMap((pattern) => pattern.exec(text)?.[0] ?? [])
+
+const findUnfinished = (text: string) => find(UNFINISHED, text)
 
 describe("the wording", () => {
   it("never describes an unfinished product", () => {
@@ -54,6 +67,32 @@ describe("the wording", () => {
     )
     expect(found).toEqual([])
   })
+
+  it("never claims a paid signature or an outside review", () => {
+    const pages = files.filter(({ path }) => path.endsWith(".html"))
+    const found = pages.flatMap((file) =>
+      find(UNTRUE, wordsOf(file)).map((text) => `${file.path}: ${text}`)
+    )
+    expect(found).toEqual([])
+  })
+
+  it.each([
+    "The app is signed and notarized",
+    "Download the signed release",
+    "Every signed installer",
+    "Check the Digital Signatures tab",
+    "An independent security review found nothing",
+    "Choose the sample project",
+  ])("finds the untrue claim: %s", (text) => {
+    expect(find(UNTRUE, text)).not.toEqual([])
+  })
+
+  it.each(["The build is not notarized", "The update was signed with our key"])(
+    "allows the true statement: %s",
+    (text) => {
+      expect(find(UNTRUE, text)).toEqual([])
+    }
+  )
 
   it.each([
     "It is in early development.",

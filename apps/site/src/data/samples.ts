@@ -38,6 +38,11 @@ export type Approval =
   | "blocked"
   | "blocked_by_default"
   | "person_only"
+  | "confirm_own"
+
+/** How wide a rule may be that a person gives with "allow all of this kind". */
+export type Breadth =
+  "same_action" | "same_target" | "same_place" | "same_command"
 
 /** One row of the approval table. */
 export interface ApprovalRow {
@@ -46,6 +51,12 @@ export interface ApprovalRow {
   watch: Approval
   ask: Approval
   auto_in_scope: Approval
+  /** `null` when every action needs its own answer. */
+  breadth: Breadth | null
+  /** Whether a rule may last until a date, and not only for the run. */
+  beyond_run: boolean
+  /** Whether allowing it needs a window outside the web view. */
+  dialog: boolean
 }
 
 /** One query with its normal form, or with the mistake and a correction. */

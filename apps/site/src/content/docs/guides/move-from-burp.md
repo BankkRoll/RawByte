@@ -42,11 +42,11 @@ Imported traffic has its own source, so it stays separate from what you record n
 
 ## What works differently
 
-**The scope blocks.** In Rawbyte, Replay, Fuzz, scans and agents cannot reach a target outside the scope. Set the scope first, or nothing is sent. Your own browsing in the test browser may still leave it.
+**The scope blocks.** In Rawbyte, Replay, Fuzz, scans and agents cannot reach a target outside the scope. Set the scope first, or nothing is sent. Your own browsing may still leave it. Hosts outside the scope then stay encrypted, and Rawbyte records only that you connected.
 
 **Requests have a speed limit.** The default is 5 requests per second and host. Raise it in [Scope](/docs/workbench/scope/) if the program allows more.
 
-**A scan result is a lead.** It becomes a confirmed finding only after a clean replay and a review. See [Evidence and findings](/docs/concepts/evidence-and-findings/).
+**A scan result is a lead.** It becomes a confirmed finding only after a clean replay and a person's decision. See [Evidence and findings](/docs/concepts/evidence-and-findings/).
 
 **Filters are text.** Instead of a filter window, you type a query:
 

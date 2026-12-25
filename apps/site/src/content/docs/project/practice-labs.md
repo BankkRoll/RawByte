@@ -5,7 +5,7 @@ section: Project
 order: 4
 ---
 
-The labs are small servers with planted weaknesses. Run them on your own machine to practice with Rawbyte or any other tool, without asking anyone for permission. Each lab exists twice: vulnerable, and fixed.
+The labs are small servers with planted weaknesses. They are part of the source code, where they also test Rawbyte itself, and are not installed with the app. Run them on your own machine to practice with Rawbyte or any other tool, without asking anyone for permission. Each lab exists twice: vulnerable, and fixed.
 
 > [!WARNING]
 > Labs are vulnerable on purpose. They listen on `127.0.0.1` only. Do not make them reachable from a network.

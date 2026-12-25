@@ -88,7 +88,7 @@ Requests are spaced evenly instead of sent in bursts. If the program sets its ow
 
 ## Stop
 
-Stop closes every target connection first and saves the state after that. Anyone may stop, including an agent. Only a person may resume. After a restart, Rawbyte stays stopped, and it also starts stopped if the saved state cannot be read.
+Stop closes every target connection first and saves the state after that. Anyone may stop, including an agent. An agent may ask to resume, and only a person can allow it. After a restart, Rawbyte stays stopped, and it also starts stopped if the saved state cannot be read.
 
 A request that already reached the target cannot be taken back. A name lookup that has started cannot be recalled either.
 
@@ -100,7 +100,19 @@ If a proxy must do the name lookup itself, the gate cannot check the address. On
 
 ## Your own browsing
 
-While you test, you will also open documentation or sign in elsewhere. Your own browsing may leave the scope, so that the browser stays useful. It has no request limits, and it still obeys Stop. Replay, Fuzz, packs and the agent never get this right.
+While you test, you will also open documentation or sign in elsewhere. What you do yourself in a browser behind the proxy may therefore leave the scope. It has no request limit, and it still obeys Stop. Replay, Fuzz, packs and the agent never get this right.
+
+What Rawbyte sees and records depends on the target:
+
+| You open                                         | Rawbyte records                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------- |
+| A page in the scope                              | The complete request and response                                    |
+| A host outside the scope                         | Only the facts of the connection: host, address, port, time and size |
+| A path outside the scope, on a host in the scope | The same facts, with method and status. No path and no content       |
+
+The connection to a host outside the scope stays encrypted from end to end. Rawbyte passes it on and cannot read it. Over plain HTTP, the method and status are recorded as well. You can also turn off the recording of these rows under **Settings**, then **Privacy**.
+
+Rawbyte recognizes your browsing by the listener that receives it, and not by anything that the traffic says about itself. A browser that an agent or a flow controls keeps the strict rules.
 
 ## Ask why
 
@@ -114,4 +126,5 @@ For any URL, the gate can list each check with its result and name the rule that
 - **Budget after a restart.** The count of used requests starts again.
 - **The clock.** If the computer's clock is set back, an expired scope is valid again.
 - **Raw TCP.** A connection that is not HTTP counts as one request, whatever happens inside.
+- **Programs that use your listener.** A program on your computer that sends its traffic through the proxy looks like your browser, so it has the same freedom. Give the address of the listener only to programs that you trust, and not to an AI tool that runs commands.
 - **Your permission.** The gate knows your rules, not whether they are right. See [Authorized use](/docs/start/authorized-use/).

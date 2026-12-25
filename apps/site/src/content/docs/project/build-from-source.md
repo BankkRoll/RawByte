@@ -5,7 +5,7 @@ section: Project
 order: 1
 ---
 
-You can build Rawbyte yourself on any [supported system](/docs/reference/supported-systems/), to read the code, change it or check what a release contains. To use Rawbyte, the [signed release](https://github.com/BankkRoll/RawByte/releases/latest) is easier and updates itself.
+You can build Rawbyte yourself on any [supported system](/docs/reference/supported-systems/), to read the code, change it or check what a release contains. To use Rawbyte, the [official release](https://github.com/BankkRoll/RawByte/releases/latest) is easier and updates itself.
 
 ## What you need on every system
 
@@ -62,7 +62,7 @@ To work on a certain version, switch to its tag before you build. The [tour of t
 | `cargo xtask build` | Builds the app and its installers for your system         |
 | `cargo xtask help`  | Lists every task                                          |
 
-The installers from `cargo xtask build` are not signed, so Windows and macOS will warn about them. Use them on your own machine only.
+Installers that you build yourself have no [build provenance](/docs/start/verify-a-download/), so nobody else can check where they come from. Use them on your own machine.
 
 The full checks also use cargo-deny, gitleaks, actionlint, zizmor and syft. They are optional. `setup` tells you which of them it did not find.
 

@@ -1,15 +1,17 @@
 ---
 title: Agent and MCP tools
-description: All 57 tools that the built-in agent and MCP clients can use, with input, result, permission and limit, plus resources and prompts.
+description: The tools that the built-in agent and MCP clients can use, with input, result, permission and limit, plus resources and prompts.
 section: Reference
 order: 11
 ---
 
-The built-in agent and paired MCP clients use the same 57 tools. Each has its own permission, so you can let one client read and another one send. [MCP server and client](/docs/workbench/mcp/) explains how to connect a client.
+The built-in agent and paired MCP clients use the same tools. Each has its own permission, so you can let one client read and another one send. [MCP server and client](/docs/workbench/mcp/) explains how to connect a client.
 
-## What no tool can do
+## What needs you
 
-There is no tool to widen the scope, approve an action, reveal a secret, install a pack, change security settings, submit a report or delete a project. Only a person can do that, in the app.
+There is no tool to answer a confirmation, install a pack or submit a report. That stays with a person, in the app.
+
+A tool can ask for a change of the scope, a limit or a permission, for a secret, or for a deletion for good. The call then waits for you. Rawbyte shows the exact change in a system window, and nothing happens before you agree. See [Changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask).
 
 ## Read the tables
 
@@ -21,12 +23,12 @@ There is no tool to widen the scope, approve an action, reveal a secret, install
 
 ### Project and scope
 
-| Tool              | Input               | Returns                           | Permission | Limit                    |
-| ----------------- | ------------------- | --------------------------------- | ---------- | ------------------------ |
-| `project_status`  | None                | Name, scope state, counts, health | Read       | Current project only     |
-| `scope_explain`   | Target              | Decision, rule and limits         | Read       | Sends nothing            |
-| `scope_propose`   | Targets, reason     | Draft for a person to save        | Write      | Cannot change live scope |
-| `activity_search` | Actor, action, time | Matching records                  | Read       | Secrets removed          |
+| Tool              | Input               | Returns                           | Permission | Limit                     |
+| ----------------- | ------------------- | --------------------------------- | ---------- | ------------------------- |
+| `project_status`  | None                | Name, scope state, counts, health | Read       | Current project only      |
+| `scope_explain`   | Target              | Decision, rule and limits         | Read       | Sends nothing             |
+| `scope_propose`   | Targets, reason     | The person's decision             | Write      | Changes only if confirmed |
+| `activity_search` | Actor, action, time | Matching records                  | Read       | Secrets removed           |
 
 ### Traffic
 
@@ -119,12 +121,23 @@ There is no tool to widen the scope, approve an action, reveal a secret, install
 
 ### Agent control
 
-| Tool               | Input                       | Returns             | Permission | Limit                        |
-| ------------------ | --------------------------- | ------------------- | ---------- | ---------------------------- |
-| `plan_update`      | Items, reason, budget       | New plan version    | Write      | Larger budget needs approval |
-| `fact_save`        | Claim, evidence, confidence | Linked project fact | Write      | No unsupported facts         |
-| `approval_request` | Action, reason, risk        | Waiting request ID  | Write      | Only a person decides        |
-| `run_finish`       | Results, gaps, blocks       | Final summary       | Write      | Must list untested work      |
+| Tool          | Input                       | Returns             | Permission | Limit                        |
+| ------------- | --------------------------- | ------------------- | ---------- | ---------------------------- |
+| `plan_update` | Items, reason, budget       | New plan version    | Write      | Larger budget needs approval |
+| `fact_save`   | Claim, evidence, confidence | Linked project fact | Write      | No unsupported facts         |
+| `run_finish`  | Results, gaps, blocks       | Final summary       | Write      | Must list untested work      |
+
+### Questions and confirmations
+
+| Tool                 | Input                        | Returns                         | Permission | Limit                                      |
+| -------------------- | ---------------------------- | ------------------------------- | ---------- | ------------------------------------------ |
+| `ask_person`         | Question, choices, wait time | The answer, or that it is open  | Read       | 3 open questions. An answer allows nothing |
+| `question_check`     | Question ID, wait time       | The answer, or that it is open  | Read       | Waits up to 45 seconds                     |
+| `confirmation_wait`  | Confirmation ID, wait time   | Allowed, refused or still open  | Read       | Waits up to 45 seconds                     |
+| `allowed_rules_list` | None                         | Rules that apply to this caller | Read       | Cannot add one                             |
+| `allowed_rule_end`   | Rule ID                      | The rule is ended               | Write      | Cannot widen one                           |
+
+A call that needs a confirmation answers that it is waiting, with an ID. Repeat the same call to get the result, or call `confirmation_wait` first. A repeat never asks the person twice.
 
 ## Answers
 

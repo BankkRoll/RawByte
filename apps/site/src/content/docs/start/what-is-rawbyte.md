@@ -23,9 +23,9 @@ AI is optional. Every feature works completely without it.
 
 **Scope is enforced by code.** You confirm which targets you may test. One component, called the gate, is the only part that may open network connections to a target, and it checks each one against your rules. An instruction in a prompt is not a control. [Scope and the gate](/docs/concepts/scope-and-gate/) explains the checks and their limits.
 
-**A person decides what matters.** Reading is separate from sending, and sending is separate from revealing a secret or deleting data. A fixed table says what an agent may do alone. You can read it in [Permissions and approvals](/docs/concepts/permissions-and-approvals/).
+**A person decides what matters.** Reading is separate from sending, and sending is separate from revealing a secret or deleting data. A fixed table says what an agent may do alone. For the rest it asks you, and it can never answer for you. You can read it in [Permissions and approvals](/docs/concepts/permissions-and-approvals/).
 
-**A guess is not a finding.** A result starts as a lead. It becomes confirmed only after it was reproduced from a clean session and survived a review. See [Evidence and findings](/docs/concepts/evidence-and-findings/).
+**A guess is not a finding.** A result starts as a lead. It becomes confirmed only after it was reproduced from a clean session and a person accepted it. See [Evidence and findings](/docs/concepts/evidence-and-findings/).
 
 **You see the bytes.** Rawbyte stores exactly what was sent and received. It shows a decoded view next to it, never in place of it.
 

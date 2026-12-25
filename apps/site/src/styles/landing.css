@@ -148,8 +148,13 @@ html:not(.dark) .showcase figure .only-dark {
   margin-top: 0.75rem;
 }
 
-.agent dd {
+.agent dd,
+.agent dl + p {
   color: var(--muted-foreground);
+}
+
+.agent dl + p {
+  margin-top: 1.5rem;
 }
 
 .agent > :last-child {
@@ -163,7 +168,7 @@ html:not(.dark) .showcase figure .only-dark {
 
 .approvals th,
 .approvals td {
-  padding: var(--row-padding, 0.5rem) 1rem;
+  padding: var(--row-padding, 0.5rem) 0.75rem;
   border-left-width: 1px;
 }
 
@@ -173,13 +178,17 @@ html:not(.dark) .showcase figure .only-dark {
   font-weight: 400;
 }
 
+.approvals + .source-note {
+  padding-left: max(1rem, var(--approvals-start, var(--gutter)));
+}
+
 .approvals td {
   white-space: nowrap;
 }
 
 /* Belongs to the second row of the head, where it is not the start of the line. */
 .approvals thead tr + tr th:first-child {
-  padding-left: 1rem;
+  padding-left: 0.75rem;
   border-left-width: 1px;
 }
 

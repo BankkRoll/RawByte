@@ -36,7 +36,7 @@ There is no telemetry, no usage statistics and no automatic crash upload. The [p
 
 ## Is a project encrypted?
 
-It can be. Turn on encryption for the project, or keep it on an encrypted disk. A project contains live secrets, so do one of the two. See [Projects and storage](/docs/concepts/projects-and-storage/).
+It can be. Turn on encryption for the project and write down its recovery key, or keep the project on an encrypted disk. A project contains live secrets, so do one of the two. See [Projects and storage](/docs/concepts/projects-and-storage/).
 
 ## Is this legal?
 
@@ -62,7 +62,7 @@ There are good tools in this field, and many of the ideas here come from them:
 
 Several of them also have AI features, an MCP server or limits on scope, so none of these ideas is new here.
 
-What Rawbyte offers is one combination: completely open source, complete by hand, free choice of the model including local ones, one enforced scope for people and agents, and findings that need a clean reproduction. Whether that is worth a change depends on your work.
+What Rawbyte offers is one combination: completely open source, complete by hand, free choice of the model including local ones, one enforced scope for people and agents, and findings that need a clean replay. Whether that is worth a change depends on your work.
 
 ## Can I bring my work from another tool?
 
@@ -76,9 +76,21 @@ It finds leads. Access rules and business logic need somebody who understands wh
 
 It checks every connection, and it has limits that you should know, for example with encrypted traffic. Read the [known limits](/docs/concepts/scope-and-gate/#known-limits), and [report](/docs/project/security/) any way around it.
 
+## Why does Windows or macOS warn me about Rawbyte?
+
+Because Rawbyte has no paid certificate from Microsoft's or Apple's programs, so they cannot name a publisher. Check the [checksum and the build provenance](/docs/start/verify-a-download/) before you open the file. Then the pages for [Windows](/docs/start/install-windows/) and [macOS](/docs/start/install-macos/) show how to continue without turning any protection off.
+
+## Can an agent change my scope?
+
+Only if you confirm it. An agent may ask, and Rawbyte shows you the exact difference in a window of the system. There is no "allow all" for such changes. See [Permissions and approvals](/docs/concepts/permissions-and-approvals/).
+
+## Can I use my Claude subscription?
+
+Through [your local Claude Code install](/docs/guides/connect-ai/#use-your-local-claude-code-install). It counts toward the limits of your plan, and Anthropic's terms apply to you. For Claude, we suggest an API key.
+
 ## Why does my antivirus program warn me?
 
-Security tools contain texts and functions that look like attacks. [Verify the download](/docs/start/verify-a-download/) first. If it is genuine, you can allow it. If it is not, delete it.
+Security tools contain texts and functions that look like attacks. [Verify the download](/docs/start/verify-a-download/) first. If it is genuine, you can allow this one file. If it is not, delete it.
 
 ## How can I help?
 

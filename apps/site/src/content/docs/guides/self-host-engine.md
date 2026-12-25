@@ -16,7 +16,7 @@ The engine is the part of Rawbyte that sends, records and stores. It can run on 
 
 ## 1. Install the engine
 
-Rawbyte publishes the engine as a package and as a signed container image. Install it on the server. It runs without root rights and has no web page.
+Rawbyte publishes the engine as a package and as a container image, both with build provenance. Install it on the server. It runs without root rights and has no web page.
 
 [Verify](/docs/start/verify-a-download/) the file before you start it, just like the desktop app.
 

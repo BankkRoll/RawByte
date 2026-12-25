@@ -21,11 +21,11 @@ This page collects the numbers that limit Rawbyte. Limits protect the target fro
 | Time to connect to one address     | 15 seconds |
 | Addresses tried for one connection | 8          |
 
-You can change the first six. If a program sets its own limits, the lower values apply. "Host" means the name, so two names on one server count separately.
+You can change the first six. If a program sets its own limits, the lower values apply. "Host" means the name, so two names on one server count separately. Your own browsing through the proxy has no request limit.
 
 ## Commands and approvals
 
-They are in [Permissions and commands](/docs/reference/permissions-and-commands/#limits).
+The limits for confirmations, questions and rules are in [Permissions and commands](/docs/reference/permissions-and-commands/#limits).
 
 ## Queries
 
@@ -68,4 +68,4 @@ These are the starting values. You can change them in **Settings**, then **AI**:
 | Time                                      | 2 hours, then it asks                            |
 | Money for models                          | No default. You set it before the first paid run |
 
-The limits for requests to a target apply to an agent as well.
+The limits for requests to a target apply to an agent as well. An agent can ask you to raise one.

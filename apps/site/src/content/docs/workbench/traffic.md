@@ -13,7 +13,7 @@ One request with its response is an **exchange**, and each has one row. The usua
 
 - **Source** shows who caused the request: the browser, a program, you, a pack, a script or the agent.
 - **A dot** marks an endpoint that is new since your last session.
-- **Dimmed rows** are your own browsing outside the scope.
+- **Dimmed rows** are [your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) outside the scope. They show the connection, without a path or content. You can turn them off under **Settings**, then **Privacy**.
 
 New rows never move your selection. A button shows how many arrived, and takes you to the latest. **Pause live updates** holds the table still.
 

@@ -13,15 +13,19 @@ A scanner that reports a hundred maybes costs more time than it saves. An AI mod
 
 ## The five states
 
-| State      | Meaning                                         | What moves it on                |
-| ---------- | ----------------------------------------------- | ------------------------------- |
-| Lead       | Something looks wrong                           | A test that shows the effect    |
-| Reproduced | The effect was shown again from a clean session | A review                        |
-| Challenged | A reviewer tries to disprove it                 | The review fails to disprove it |
-| Confirmed  | The proof holds, and a person accepted it       | Your decision to report         |
-| Reported   | It was handed over                              | A later retest                  |
+| State      | Meaning                                         | What moves it on             |
+| ---------- | ----------------------------------------------- | ---------------------------- |
+| Lead       | Something looks wrong                           | A test that shows the effect |
+| Reproduced | The effect was shown again from a clean session | A review                     |
+| Challenged | Somebody tries to disprove it                   | It holds                     |
+| Confirmed  | The proof holds, and a person accepted it       | Your decision to report      |
+| Reported   | It was handed over                              | A later retest               |
 
-Each change of state records who made it and why. A tool or an agent cannot confirm its own finding.
+Each change of state records who made it and why. A tool or an agent cannot confirm a finding.
+
+## Who reviews it
+
+A second pair of eyes is best: a colleague, or another model that tries to disprove the claim. If you work alone, you can confirm your own finding after a clean replay. It is then marked as **self-reviewed**, on the screen and in every report, so that a reader knows how it was checked.
 
 ## What counts as evidence
 

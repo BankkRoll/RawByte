@@ -44,9 +44,11 @@ Not every program uses the certificate store of the system. Setup covers these s
 
 Some programs carry their own list and offer no setting. Others accept only one exact certificate, which is called **pinning**. Rawbyte tells you when a connection fails for that reason. Phones, containers and terminals are covered in [Capture sources](/docs/guides/capture-sources/).
 
-## Hosts that should stay encrypted
+## Hosts that stay encrypted
 
-Add a host to **pass-through** in the proxy settings if you do not want to open its traffic, such as a password manager or a company login. Rawbyte then forwards it unread and records only the connection.
+Rawbyte opens the traffic of hosts in the scope only. A connection to any other host stays encrypted from end to end, and the browser sees the real certificate of that host. [Your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) explains what is recorded.
+
+Add a host to **pass-through** in the proxy settings if it is in the scope and you still do not want to open its traffic, such as a company login. Rawbyte then forwards it unread and records only the connection.
 
 ## Remove the certificate
 

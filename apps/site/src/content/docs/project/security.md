@@ -32,16 +32,16 @@ These are goals of a small project, not guarantees. If one cannot be met, you ar
 ## Most wanted
 
 - traffic that leaves the confirmed scope, or goes on after Stop
-- actions that run without the approval they need
+- actions that run without the confirmation they need, or a way to answer one without a person
 - secrets in logs, prompts, exports or errors
 - content from a target that runs as code in the interface
 - another program, website or MCP client that controls Rawbyte
 - a way out of the sandbox for packs, scripts and external tools
-- problems with updates, signatures or the local certificate authority
+- problems with updates, the update key or the local certificate authority
 
 ## Known limits
 
-A program that runs as you with debugging rights, an administrator, or a compromised system can get around local protection. Raw recorded traffic contains live secrets by design. The [known limits of the gate](/docs/concepts/scope-and-gate/#known-limits) are listed separately. Weaknesses in the practice labs are there on purpose.
+A program that runs as you with debugging rights, an administrator, or a compromised system can get around local protection. Raw recorded traffic contains live secrets by design. The [known limits of the gate](/docs/concepts/scope-and-gate/#known-limits) are listed separately. A local program that uses the capture listener counts as your browser, by design. Weaknesses in the practice labs are there on purpose.
 
 ## Testing Rawbyte in good faith
 

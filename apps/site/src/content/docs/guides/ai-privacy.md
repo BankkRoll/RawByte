@@ -23,7 +23,7 @@ The maintainers of Rawbyte receive nothing in any of these cases.
 
 ## What the model reads
 
-The model receives your instructions, the scope, and the parts of the project that the task needs: requests, responses, source code, notes and findings. Long results are sent as a summary first. The model has to ask for more.
+The model receives your instructions, the name that you entered for it, the scope, and the parts of the project that the task needs: requests, responses, source code, notes and findings. Long results are sent as a summary first. The model has to ask for more.
 
 The context list in the agent panel shows which facts, requests and files the model can see. Remove what it does not need.
 
@@ -35,7 +35,7 @@ Passwords and tokens that Rawbyte knows are replaced before anything is sent:
 Authorization: Bearer {{admin.token}}
 ```
 
-The agent can use the account, and never sees the token. The real value is added when the request is sent to a target in scope.
+The agent can use the account without seeing the token. If it asks to see a secret, you decide in a system window. The real value is added when the request is sent to a target in scope.
 
 This protects known secrets only. It does not recognize every secret, and personal data on a page is not a secret to Rawbyte. [Secrets and labels](/docs/concepts/secrets-and-labels/) lists what redaction misses.
 

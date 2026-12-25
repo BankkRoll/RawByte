@@ -13,6 +13,8 @@ The proxy sits between a client and its server and records what they say. Interc
 2. Choose **Open target browser**. It uses a separate profile, so your everyday browser and its logins stay out of the project.
 3. Use the app that you test. Requests appear in [Traffic](/docs/workbench/traffic/).
 
+Rawbyte opens and records the traffic of hosts in the scope. You can still visit any other site: it stays encrypted from end to end, and only the facts of the connection are recorded. [Your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) has the details.
+
 For HTTPS, Rawbyte needs its certificate in the client. [Set up HTTPS capture](/docs/start/certificate-setup/) takes a minute. For phones, terminals, containers and other programs, see [Capture sources](/docs/guides/capture-sources/).
 
 ## Hold a message
@@ -71,7 +73,7 @@ Under **Settings**, then **Proxy**, you can set:
 - an upstream HTTP or SOCKS proxy for some hosts, with a sign-in. If it fails, Rawbyte does not connect around it
 - client certificates, for servers that ask for one
 - your own DNS answers. The scope check sees the same answer
-- **pass-through** for hosts that Rawbyte should not open
+- **pass-through** for hosts in the scope that Rawbyte should not open
 - hosts whose certificate errors you accept. They are marked clearly
 
 ## When something goes wrong

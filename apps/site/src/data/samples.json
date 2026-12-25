@@ -522,84 +522,150 @@
       "person": "allow",
       "watch": "allow",
       "ask": "allow",
-      "auto_in_scope": "allow"
+      "auto_in_scope": "allow",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
+    },
+    {
+      "situation": "ask_person",
+      "person": "allow",
+      "watch": "allow",
+      "ask": "allow",
+      "auto_in_scope": "allow",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
+    },
+    {
+      "situation": "stop_own_job",
+      "person": "allow",
+      "watch": "allow",
+      "ask": "allow",
+      "auto_in_scope": "allow",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "change_local",
       "person": "allow",
       "watch": "ask",
       "ask": "allow",
-      "auto_in_scope": "allow"
+      "auto_in_scope": "allow",
+      "breadth": "same_command",
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "change_local_for_good",
       "person": "allow",
       "watch": "ask",
       "ask": "ask",
-      "auto_in_scope": "ask"
+      "auto_in_scope": "ask",
+      "breadth": "same_command",
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "send_read",
       "person": "allow",
       "watch": "blocked",
       "ask": "ask",
-      "auto_in_scope": "within_budget"
+      "auto_in_scope": "within_budget",
+      "breadth": "same_place",
+      "beyond_run": true,
+      "dialog": false
     },
     {
       "situation": "send_change",
       "person": "allow",
       "watch": "blocked",
       "ask": "ask",
-      "auto_in_scope": "in_plan"
+      "auto_in_scope": "in_plan",
+      "breadth": "same_target",
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "other_identity",
       "person": "allow",
       "watch": "blocked",
       "ask": "ask",
-      "auto_in_scope": "identity_in_plan"
+      "auto_in_scope": "identity_in_plan",
+      "breadth": "same_place",
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "high_risk",
       "person": "allow",
       "watch": "blocked",
       "ask": "ask",
-      "auto_in_scope": "ask"
+      "auto_in_scope": "ask",
+      "breadth": "same_action",
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "denial_of_service",
       "person": "blocked_by_default",
       "watch": "blocked",
       "ask": "blocked_by_default",
-      "auto_in_scope": "blocked_by_default"
+      "auto_in_scope": "blocked_by_default",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "out_of_scope",
       "person": "blocked",
       "watch": "blocked",
       "ask": "blocked",
-      "auto_in_scope": "blocked"
+      "auto_in_scope": "blocked",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
     },
     {
       "situation": "reveal_secret",
       "person": "allow",
       "watch": "blocked",
       "ask": "ask",
-      "auto_in_scope": "ask"
+      "auto_in_scope": "ask",
+      "breadth": "same_action",
+      "beyond_run": false,
+      "dialog": true
     },
     {
       "situation": "change_controls",
-      "person": "allow",
-      "watch": "person_only",
-      "ask": "person_only",
-      "auto_in_scope": "person_only"
+      "person": "confirm_own",
+      "watch": "ask",
+      "ask": "ask",
+      "auto_in_scope": "ask",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": true
     },
     {
       "situation": "delete_for_good",
+      "person": "confirm_own",
+      "watch": "ask",
+      "ask": "ask",
+      "auto_in_scope": "ask",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": true
+    },
+    {
+      "situation": "answer_person",
       "person": "allow",
       "watch": "person_only",
       "ask": "person_only",
-      "auto_in_scope": "person_only"
+      "auto_in_scope": "person_only",
+      "breadth": null,
+      "beyond_run": false,
+      "dialog": false
     }
   ]
 }

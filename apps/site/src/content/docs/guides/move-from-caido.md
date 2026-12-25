@@ -51,7 +51,7 @@ Imported traffic is untrusted data. It has its own source, and nothing in it run
 
 - **The scope blocks.** It is more than a filter on the history. Replay, Fuzz, scans and agents cannot leave it.
 - **The interface is a desktop app.** There is no web interface to open in a browser, also for a remote engine.
-- **Findings have states.** A result starts as a lead and needs a clean replay and a review before it is confirmed.
+- **Findings have states.** A result starts as a lead and needs a clean replay before a person can confirm it.
 - **There is no paid plan.** Nothing depends on an account or a license key.
 
 ## What does not transfer

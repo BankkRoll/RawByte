@@ -7,6 +7,19 @@ order: 9
 
 This page shows you around the window, so that you know where to look. The areas themselves have their own pages under **Workbench**.
 
+## The welcome screen
+
+At the first start, Rawbyte asks a few questions before it shows the window:
+
+| Step        | What you decide                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| Terms       | Whether you accept the [terms of service](/terms/) and the [privacy policy](/privacy/)                      |
+| You         | The name that an AI should use for you, which is optional, and the theme                                    |
+| AI          | An API key, a local model, your local Claude Code or Codex install, or **Not now**. You enter no key here   |
+| Permissions | What an agent may do in new conversations: **Watch**, **Ask** or **Auto in scope**. Only if you chose an AI |
+
+The last step sums up your answers and links to these pages. You can change every answer later in the settings. Rawbyte asks for no account, and it sets up no proxy and no certificate until you need them.
+
 ## The five parts
 
 | Part       | Where  | What it shows                                                                                    |
@@ -20,7 +33,7 @@ This page shows you around the window, so that you know where to look. The areas
 Three signals in the top bar deserve attention:
 
 - **The scope badge** shows how many targets are in scope and how much time is left. It turns amber one day before the scope expires, and red afterwards.
-- **Approvals** counts the actions that wait for your decision.
+- **Approvals** counts the conversations that wait for your decision.
 - **Stop** turns solid red while target traffic is active. One press ends it. Rawbyte then shows a summary, and you can resume.
 
 ## Areas

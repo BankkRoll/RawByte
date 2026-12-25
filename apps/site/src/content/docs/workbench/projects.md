@@ -11,7 +11,7 @@ A project holds one piece of work: its scope, traffic, identities, notes and fin
 
 1. Choose **New project** in the command palette or on the project page.
 2. Give it the name of the engagement, such as `Client A, March`.
-3. Choose a folder on an encrypted disk. Do not choose a folder that a cloud service synchronizes.
+3. Keep the suggested place, the folder `Rawbyte` in your home folder, or choose another folder. It is not **Documents**, because Windows and macOS often copy that folder to a cloud service. Do not choose a folder that such a service synchronizes.
 4. Go on to [Scope](/docs/workbench/scope/). Without a scope, no test tool can send anything.
 
 Use one project for each client or program. Scopes then cannot get mixed up, and you can delete everything together when the work ends.
@@ -50,7 +50,7 @@ Only a backup helps when the disk fails.
 2. Look at the [coverage board](/docs/workbench/coverage/) for gaps that belong in the report.
 3. Archive the project if you may keep the data. Delete it if you may not.
 
-Deleting moves the project to a holding folder first, from where you can restore it. Deleting it for good is a separate step, and only a person can do it.
+Deleting moves the project to a holding folder first, from where you can restore it. Deleting it for good is a separate step, which you confirm in a system window.
 
 ## When something goes wrong
 

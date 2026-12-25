@@ -24,9 +24,15 @@ pay.example.com
 ```
 
 4. Add the source of each rule, such as the page of the program, as a note.
-5. Save. If the change makes the scope wider, Rawbyte shows exactly what becomes reachable. Only a person can save it.
+5. Save. If the change makes the scope wider, Rawbyte shows exactly what becomes reachable, in a window of the system. Nothing changes before you confirm it there.
 
 An exclusion always wins, no matter how the inclusion is written. [Scope rule syntax](/docs/reference/scope-rules/) has every form.
+
+## When an agent asks for a change
+
+An agent or a connected program may ask for a wider scope, for example when a login page is on another host. You see each rule that would be added or removed, and a warning if it covers many names, a private network or a shared service.
+
+Check that your permission covers the new target before you confirm. By allowing it, you state that it does. There is no "allow all" for scope changes.
 
 ## Import a scope
 
@@ -61,11 +67,11 @@ The badge in the top bar shows how many targets are in scope and how much time i
 
 Press **Stop** in the top bar, or use its [shortcut](/docs/reference/keyboard-shortcuts/). All connections to targets close at once, whoever opened them. A summary shows what was running.
 
-Traffic stays off until a person resumes it, also after a restart.
+Traffic stays off until a person resumes it, also after a restart. An agent may stop traffic, and it can only ask to resume.
 
 ## Your own browsing
 
-While you test, your browser also opens other websites. In the test browser, such traffic may leave the scope. It appears dimmed in **Traffic**, and you can choose not to store it. No other tool has this right.
+While you test, your browser also opens other websites. Such traffic may leave the scope, stays encrypted from end to end, and appears dimmed in **Traffic** with the facts of the connection only. You can turn off these rows. No other tool has this right. [Your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) has the details.
 
 ## When something goes wrong
 

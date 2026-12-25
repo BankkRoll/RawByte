@@ -26,7 +26,7 @@ A pack adds checks, screens and adapters for one area of testing. Packs are upda
 2. Read the review. It lists the publisher, the signature, the permissions, the tools, the network use, the licenses and the files.
 3. Install the pack only if each permission makes sense for what it does.
 
-Nothing of the pack runs before you finish the review. Only a person can install one.
+Nothing of the pack runs before you finish the review, and nobody can install one without you.
 
 You can also use an index of your own, for example for the private packs of your team. The same checks apply.
 

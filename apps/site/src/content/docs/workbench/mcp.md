@@ -15,11 +15,11 @@ Each client is paired separately and gets its own projects, permissions, limits 
 
 ## Tools
 
-The 57 tools are the same as for the built-in agent:
+The tools are the same as for the built-in agent:
 
 | Group                 | Examples                                                         | Permission  |
 | --------------------- | ---------------------------------------------------------------- | ----------- |
-| Project and scope     | Read the state, explain a scope decision, propose a scope change | Read, Write |
+| Project and scope     | Read the state, explain a scope decision, ask for a scope change | Read, Write |
 | Traffic               | Search, read parts, compare, tag                                 | Read, Write |
 | Replay and Fuzz       | Draft a request, send it, plan and run a fuzz job                | Write, Send |
 | Identities            | List names and roles, check a login, run the matrix              | Read, Send  |
@@ -30,13 +30,18 @@ The 57 tools are the same as for the built-in agent:
 
 [Agent and MCP tools](/docs/reference/agent-tools/) lists every one with its input and limit.
 
-There is no tool to widen the scope, approve an action, reveal a secret, install a pack, submit a report or delete a project. A proposed scope is only a draft for you.
+There is no tool to answer a confirmation, install a pack or submit a report.
 
 A tool that was not granted is missing from the client's list. That is better than refusing it later, because the model does not try to get around it.
 
-## Approvals
+## Confirmations
 
-If a client needs your approval, the question appears in the Rawbyte window with the name of the client. The client cannot answer it, and it cannot see it as something to click.
+A client has the same abilities as the built-in agent and gets the same questions. The [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) decides, not the client.
+
+- The confirmation appears in the Rawbyte window with the name of the client. You can allow it once, allow all of this kind, or decline with a message.
+- A change of the scope, a limit or a permission, and deletion for good, ask every time. You confirm them in a window of the system.
+- The client cannot answer, and an "always allow" in the client does not count in Rawbyte.
+- If Rawbyte is minimized, a notification tells you. If it is closed, the call is refused.
 
 ## Other MCP servers
 
@@ -50,4 +55,4 @@ If a tool changes its name, description or input, Rawbyte asks you again, becaus
 
 ## Practice safely
 
-The `mcp` [practice lab](/docs/project/practice-labs/) is a server with three planted problems: a hidden instruction, a description that changes, and an action with too many rights. Connect it to see how Rawbyte, or any other client, reacts.
+The `mcp` [practice lab](/docs/project/practice-labs/) in the source code is a server with three planted problems: a hidden instruction, a description that changes, and an action with too many rights. Connect it to see how Rawbyte, or any other client, reacts.

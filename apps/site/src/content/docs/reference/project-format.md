@@ -10,6 +10,8 @@ This page describes the project folder for people who want to read, check or bac
 > [!NOTE]
 > The format has a number, which is in the manifest. A newer Rawbyte converts older projects and makes a backup first. An older one refuses a newer format and leaves it unchanged.
 
+Projects are in the folder `Rawbyte` in your home folder, unless you chose another place. [Projects and storage](/docs/concepts/projects-and-storage/) explains why they are not in **Documents**.
+
 ## The folder
 
 | Path           | Contents                                                                                    |

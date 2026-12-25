@@ -23,11 +23,15 @@ Run the reproduction. Rawbyte repeats the saved steps with a new session and a n
 
 ## Have it reviewed
 
-Choose **Request review**. A reviewer gets the evidence and tries to find another explanation. Reviewers can be people or models. Whoever created the finding cannot review it, and reviewers do not see each other's votes.
+Choose **Request review**. A reviewer gets the evidence and tries to find another explanation. Reviewers can be colleagues or models. Whoever created the finding has no vote, and reviewers do not see each other's votes.
+
+If you work alone, you can skip this step. Look for a harmless explanation yourself before you confirm.
 
 ## Confirm it
 
-The checklist shows the evidence, the clean replay, the review and the scope. **Confirm finding** is available once all of them pass. Only a person can press it.
+The checklist shows the evidence, the clean replay, the reviews and the scope. **Confirm finding** needs evidence, a clean replay and a target in scope. Only a person can press it.
+
+A finding that only you checked is marked as **self-reviewed**. The mark is also in every report, so that a reader knows that nobody else looked at it.
 
 If you reject a lead, you give a reason. It then does not come back with the next scan.
 
