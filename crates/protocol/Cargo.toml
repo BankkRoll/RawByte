@@ -1,0 +1,37 @@
+[package]
+name = "rawbyte-protocol"
+description = "Messages between the engine and its clients, the local channel that carries them, and the client side."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# JSON Schema for the messages that the interface receives.
+schema = ["dep:schemars", "rawbyte-core/schema"]
+
+[dependencies]
+blake3.workspace = true
+getrandom.workspace = true
+rawbyte-core.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sysinfo.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+interprocess.workspace = true
+widestring.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

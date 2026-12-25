@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/desktop/src-tauri", "crates/*", "labs/*", "xtask"]
+members = ["apps/desktop/src-tauri", "apps/engine", "crates/*", "labs/*", "xtask"]
 resolver = "3"
 
 [workspace.package]
@@ -11,10 +11,15 @@ repository = "https://github.com/BankkRoll/RawByte"
 publish = false
 
 [workspace.dependencies]
+rawbyte-commands = { path = "crates/commands" }
 rawbyte-core = { path = "crates/core" }
+rawbyte-gate = { path = "crates/gate" }
 rawbyte-keychain = { path = "crates/keychain" }
+rawbyte-protocol = { path = "crates/protocol" }
 rawbyte-query = { path = "crates/query" }
 rawbyte-secrets = { path = "crates/secrets" }
+rawbyte-store = { path = "crates/store" }
+rawbyte-transform = { path = "crates/transform" }
 
 aho-corasick = "1.1.4"
 base64 = "0.22.1"
@@ -84,6 +89,10 @@ tokio-tungstenite = { version = "0.28.0", default-features = false, features = [
 tonic = { version = "0.14.2", default-features = false }
 tonic-build = { version = "0.14.2", default-features = false }
 tonic-prost = "0.14.2"
+getrandom = "0.4.4"
+interprocess = { version = "2.4.11", default-features = false, features = ["tokio"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+widestring = "1.2.1"
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 wtransport = { version = "0.7.0", default-features = false, features = ["ring"] }
 keyring-core = "1.0.1"
