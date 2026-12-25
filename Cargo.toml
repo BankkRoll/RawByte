@@ -11,6 +11,8 @@ repository = "https://github.com/BankkRoll/RawByte"
 publish = false
 
 [workspace.dependencies]
+rawbyte-authority = { path = "crates/authority" }
+rawbyte-client = { path = "crates/client" }
 rawbyte-commands = { path = "crates/commands" }
 rawbyte-core = { path = "crates/core" }
 rawbyte-gate = { path = "crates/gate" }
@@ -76,16 +78,18 @@ zstd = { version = "0.14.5", default-features = false }
 axum = { version = "0.8.9", default-features = false }
 bytes = "1.10.1"
 futures-util = { version = "0.3.31", default-features = false, features = ["sink", "std"] }
+h2 = "0.4.21"
 h3 = "0.0.8"
 h3-quinn = "0.0.10"
+http = "1.6.0"
 http-body-util = "0.1.3"
 hyper = { version = "1.7.0", default-features = false }
 hyper-util = { version = "0.1.17", default-features = false }
 prost = { version = "0.14.1", default-features = false, features = ["derive", "std"] }
 quinn = { version = "0.11.9", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
-rcgen = { version = "0.14.5", default-features = false, features = ["crypto", "pem", "ring"] }
-rustls = { version = "0.23.35", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14.5", default-features = false, features = ["crypto", "pem"] }
+rustls = { version = "0.23.35", default-features = false, features = ["std", "tls12"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["tls12"] }
 tokio-tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
 tonic = { version = "0.14.2", default-features = false }
 tonic-build = { version = "0.14.2", default-features = false }

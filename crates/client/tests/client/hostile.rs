@@ -3,7 +3,9 @@
 use std::io;
 
 use proptest::prelude::*;
-use rawbyte_client::{ClientError, DecodeEnd, End, Memory, Oddity, ResponseLimit, Sink, decode};
+use rawbyte_client::{
+    ClientError, DecodeEnd, End, Memory, Oddity, Response, ResponseLimit, Sink, decode,
+};
 
 use crate::support::{OK, Peer, Server, World, get};
 
@@ -63,14 +65,27 @@ async fn endless_answers_stop_at_a_limit() {
     assert_eq!(world.gate.open_connections(), 0);
 }
 
-struct Full;
+/// Has no room for the head with this status, or for a body.
+struct Full {
+    refused: Option<u16>,
+}
 
 impl Sink for Full {
     fn raw(&mut self, _: &[u8]) -> io::Result<()> {
         Ok(())
     }
 
+    fn head(&mut self, response: &Response) -> io::Result<()> {
+        if self.refused.is_none() || self.refused != response.status {
+            return Ok(());
+        }
+        Err(io::Error::other("the disk is full"))
+    }
+
     fn body(&mut self, _: usize, _: &[u8]) -> io::Result<()> {
+        if self.refused.is_some() {
+            return Ok(());
+        }
         Err(io::Error::other("the disk is full"))
     }
 }
@@ -80,12 +95,15 @@ async fn a_full_sink_ends_the_exchange() {
     let world = World::new(&["a.test"], &[]);
     let server = Server::answering(OK).await;
     let request = get(&server.url("http", "a.test", "/"));
-    let failed = world
-        .client
-        .send(&request, &world.sender, &mut Full)
-        .await
-        .unwrap_err();
-    assert!(matches!(failed.error, ClientError::Sink(_)));
+    for refused in [None, Some(200)] {
+        let failed = world
+            .client
+            .send(&request, &world.sender, &mut Full { refused })
+            .await
+            .unwrap_err();
+        assert!(matches!(failed.error, ClientError::Sink(_)));
+        assert_eq!(world.gate.open_connections(), 0);
+    }
     let mut small = Memory::new(10);
     let failed = world
         .client

@@ -19,15 +19,30 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{ClientError, Step, announce::Cleared};
+use crate::{ClientError, Response, Step, announce::Cleared};
 
 /// Receives a response while it arrives, so that a large one never has to fit in memory.
 ///
-/// Both calls run between two reads from the network. A slow sink slows the server down.
+/// Every call runs between two reads from the network. A slow sink slows the server down. An error
+/// ends the exchange.
+///
+/// One read from the network can hold a head and a part of its body. All of it goes to
+/// [`Sink::raw`] first. Then come [`Sink::head`] and [`Sink::body`] in the order of the message.
 pub trait Sink: Send {
     /// Every byte received inside this exchange, exactly as it came out of TLS: heads, chunk
     /// framing, trailers, HTTP/2 frames, and whatever follows.
     fn raw(&mut self, bytes: &[u8]) -> io::Result<()>;
+
+    /// The complete head of a response, before any part of its body. Called once for each head,
+    /// also for interim responses, which [`Response::is_interim`] tells apart. A head that is cut
+    /// or exceeds a limit is not passed on.
+    ///
+    /// The body, its length and the trailers are not known yet. [`Response::end`] is
+    /// [`crate::End::Complete`] if no body follows. An answer without a head, as in HTTP/0.9, is
+    /// passed on with an empty one and [`crate::Oddity::NoStatusLine`].
+    fn head(&mut self, _response: &Response) -> io::Result<()> {
+        Ok(())
+    }
 
     /// The next part of a body without chunk or frame headers. `response` is its position in
     /// [`crate::Exchange::responses`].
@@ -190,7 +205,8 @@ pub struct Timings {
     pub first_sent: Option<Duration>,
     /// The last byte of the request was handed over.
     pub last_sent: Option<Duration>,
-    /// The first byte of the response arrived.
+    /// The first byte of the response arrived. For HTTP/2 this is its first complete head, because
+    /// what comes before may belong to the connection.
     pub first_received: Option<Duration>,
     /// The exchange ended.
     pub finished: Option<Duration>,
@@ -214,6 +230,24 @@ pub(crate) enum Progress {
     Done,
 }
 
+/// A piece of a response, passed on while it is read.
+#[derive(Clone, Copy)]
+pub(crate) enum Part<'a> {
+    Head(&'a Response),
+    Body(&'a [u8]),
+}
+
+/// Receives the pieces of responses.
+pub(crate) type OnPart<'a> = &'a mut (dyn FnMut(Part<'_>) -> io::Result<()> + Send);
+
+/// Passes a piece of the response at this position on.
+pub(crate) fn pass_on(sink: &mut dyn Sink, index: usize, part: Part<'_>) -> io::Result<()> {
+    match part {
+        Part::Head(response) => sink.head(response),
+        Part::Body(bytes) => sink.body(index, bytes),
+    }
+}
+
 /// One HTTP version, without any input or output of its own.
 pub(crate) trait Protocol: Send {
     fn next_output(&mut self) -> Option<Output>;
@@ -221,6 +255,7 @@ pub(crate) trait Protocol: Send {
     /// The server closed the connection. `is_clean` is false if TLS did not mark the end.
     fn close(&mut self, sink: &mut dyn Sink, is_clean: bool) -> Result<(), ClientError>;
     fn progress(&self) -> Progress;
+    /// Whether a part of a response has arrived.
     fn has_started(&self) -> bool;
 }
 
@@ -440,11 +475,10 @@ impl Transfer<'_> {
                     let is_clean = match result {
                         Ok(0) => true,
                         Ok(count) => {
-                            timings.first_received.get_or_insert_with(|| start.elapsed());
+                            let arrived = start.elapsed();
                             account.update(writing.as_ref());
                             let bytes = buffer.get(..count).unwrap_or_default();
-                            sink.raw(bytes).map_err(ClientError::Sink)?;
-                            protocol.receive(bytes, sink)?;
+                            take_in(bytes, arrived, protocol, sink, timings)?;
                             continue;
                         }
                         // rustls reports a connection that ended without its closing message.
@@ -460,6 +494,22 @@ impl Transfer<'_> {
             }
         }
     }
+}
+
+/// Hands over what was read from the network, first as it is and then in parts.
+fn take_in(
+    bytes: &[u8],
+    arrived: Duration,
+    protocol: &mut dyn Protocol,
+    sink: &mut dyn Sink,
+    timings: &mut Timings,
+) -> Result<(), ClientError> {
+    sink.raw(bytes).map_err(ClientError::Sink)?;
+    let received = protocol.receive(bytes, sink);
+    if protocol.has_started() {
+        timings.first_received.get_or_insert(arrived);
+    }
+    received
 }
 
 /// Checks the message again, unless the caller cancels or the time is over.

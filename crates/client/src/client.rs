@@ -12,7 +12,7 @@ use rawbyte_core::{
     Timestamp,
     id::{IdentityId, ProjectId},
 };
-use rawbyte_gate::{Gate, GateError, Host, Scheme, Target, TestKind};
+use rawbyte_gate::{Browsing, Gate, GateError, Host, Scheme, Target, TestKind};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -20,7 +20,7 @@ use crate::{
     ClientError, ConnectionDetails, Field, Http2Settings, Message, Payload, Response,
     ResponseLimits, Sent, Sink, Timeouts, Timings, TlsSettings,
     announce::{Asking, Cleared, Way},
-    connection::{Connection, Key, Pool, open},
+    connection::{Connection, Key, Opening, Pool, open},
     exchange::Transfer,
     http1_exchange::Http1Exchange,
     http2,
@@ -41,8 +41,8 @@ pub enum ServerName {
 /// Whether a failed request may be sent again.
 ///
 /// A repeated request is a new request: it is checked and counted again. It is only repeated while
-/// no byte of a response has arrived. The sink also gets the raw bytes with which an HTTP/2 server
-/// refused an earlier attempt.
+/// no part of a response has arrived, which for HTTP/2 means no complete head. The sink also gets
+/// the raw bytes with which an HTTP/2 server refused an earlier attempt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Retry {
     /// Send once.
@@ -218,6 +218,7 @@ pub struct Failed {
 #[derive(Clone)]
 pub struct Client {
     gate: Gate,
+    opening: Opening,
     pool: Arc<Pool>,
     connections: Arc<AtomicU64>,
 }
@@ -230,9 +231,32 @@ impl fmt::Debug for Client {
 
 impl Client {
     /// Creates a client that has no way out except this gate.
+    ///
+    /// Its connections are always tests, with the rate, the number at once and the budget of the
+    /// gate. Nothing that a request says can change that.
     pub fn new(gate: Gate) -> Self {
+        Self::with(gate.clone(), Opening::Testing(gate))
+    }
+
+    /// Creates a client for requests of a person's own browsing that are in scope.
+    ///
+    /// Only the opening of a connection differs: it has no rate, no most at once and no budget,
+    /// and the gate closes it at a stop, but not when the scope narrows. Every message is read and
+    /// checked against the scope as with [`Client::new`], before and while it is sent, so a
+    /// request out of scope is refused here as well. Its connections are its own, and it ignores
+    /// [`Retry`], because only the person may repeat what a page did.
+    ///
+    /// SECURITY: `browsing` has to come from the same gate, whose scope is the one that counts.
+    /// Never give this client to a tool, pack, script or model, nor to a browser that one of them
+    /// controls: it has no limits.
+    pub fn for_browsing(gate: Gate, browsing: Arc<Browsing>) -> Self {
+        Self::with(gate, Opening::Browsing(browsing))
+    }
+
+    fn with(gate: Gate, opening: Opening) -> Self {
         Self {
             gate,
+            opening,
             pool: Arc::default(),
             connections: Arc::default(),
         }
@@ -271,6 +295,7 @@ impl Client {
             };
             let has_answer = failed.exchange.timings.first_received.is_some();
             let left = match request.options.retry {
+                _ if matches!(self.opening, Opening::Browsing(_)) => 0,
                 Retry::IfUnprocessed(most) if failed.is_unprocessed => most,
                 Retry::Never | Retry::IfUnprocessed(_) => 0,
                 Retry::EvenIfProcessed(most) => most,
@@ -418,7 +443,13 @@ impl Client {
         let number = self.connections.fetch_add(1, Ordering::SeqCst);
         let timings = &mut exchange.timings;
         let opened = open(
-            &self.gate, key, &self.pool, number, timeouts, start, timings,
+            &self.opening,
+            key,
+            &self.pool,
+            number,
+            timeouts,
+            start,
+            timings,
         )
         .await;
         let connection = opened.map_err(|(error, details)| {
@@ -580,14 +611,9 @@ fn size_of(message: &Message) -> u64 {
 }
 
 /// Whether the same request could succeed if it is sent again.
-fn is_worth_repeating(error: &ClientError) -> bool {
-    use std::io::ErrorKind::{AddrInUse, AddrNotAvailable};
-    if let ClientError::Gate(GateError::Connect(cause)) = error
-        && matches!(cause.kind(), AddrInUse | AddrNotAvailable)
-    {
-        // This machine has no free port. Another attempt at once would only need one more.
-        return false;
-    }
+///
+/// Not if this machine has no free port: another attempt at once would only need one more.
+const fn is_worth_repeating(error: &ClientError) -> bool {
     matches!(
         error,
         ClientError::Connection(_)
@@ -623,8 +649,9 @@ mod tests {
 
     #[test]
     fn a_machine_without_free_ports_is_not_asked_again() {
-        let repeats = |kind: ErrorKind| is_worth_repeating(&GateError::Connect(kind.into()).into());
-        assert!(repeats(ErrorKind::ConnectionRefused) && repeats(ErrorKind::TimedOut));
-        assert!(!repeats(ErrorKind::AddrInUse) && !repeats(ErrorKind::AddrNotAvailable));
+        let refused = GateError::Connect(ErrorKind::ConnectionRefused.into());
+        assert!(is_worth_repeating(&refused.into()));
+        let no_port = GateError::NoLocalPort(ErrorKind::AddrInUse.into());
+        assert!(!is_worth_repeating(&no_port.into()));
     }
 }

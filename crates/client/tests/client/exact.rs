@@ -1,11 +1,13 @@
 //! The bytes that leave and arrive are the bytes that are recorded.
 
+use std::{io, sync::Arc, time::Duration};
+
 use proptest::prelude::*;
-use rawbyte_client::{End, Message, Sent};
+use rawbyte_client::{End, Message, Response, Sent, Sink};
 use rawbyte_lab_protocols::answers::Answers;
 use rawbyte_lab_support::{Mode, Options, Running};
 
-use crate::support::{OK, Server, World, get, get2, raw, with_field};
+use crate::support::{Certificate, OK, Server, World, frame, get, get2, raw, with_field};
 
 async fn lab() -> (Running, Answers) {
     let options = Options::new(Mode::Fixed);
@@ -249,6 +251,85 @@ fn the_server_receives_what_the_result_says() {
         }
     });
     assert!(sent.get() > 100, "nearly every message was refused");
+}
+
+/// Writes down in which order the parts of a response come.
+#[derive(Default)]
+struct Order {
+    raw: Vec<u8>,
+    parts: Vec<String>,
+}
+
+impl Sink for Order {
+    fn raw(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.raw.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn head(&mut self, response: &Response) -> io::Result<()> {
+        let value = response.values("x-order").next().unwrap();
+        let has_arrived = self.raw.windows(value.len()).any(|part| part == value);
+        assert!(has_arrived, "a head came before its bytes");
+        assert!(response.trailers.is_empty());
+        self.parts
+            .push(format!("head {}", response.status.unwrap()));
+        Ok(())
+    }
+
+    fn body(&mut self, index: usize, bytes: &[u8]) -> io::Result<()> {
+        assert!(self.raw.windows(bytes.len()).any(|part| part == bytes));
+        let text = String::from_utf8_lossy(bytes);
+        self.parts.push(format!("body {index} {text}"));
+        Ok(())
+    }
+}
+
+const WAIT: Duration = Duration::from_millis(100);
+
+#[tokio::test]
+async fn a_head_follows_its_bytes_and_precedes_its_body() {
+    let certificate = Certificate::new(&["a.test"]);
+    let http1 = Server::answering(
+        "HTTP/1.1 103 Early Hints\r\nX-Order: first\r\n\r\n\
+         HTTP/1.1 200 OK\r\nX-Order: final\r\nTransfer-Encoding: chunked\r\n\r\n\
+         2\r\nok\r\n0\r\nX-End: 1\r\n\r\n",
+    )
+    .await;
+    let http2 = Server::run(Some(certificate.server(b"h2")), |mut peer| async move {
+        while let Some(stream) = peer.http2_request().await {
+            // Fields without an index: length and text of the name, then of the value.
+            let head = |status: &str, value: &str| {
+                let fields = format!("\0\x07:status\x03{status}\0\x07x-order\x05{value}");
+                frame(1, 4, stream, fields.as_bytes())
+            };
+            // This is about the connection, so the response has not begun.
+            peer.write(frame(4, 0, 0, b"")).await;
+            tokio::time::sleep(WAIT).await;
+            let answer = [
+                head("103", "first"),
+                head("200", "final"),
+                frame(0, 0, stream, b"ok"),
+                frame(1, 5, stream, b"\x00\x05x-end\x011"),
+            ];
+            peer.write(answer.concat()).await;
+        }
+    })
+    .await;
+    let world = World::new(&["a.test"], &[]);
+    let mut second = get2(&http2.url("https", "a.test", "/"));
+    second.options.tls = Some(Arc::new(certificate.trusted()));
+    for request in [get(&http1.url("http", "a.test", "/")), second] {
+        let mut order = Order::default();
+        let sent = world.client.send(&request, &world.sender, &mut order);
+        let exchange = sent.await.unwrap();
+        assert_eq!(order.parts, ["head 103", "head 200", "body 0 ok"]);
+        assert_eq!(exchange.response().unwrap().trailers.len(), 1);
+        let timings = exchange.timings;
+        assert!(timings.first_received <= timings.finished);
+        if exchange.target.port == http2.port {
+            assert!(timings.first_received.unwrap() >= WAIT, "{timings:?}");
+        }
+    }
 }
 
 #[tokio::test]

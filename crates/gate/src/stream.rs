@@ -31,6 +31,7 @@ pub struct GateStream {
     gate: Gate,
     id: u64,
     class: ConnectionClass,
+    target: Target,
     address: Option<IpAddr>,
     socket: Arc<Socket>,
     announced: Option<Arc<AtomicUsize>>,
@@ -45,6 +46,7 @@ impl GateStream {
         gate: Gate,
         id: u64,
         class: ConnectionClass,
+        target: Target,
         address: Option<IpAddr>,
         socket: Arc<Socket>,
         announced: Option<Arc<AtomicUsize>>,
@@ -56,6 +58,7 @@ impl GateStream {
             gate,
             id,
             class,
+            target,
             address,
             socket,
             announced,
@@ -66,6 +69,11 @@ impl GateStream {
     /// it up.
     pub const fn address(&self) -> Option<IpAddr> {
         self.address
+    }
+
+    /// The scheme, host and port that this connection was opened for.
+    pub const fn target(&self) -> &Target {
+        &self.target
     }
 
     /// Whether this is a person's own browsing.

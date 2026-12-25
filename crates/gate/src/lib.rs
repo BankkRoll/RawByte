@@ -4,9 +4,9 @@
 //! limits, name lookup and every resolved address before it opens a socket. Direct sockets are
 //! banned in all other crates by lint and by `cargo xtask lint`.
 //!
-//! The gate comes as two values. [`Gate`] is given to tools and opens connections in scope only.
-//! [`Control`] stays with the engine: it opens a person's own browsing connections and changes the
-//! scope, limits and stop switch.
+//! The gate comes as three values. [`Gate`] is given to tools and opens connections in scope only.
+//! [`Control`] stays with the engine: it changes the scope, limits and stop switch. [`Browsing`]
+//! exists once and belongs to the proxy: it opens connections for a person's own browsing.
 //!
 //! - [`host`]: one normal form for host names and addresses
 //! - [`address`]: address ranges that need an explicit rule
@@ -41,7 +41,9 @@ pub mod upstream;
 pub use address::SpecialRange;
 pub use connect::{Lookup, Resolve, SystemResolver};
 pub use explain::{Explanation, Outcome, Query, Verdict};
-pub use gate::{ConnectionClass, Control, Gate, GateError, NotAPerson, ResumeError, Setup};
+pub use gate::{
+    Browsing, ConnectionClass, Control, Gate, GateError, NotAPerson, ResumeError, Setup,
+};
 pub use host::{Host, HostError};
 pub use hours::{Day, HoursError, TestingHours, Window};
 pub use limits::{LimitError, Limits};

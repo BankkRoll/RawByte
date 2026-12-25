@@ -1,0 +1,601 @@
+//! A `WebSocket` in scope: its handshake, and its messages in both directions.
+//!
+//! Every frame is passed on byte for byte while it arrives, unless the message waits for a
+//! decision. A held message is passed on as one piece afterwards, and later messages of the same
+//! direction wait behind it, so that their order stays.
+
+use std::{io, sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use rawbyte_client::{ConnectionDetails, Message};
+use rawbyte_core::Timestamp;
+use rawbyte_gate::{Header, Scheme};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    sync::{Mutex, OwnedSemaphorePermit},
+    time::timeout,
+};
+
+use crate::{
+    Action, Content, Direction, Event, Failure, Fate, Outcome, Part, Piece, Problem, SocketMessage,
+    browser::{After, pieces},
+    direct::is_for,
+    exchange::{Incoming, head_of, hold},
+    http1::lists,
+    record::Record,
+    route::{Lane, Route, route},
+    shared::{Memory, Shared},
+    split::Splitter,
+    websocket::{Compression, FrameHead, Inflater, frame, mask},
+    wire::{Stream, Wire},
+};
+
+const HANDSHAKE: Duration = Duration::from_secs(15);
+
+/// Time for the other direction to end after one has ended.
+const FAREWELL: Duration = Duration::from_secs(5);
+
+/// Most frames of one message whose lengths are recorded.
+const MOST_FRAMES: usize = 1000;
+
+/// Opens the connection, and passes messages on until it ends.
+pub(crate) async fn run(
+    shared: &Arc<Shared>,
+    incoming: &Incoming,
+    lane: Lane,
+    record: &mut Record,
+    wire: &mut Wire,
+) -> Result<After, Failure> {
+    let target = &incoming.target;
+    // SECURITY: this request does not go through the client, which would check every reading. So
+    // only a message with one single reading is accepted, also after a person edited it.
+    let head = head_of(&incoming.message)
+        .filter(|head| is_alone(&incoming.message, head.raw().len()))
+        .ok_or(Problem::Unclear)?;
+    if !is_for(&incoming.message, target) {
+        return Err(Problem::WrongHost.into());
+    }
+    match route(&shared.gate, target, Some(head.target()), shared.kind()).await {
+        Route::InScope => {}
+        Route::Stopped => return Err(Problem::Stopped.into()),
+        Route::Outside(_) => return Err(Problem::Outside.into()),
+    }
+    let stream = shared
+        .connect(target, lane)
+        .await
+        .map_err(|error| Failure::from(&error))?;
+    let address = stream.address();
+    let mut details = ConnectionDetails {
+        number: 0,
+        address,
+        is_reused: false,
+        tls: None,
+        certificate: None,
+    };
+    let mut requests = stream.requests();
+    let mut server: Box<dyn Stream> = if target.scheme == Scheme::Https {
+        let tls = shared.tls();
+        let protocols: [&[u8]; 1] = [b"http/1.1"];
+        let secured = tls
+            .handshake(stream, true, &protocols, HANDSHAKE, &shared.stop)
+            .await;
+        match secured {
+            Ok(secured) => {
+                details.tls = Some(secured.tls);
+                details.certificate = secured.certificate;
+                requests = secured.requests;
+                Box::new(secured.stream)
+            }
+            Err(failed) => {
+                details.certificate = failed.certificate;
+                record.ending.connection = Some(details);
+                return Err(Failure::from(&failed.error));
+            }
+        }
+    } else {
+        Box::new(stream)
+    };
+    record.ending.connection = Some(details);
+
+    let mut required: Vec<Header> = Vec::new();
+    let _permit = requests
+        .begin(target, head.target(), &mut required)
+        .map_err(|error| Failure::from(&error))?;
+    let bytes = head.with_headers(&required);
+    if bytes != head.raw() {
+        let piece = Piece::Head(Bytes::copy_from_slice(&bytes));
+        record.write(Part::Sent, piece).await;
+    }
+    let lost = |_: io::Error| Failure::from(Problem::Closed);
+    server.write_all(&bytes).await.map_err(lost)?;
+    server.flush().await.map_err(lost)?;
+
+    let Some((splitter, rest)) = answer(shared, record, wire, &mut server).await? else {
+        return Ok(After::Vanish);
+    };
+    let Some(head) = splitter.head().filter(|head| head.status == Some(101)) else {
+        // An ordinary answer, such as a request to sign in first.
+        let is_complete = splitter.is_done() || splitter.may_end_here();
+        if is_complete {
+            record.ending.outcome = Outcome::Complete;
+        }
+        return Ok(if splitter.keeps_open() {
+            After::KeepOpen
+        } else {
+            After::Close
+        });
+    };
+    let compression = Compression::agreed(head.values("sec-websocket-extensions"));
+    pump(shared, incoming, record, wire, server, rest, compression).await;
+    Ok(After::Close)
+}
+
+/// Whether nothing follows the head.
+fn is_alone(message: &Message, head: usize) -> bool {
+    matches!(message, Message::Http1(payload) if payload.wire_bytes().len() == head)
+}
+
+/// Passes on the answer to the handshake. `None` means that the browser is gone.
+async fn answer(
+    shared: &Shared,
+    record: &mut Record,
+    wire: &mut Wire,
+    server: &mut Box<dyn Stream>,
+) -> Result<Option<(Splitter, Bytes)>, Failure> {
+    let mut splitter = Splitter::new(false, shared.settings.limits.head_bytes);
+    let mut buffer = vec![0; 16 * 1024];
+    loop {
+        let count = tokio::select! {
+            biased;
+            () = wire.gone() => return Ok(None),
+            read = server.read(&mut buffer) => read.unwrap_or(0),
+        };
+        if count == 0 {
+            if splitter.head().is_none() {
+                return Err(Problem::Closed.into());
+            }
+            return Ok(Some((splitter, Bytes::new())));
+        }
+        let mut bytes = Bytes::copy_from_slice(buffer.get(..count).unwrap_or_default());
+        let parts = splitter
+            .feed(&mut bytes)
+            .map_err(|_| Failure::from(Problem::ServerProtocol))?;
+        if let Some(head) = splitter.head() {
+            record.ending.status = head.status;
+            let is_socket = head
+                .values("upgrade")
+                .any(|value| lists(value, "websocket"));
+            if head.status == Some(101) && !is_socket {
+                return Err(Failure {
+                    problem: Problem::ServerProtocol,
+                    evidence: "the server switched to a protocol that nobody asked for".into(),
+                });
+            }
+        }
+        for (_, piece) in pieces(parts) {
+            record.write(Part::Response, piece.clone()).await;
+            let (Piece::Head(bytes) | Piece::Body(bytes)) = piece else {
+                continue;
+            };
+            if wire.send(&bytes).await.is_err() {
+                return Ok(None);
+            }
+        }
+        if splitter.is_done() {
+            return Ok(Some((splitter, bytes)));
+        }
+    }
+}
+
+async fn pump(
+    shared: &Arc<Shared>,
+    incoming: &Incoming,
+    record: &mut Record,
+    wire: &mut Wire,
+    server: Box<dyn Stream>,
+    rest: Bytes,
+    compression: Option<Compression>,
+) {
+    let number = record.number();
+    let record = Mutex::new(record);
+    let (browser_reader, browser_writer) = tokio::io::split(wire);
+    let (server_reader, server_writer) = tokio::io::split(server);
+    let inflater = |keeps_state: fn(Compression) -> bool| {
+        compression.map(|agreed| Inflater::new(keeps_state(agreed)))
+    };
+    let mut to_server = Flow {
+        shared,
+        incoming,
+        number,
+        record: &record,
+        direction: Direction::ToServer,
+        reader: browser_reader,
+        writer: server_writer,
+        pending: Vec::new(),
+        inflater: inflater(|agreed| agreed.browser_keeps_state),
+        is_rewritten: false,
+        has_closed: false,
+    };
+    let mut to_browser = Flow {
+        shared,
+        incoming,
+        number,
+        record: &record,
+        direction: Direction::ToBrowser,
+        reader: server_reader,
+        writer: browser_writer,
+        pending: rest.to_vec(),
+        inflater: inflater(|agreed| agreed.server_keeps_state),
+        is_rewritten: false,
+        has_closed: false,
+    };
+    {
+        let (first, second) = (to_server.run(), to_browser.run());
+        tokio::pin!(first, second);
+        tokio::select! {
+            () = &mut first => { let _ = timeout(FAREWELL, second).await; }
+            () = &mut second => { let _ = timeout(FAREWELL, first).await; }
+        }
+    }
+    let has_closed = to_server.has_closed || to_browser.has_closed;
+    drop((to_server, to_browser));
+    record.into_inner().ending.outcome = if has_closed {
+        Outcome::Complete
+    } else {
+        Outcome::Interrupted
+    };
+}
+
+/// Bytes kept up to a limit, and only while there is memory for them.
+struct Kept {
+    bytes: Vec<u8>,
+    limit: usize,
+    memory: Option<OwnedSemaphorePermit>,
+    paid: usize,
+    is_cut: bool,
+}
+
+impl Kept {
+    const STEP: usize = 64 * 1024;
+
+    const fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+            memory: None,
+            paid: 0,
+            is_cut: false,
+        }
+    }
+
+    fn push(&mut self, memory: &Memory, part: &[u8]) {
+        if self.is_cut || part.is_empty() {
+            return;
+        }
+        let left = self.limit.saturating_sub(self.bytes.len());
+        let kept = part.get(..left.min(part.len())).unwrap_or_default();
+        while self.paid < self.bytes.len().saturating_add(kept.len()) {
+            let Some(more) = memory.try_take(Self::STEP) else {
+                self.is_cut = true;
+                return;
+            };
+            match &mut self.memory {
+                Some(paid) => paid.merge(more),
+                none => *none = Some(more),
+            }
+            self.paid = self.paid.saturating_add(Self::STEP);
+        }
+        self.bytes.extend_from_slice(kept);
+        self.is_cut = kept.len() < part.len();
+    }
+}
+
+/// A message that is arriving.
+struct Arriving {
+    opcode: u8,
+    is_compressed: bool,
+    is_odd: bool,
+    frames: Vec<u64>,
+    wire_bytes: u64,
+    payload: Kept,
+    content: Kept,
+    /// Its exact bytes while it is held back.
+    raw: Option<Kept>,
+}
+
+/// One direction.
+struct Flow<'a, 'r, R, W> {
+    shared: &'a Arc<Shared>,
+    incoming: &'a Incoming,
+    number: u64,
+    record: &'a Mutex<&'r mut Record>,
+    direction: Direction,
+    reader: R,
+    writer: W,
+    pending: Vec<u8>,
+    inflater: Option<Inflater>,
+    /// Whether a compressed message was changed or dropped. The receiver lacks its content, so
+    /// later messages, which may refer to it, have to go uncompressed.
+    is_rewritten: bool,
+    /// Whether a close frame passed.
+    has_closed: bool,
+}
+
+/// Why a direction ended.
+struct Ended;
+
+impl From<io::Error> for Ended {
+    fn from(_: io::Error) -> Self {
+        Self
+    }
+}
+
+impl<R, W> Flow<'_, '_, R, W>
+where
+    R: AsyncRead + Unpin + Send,
+    W: AsyncWrite + Unpin + Send,
+{
+    async fn run(&mut self) {
+        let mut message = None;
+        while self.frame(&mut message).await.is_ok() {}
+        if let Some(message) = message {
+            // The rest never came.
+            let fate = if message.raw.is_some() {
+                Fate::Dropped
+            } else {
+                Fate::Forwarded
+            };
+            self.write_down(message, None, fate, false).await;
+        }
+        let _ = timeout(Duration::from_secs(1), self.writer.shutdown()).await;
+    }
+
+    async fn fill(&mut self) -> Result<(), Ended> {
+        self.pending.reserve(16 * 1024);
+        if self.reader.read_buf(&mut self.pending).await? == 0 {
+            return Err(Ended);
+        }
+        Ok(())
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), Ended> {
+        self.writer.write_all(bytes).await?;
+        self.writer.flush().await?;
+        Ok(())
+    }
+
+    fn start(&self, head: &FrameHead) -> Arriving {
+        let limits = &self.shared.settings.limits;
+        let is_held = !head.is_control()
+            && self
+                .shared
+                .intercept
+                .may_hold(&self.incoming.target, |switches| switches.messages);
+        let is_buffered = is_held || (self.is_rewritten && head.is_compressed());
+        Arriving {
+            opcode: head.opcode,
+            is_compressed: head.is_compressed(),
+            is_odd: head.opcode == 0,
+            frames: Vec::new(),
+            wire_bytes: 0,
+            payload: Kept::new(limits.message_bytes),
+            content: Kept::new(limits.message_bytes),
+            raw: is_buffered.then(|| Kept::new(limits.held_bytes)),
+        }
+    }
+
+    /// Handles the next frame.
+    async fn frame(&mut self, message: &mut Option<Arriving>) -> Result<(), Ended> {
+        let head = loop {
+            match FrameHead::read(&self.pending) {
+                Some(head) => break head,
+                None => self.fill().await?,
+            }
+        };
+        let is_new = head.is_control() || head.opcode != 0 || message.is_none();
+        if is_new {
+            // SECURITY: a scope can become narrower while the connection is open.
+            let route = route(
+                &self.shared.gate,
+                &self.incoming.target,
+                Some(&self.incoming.path),
+                self.shared.kind(),
+            );
+            if route.await != Route::InScope {
+                return Err(Ended);
+            }
+        }
+        // Control frames may stand between the frames of a message.
+        let mut single = head.is_control().then(|| self.start(&head));
+        if single.is_none() && is_new {
+            if let Some(unfinished) = message.take() {
+                self.write_down(unfinished, None, Fate::Forwarded, false)
+                    .await;
+            }
+            *message = Some(self.start(&head));
+        }
+        let Some(current) = single.as_mut().or(message.as_mut()) else {
+            return Err(Ended);
+        };
+        current.is_odd |= head.is_odd(self.direction == Direction::ToServer);
+        if current.frames.len() < MOST_FRAMES {
+            current.frames.push(head.length);
+        }
+        let rest = self.pending.split_off(head.size);
+        let raw_head = std::mem::replace(&mut self.pending, rest);
+        self.pass(current, &raw_head).await?;
+        self.payload(current, &head).await?;
+        if head.is_control() {
+            self.has_closed |= head.opcode == 8;
+            if let Some(single) = single {
+                self.complete(single).await?;
+            }
+        } else if head.is_final
+            && let Some(whole) = message.take()
+        {
+            self.complete(whole).await?;
+        }
+        Ok(())
+    }
+
+    /// Passes bytes on, or keeps them if the message is held.
+    async fn pass(&mut self, message: &mut Arriving, bytes: &[u8]) -> Result<(), Ended> {
+        let Some(raw) = &mut message.raw else {
+            return self.write(bytes).await;
+        };
+        let before = raw.bytes.len();
+        raw.push(&self.shared.memory, bytes);
+        if !raw.is_cut {
+            return Ok(());
+        }
+        // Too large to wait for a decision.
+        if self.is_rewritten && message.is_compressed {
+            return Err(Ended);
+        }
+        let kept = raw.bytes.len().saturating_sub(before);
+        let raw = message.raw.take().map_or_default(|raw| raw.bytes);
+        self.shared.recorder.event(Event::NotHeld {
+            number: self.number,
+        });
+        self.write(&raw).await?;
+        self.write(bytes.get(kept..).unwrap_or_default()).await
+    }
+
+    async fn payload(&mut self, message: &mut Arriving, head: &FrameHead) -> Result<(), Ended> {
+        let mut at = 0;
+        while at < head.length {
+            if self.pending.is_empty() {
+                self.fill().await?;
+            }
+            let left = usize::try_from(head.length.saturating_sub(at)).unwrap_or(usize::MAX);
+            let count = self.pending.len().min(left);
+            let rest = self.pending.split_off(count);
+            let mut part = std::mem::replace(&mut self.pending, rest);
+            self.pass(message, &part).await?;
+            if let Some(key) = head.mask {
+                mask(&mut part, key, at);
+            }
+            message.payload.push(&self.shared.memory, &part);
+            if message.is_compressed
+                && let Some(inflater) = &mut self.inflater
+            {
+                let content = &mut message.content;
+                inflater.feed(&part, |bytes| content.push(&self.shared.memory, bytes));
+            }
+            let count = u64::try_from(count).unwrap_or(u64::MAX);
+            at = at.saturating_add(count);
+            message.wire_bytes = message.wire_bytes.saturating_add(count);
+        }
+        Ok(())
+    }
+
+    /// Decides about a complete message, records it and passes it on if it was held back.
+    async fn complete(&mut self, mut message: Arriving) -> Result<(), Ended> {
+        let mut content = None;
+        if message.is_compressed
+            && let Some(inflater) = &mut self.inflater
+        {
+            let kept = &mut message.content;
+            let is_right = inflater.end(|bytes| kept.push(&self.shared.memory, bytes));
+            if is_right {
+                content = Some(std::mem::take(&mut message.content.bytes));
+            }
+        }
+        let is_whole = !message.payload.is_cut && !message.content.is_cut;
+        let Some(raw) = message.raw.take() else {
+            self.write_down(message, content, Fate::Forwarded, is_whole)
+                .await;
+            return Ok(());
+        };
+        let readable = content.as_ref().unwrap_or(&message.payload.bytes).clone();
+        let action = if is_whole {
+            self.decide(&message, readable.clone()).await?
+        } else {
+            self.shared.recorder.event(Event::NotHeld {
+                number: self.number,
+            });
+            Action::Forward
+        };
+        let uses_state =
+            message.is_compressed && self.inflater.as_ref().is_some_and(Inflater::keeps_state);
+        let (bytes, fate) = match action {
+            Action::EditMessage(new) if new != readable => {
+                self.is_rewritten |= uses_state;
+                let bytes = self.encode(message.opcode, &new)?;
+                (Some(bytes), Fate::Edited(new))
+            }
+            Action::Drop => {
+                self.is_rewritten |= uses_state;
+                (None, Fate::Dropped)
+            }
+            _ if self.is_rewritten && message.is_compressed => {
+                if content.is_none() || !is_whole {
+                    return Err(Ended);
+                }
+                (
+                    Some(self.encode(message.opcode, &readable)?),
+                    Fate::Forwarded,
+                )
+            }
+            _ => (Some(raw.bytes), Fate::Forwarded),
+        };
+        self.write_down(message, content, fate, is_whole).await;
+        match bytes {
+            Some(bytes) => self.write(&bytes).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn decide(&mut self, message: &Arriving, payload: Vec<u8>) -> Result<Action, Ended> {
+        let shared = Arc::clone(self.shared);
+        let content = Content::Message {
+            direction: self.direction,
+            is_text: message.opcode == 1,
+            payload,
+        };
+        let held = hold(&shared, self.number, &self.incoming.target, content);
+        tokio::pin!(held);
+        loop {
+            tokio::select! {
+                biased;
+                verdict = &mut held => return Ok(verdict.action),
+                // Notices when the sender leaves. It reads ahead only a little.
+                filled = self.fill(), if self.pending.len() < Kept::STEP => filled?,
+            }
+        }
+    }
+
+    /// Writes a message as this direction needs it. A browser has to mask, with a key that nobody
+    /// can guess.
+    fn encode(&self, opcode: u8, payload: &[u8]) -> Result<Vec<u8>, Ended> {
+        if self.direction == Direction::ToBrowser {
+            return Ok(frame(opcode, payload, None));
+        }
+        let mut key = [0; 4];
+        aws_lc_rs::rand::fill(&mut key).map_err(|_| Ended)?;
+        Ok(frame(opcode, payload, Some(key)))
+    }
+
+    async fn write_down(
+        &mut self,
+        message: Arriving,
+        content: Option<Vec<u8>>,
+        fate: Fate,
+        is_complete: bool,
+    ) {
+        let message = SocketMessage {
+            direction: self.direction,
+            time: Timestamp::now(),
+            opcode: message.opcode,
+            is_compressed: message.is_compressed,
+            frames: message.frames,
+            wire_bytes: message.wire_bytes,
+            payload: message.payload.bytes,
+            content,
+            is_complete,
+            fate,
+            is_odd: message.is_odd,
+        };
+        self.record.lock().await.message(message).await;
+    }
+}

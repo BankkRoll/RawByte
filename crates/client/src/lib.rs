@@ -18,6 +18,7 @@
 //! - `exchange`: moving bytes, time limits, and how much was sent
 //! - `http1`, `http2`: parsers for hostile servers
 //! - `tls`: certificates and handshakes
+//! - `certificate`: what a certificate says about itself
 //! - `redirect`, `alternative`: following a server's pointers, each time as a new request
 //! - `decode`: unpacking compressed bodies within limits
 //!
@@ -25,6 +26,7 @@
 
 mod alternative;
 mod announce;
+mod certificate;
 mod client;
 mod connection;
 mod decode;
@@ -40,6 +42,7 @@ mod response;
 mod tls;
 
 pub use alternative::{Alternative, AlternativeError};
+pub use certificate::CertificateFacts;
 pub use client::{
     Announced, Client, Decision, Exchange, Failed, Options, Request, Retry, Sender, ServerName,
 };
@@ -50,10 +53,10 @@ pub use exchange::{Memory, Sent, Sink, Timeouts, Timings};
 pub use http1::ResponseLimits;
 pub use http2::Http2Settings;
 pub use message::{Field, Http2Request, Message, Payload};
-pub use reading::{Place, Unclear};
+pub use reading::{Place, Unclear, changes_receiver};
 pub use redirect::{FollowEnd, Followed, NotFollowed, next_request};
 pub use response::{End, Oddity, Response};
 pub use tls::{
-    CertificateProblem, CertificateReport, ClientCertificate, HandshakeProblem, TlsDetails,
-    TlsError, TlsSettings, TlsVersion, Trust,
+    CertificateProblem, CertificateReport, ClientCertificate, HandshakeFailed, HandshakeProblem,
+    Secured, TlsDetails, TlsError, TlsSettings, TlsVersion, Trust,
 };

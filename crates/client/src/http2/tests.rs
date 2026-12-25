@@ -1,9 +1,11 @@
+use std::io;
+
 use proptest::prelude::*;
 
 use super::{Connection, Exchange, Http2Settings, flag, hpack, kind, push_frame, setting};
 use crate::{
     ClientError, Field, Http2Error, Http2Request, Memory, Oddity, Response, ResponseLimit,
-    ResponseLimits,
+    ResponseLimits, Sink,
     exchange::{Progress, Protocol},
 };
 
@@ -115,6 +117,39 @@ fn a_response_keeps_interim_heads_body_and_trailers() {
         assert_eq!(outcome.response.trailers, [Field::new("x-check", "done")]);
         assert_eq!(outcome.body, b"onetwo");
         assert_eq!(outcome.response.body_bytes, 6);
+    }
+}
+
+struct NoHead(u16);
+
+impl Sink for NoHead {
+    fn raw(&mut self, _: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn head(&mut self, response: &Response) -> io::Result<()> {
+        if response.status == Some(self.0) {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+
+    fn body(&mut self, _: usize, _: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_sink_that_refuses_a_head_ends_the_connection() {
+    let bytes = [headers(1, 0, &[(":status", "103")]), ok(1)].concat();
+    for status in [103, 200] {
+        let mut connection = Connection::new(Http2Settings::default());
+        let limits = ResponseLimits::default();
+        let mut exchange = Exchange::new(&mut connection, &request(b""), limits);
+        let result = exchange.receive(&bytes, &mut NoHead(status));
+        assert!(matches!(result, Err(ClientError::Sink(_))), "{status}");
+        exchange.into_responses();
+        assert!(!connection.can_continue());
     }
 }
 
@@ -386,6 +421,21 @@ fn a_refused_request_is_known_to_be_unprocessed() {
     let bytes = [frame(kind::GO_AWAY, 0, 0, &last), ok(1)].concat();
     let answered = receive(&bytes);
     assert!(answered.result.is_ok() && answered.is_done && !answered.can_continue);
+}
+
+/// Such a server contradicts itself. Another attempt would mix two answers.
+#[test]
+fn a_request_that_was_answered_is_never_unprocessed() {
+    for status in ["103", "200"] {
+        let head = headers(1, 0, &[(":status", status)]);
+        for end in [
+            frame(kind::RESET, 0, 1, &[0, 0, 0, 7]),
+            frame(kind::GO_AWAY, 0, 0, &[0; 8]),
+        ] {
+            let outcome = receive(&[head.clone(), end].concat());
+            assert!(outcome.result.is_err() && !outcome.is_unprocessed);
+        }
+    }
 }
 
 #[test]

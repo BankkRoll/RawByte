@@ -35,6 +35,7 @@ use lines::{LineEnd, Lines, is_space, is_token_byte, is_wide_space, lines, trim}
 use names::{Role, role};
 
 pub(crate) use clear::{ClearRequest, clear_request};
+pub use names::changes_receiver;
 pub(crate) use target::authority as authority_of;
 
 /// Most hosts and paths in one message. Beyond this it cannot be judged.

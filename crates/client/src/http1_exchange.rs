@@ -2,7 +2,7 @@
 
 use crate::{
     ClientError, End, Oddity, Payload, Response, ResponseLimit, ResponseLimits,
-    exchange::{Output, Progress, Protocol, Sink},
+    exchange::{Output, Progress, Protocol, Sink, pass_on},
     http1::Parser,
 };
 
@@ -124,7 +124,7 @@ impl Protocol for Http1Exchange {
             let index = self.responses.len();
             let used = self
                 .parser
-                .feed(bytes, &mut |part| sink.body(index, part))?;
+                .feed(bytes, &mut |part| pass_on(sink, index, part))?;
             bytes = bytes.get(used..).unwrap_or_default();
             if self.parser.is_done() {
                 self.next_response()?;
@@ -140,7 +140,7 @@ impl Protocol for Http1Exchange {
     fn close(&mut self, sink: &mut dyn Sink, is_clean: bool) -> Result<(), ClientError> {
         self.is_clear = false;
         let index = self.responses.len();
-        self.parser.close(&mut |part| sink.body(index, part))?;
+        self.parser.close(&mut |part| pass_on(sink, index, part))?;
         if self.parser.is_done() {
             self.next_response()?;
             if let Some(response) = self.responses.last_mut()
@@ -168,5 +168,82 @@ impl Protocol for Http1Exchange {
 
     fn has_started(&self) -> bool {
         self.parser.has_started() || !self.responses.is_empty() || !self.interim.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::Http1Exchange;
+    use crate::{
+        ClientError, End, Response, ResponseLimits,
+        exchange::{Protocol, Sink},
+    };
+
+    #[derive(Default)]
+    struct Order(Vec<String>);
+
+    impl Sink for Order {
+        fn raw(&mut self, _: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn head(&mut self, response: &Response) -> io::Result<()> {
+            let status = response.status.unwrap_or(0);
+            let has_no_body = response.end == End::Complete;
+            assert!(response.trailers.is_empty() && response.body_bytes == 0);
+            self.0.push(format!("{status} {has_no_body}"));
+            Ok(())
+        }
+
+        fn body(&mut self, index: usize, bytes: &[u8]) -> io::Result<()> {
+            let text = String::from_utf8_lossy(bytes);
+            match self.0.last_mut() {
+                Some(last) if last.starts_with('"') => last.push_str(&text),
+                _ => self.0.push(format!("\"{index} {text}")),
+            }
+            Ok(())
+        }
+    }
+
+    fn order(answer: &str, portion: usize) -> (Vec<String>, Result<(), ClientError>) {
+        let expected = vec![true, false];
+        let mut exchange = Http1Exchange::new("".into(), expected, ResponseLimits::default());
+        let mut order = Order::default();
+        for part in answer.as_bytes().chunks(portion) {
+            exchange.receive(part, &mut order).unwrap();
+        }
+        let end = exchange.close(&mut order, true);
+        (order.0, end)
+    }
+
+    #[test]
+    fn a_head_comes_once_and_before_its_body() {
+        let answer = "HTTP/1.1 103 Early Hints\r\n\r\n\
+                      HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n\
+                      HTTP/1.1 404 No\r\nTransfer-Encoding: chunked\r\n\r\n\
+                      2\r\nab\r\n1\r\nc\r\n0\r\nX: y\r\n\r\n";
+        for portion in [1, 7, 9999] {
+            let (order, _) = order(answer, portion);
+            assert_eq!(order, ["103 true", "200 true", "404 false", "\"1 abc"]);
+        }
+    }
+
+    #[test]
+    fn an_answer_without_a_head_is_still_announced() {
+        for answer in ["hello", "HT"] {
+            for portion in [1, 99] {
+                let (order, end) = order(answer, portion);
+                assert_eq!(order, ["0 false".to_owned(), format!("\"0 {answer}")]);
+                end.unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_head_is_not_passed_on() {
+        let (order, end) = order("HTTP/1.1 200 OK\r\nX: y\r\n", 5);
+        assert!(order.is_empty() && matches!(end, Err(ClientError::Closed)));
     }
 }

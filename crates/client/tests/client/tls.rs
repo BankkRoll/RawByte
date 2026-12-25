@@ -118,9 +118,13 @@ async fn a_good_connection_reports_its_details() {
     let connection = exchange.connection.unwrap();
     let report = connection.certificate.unwrap();
     assert!(report.problems.is_empty() && !report.accepted_by_choice);
+    let facts = report.facts().unwrap();
+    assert_eq!(facts.subject.as_deref(), Some("CN=a.test"));
+    assert_eq!(facts.issuer, facts.subject);
+    assert!(facts.not_after.is_some());
     let tls = connection.tls.unwrap();
-    assert_eq!(tls.version, "TLSv1_3");
-    assert!(tls.cipher.starts_with("TLS13_"));
+    assert_eq!(tls.version.as_deref(), Some("TLSv1_3"));
+    assert!(tls.cipher.unwrap().starts_with("TLS13_"));
     assert_eq!(tls.key_exchange.as_deref(), Some("X25519MLKEM768"));
     assert_eq!(tls.protocol.as_deref(), Some(&b"http/1.1"[..]));
     assert!(tls.sent_name);
@@ -130,7 +134,8 @@ async fn a_good_connection_reports_its_details() {
 
     let old = certificate.trusted().with_versions([TlsVersion::Tls12]);
     let exchange = send(&server, old).await.unwrap();
-    assert_eq!(exchange.connection.unwrap().tls.unwrap().version, "TLSv1_2");
+    let version = exchange.connection.unwrap().tls.unwrap().version;
+    assert_eq!(version.as_deref(), Some("TLSv1_2"));
 }
 
 #[tokio::test]

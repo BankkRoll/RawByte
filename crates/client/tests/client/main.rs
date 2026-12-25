@@ -8,8 +8,10 @@
     reason = "tests may fail loudly"
 )]
 
+mod browsing;
 mod exact;
 mod follow;
+mod handshake;
 mod hostile;
 mod reuse;
 mod scope;

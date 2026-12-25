@@ -176,7 +176,7 @@ impl Gate {
         let is_blocked =
             |checks: &[Check]| checks.iter().any(|check| check.outcome == Outcome::Blocked);
         if reduced_checks && target.host.name().is_some() {
-            let own = self.0.state().own_ports.contains(&target.port);
+            let own = self.0.state().own_ports.contains(target.port);
             let reason = "the upstream proxy looks up this name";
             checks.push(Check::skipped(Step::Lookup, reason));
             checks.push(if own {

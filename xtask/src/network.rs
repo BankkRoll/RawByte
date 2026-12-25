@@ -28,6 +28,10 @@ const ALLOWED: &[(&str, &str)] = &[
         "the tests run loopback servers to see what really arrives",
     ),
     (
+        "crates/proxy/src/listen.rs",
+        "the proxy listens here, on 127.0.0.1 or ::1 and on nothing else",
+    ),
+    (
         "labs/support/src/listen.rs",
         "the labs listen here, on loopback unless a flag with a warning allows more",
     ),

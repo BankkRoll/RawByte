@@ -105,9 +105,44 @@ pub(super) fn role(name: &[u8], any_start: bool) -> Option<Role> {
         .or_else(|| is_other_host.then_some(Role::Hosts))
 }
 
+/// Whether some server takes the host or path of a request from a header with this name, also
+/// from a name that only a tolerant server recognizes. `Host` itself is one of them.
+///
+/// [`crate::Client`] checks the values of these headers. This is for a component that has to refuse
+/// or notice them in a request which does not go through it.
+pub fn changes_receiver(name: &[u8]) -> bool {
+    match role(name, false) {
+        Some(Role::Host | Role::Hosts | Role::Forwarded | Role::Url | Role::Prefix) => true,
+        Some(Role::Framing) | None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LONGEST, NAMES, Role, role};
+    use super::{LONGEST, NAMES, Role, changes_receiver, role};
+
+    #[test]
+    fn only_names_that_lead_elsewhere_change_the_receiver() {
+        for name in [
+            "host",
+            " X_Forwarded-Host",
+            "X-Any-Host",
+            "Forwarded",
+            "x-original-url\t",
+            "SCRIPT_NAME",
+        ] {
+            assert!(changes_receiver(name.as_bytes()), "{name:?}");
+        }
+        for name in [
+            "Content-Length",
+            "Transfer-Encoding",
+            "Referer",
+            "Cookie",
+            "",
+        ] {
+            assert!(!changes_receiver(name.as_bytes()), "{name:?}");
+        }
+    }
 
     #[test]
     fn tolerant_spellings_are_recognized() {

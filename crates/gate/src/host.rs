@@ -106,6 +106,13 @@ impl Host {
         }
     }
 
+    /// Whether nobody else can decide where this leads: an address, or `localhost` and the names
+    /// below it, which are reserved for this machine.
+    pub(crate) fn always_means_this_machine(&self) -> bool {
+        self.name()
+            .is_none_or(|name| name == "localhost" || name.ends_with(".localhost"))
+    }
+
     /// The address, or `None` for a name.
     pub const fn ip(&self) -> Option<IpAddr> {
         match &self.0 {

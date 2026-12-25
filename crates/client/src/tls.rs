@@ -21,10 +21,11 @@ use std::{
     collections::BTreeSet,
     fmt,
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use aws_lc_rs::digest::{SHA256, digest};
-use rawbyte_gate::Host;
+use rawbyte_gate::{GateStream, Host, Requests};
 use rawbyte_secrets::{AccessLog, AccessReason, Secret};
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore,
@@ -42,6 +43,14 @@ use rustls::{
     version::{TLS12, TLS13},
 };
 use thiserror::Error;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    time::{Instant, timeout_at},
+};
+use tokio_rustls::{TlsConnector, client::TlsStream};
+use tokio_util::sync::CancellationToken;
+
+use crate::{ClientError, Step, certificate::CertificateFacts, exchange::later};
 
 /// Most problems recorded for one certificate chain.
 const MAX_PROBLEMS: usize = 8;
@@ -253,15 +262,98 @@ impl TlsSettings {
         })
     }
 
+    /// Speaks TLS on a connection that the gate opened, exactly as [`crate::Client::send`] does.
+    /// Use it only for what `send` cannot do: `WebSocket` connections, a person's own browsing,
+    /// and asking which HTTP version a server speaks.
+    ///
+    /// The certificate is checked for the host that the gate approved for this connection, and
+    /// only this name can be sent. Accepted certificates, versions and the client certificate come
+    /// from these settings. `protocols` are offered in this order. If the server chooses none,
+    /// [`TlsDetails::protocol`] is `None`. The limit is for the handshake alone.
+    ///
+    /// SECURITY: nobody looks at what the caller writes afterwards. The gate sees only encrypted
+    /// bytes, so every host and path in them is the responsibility of the caller, who has to
+    /// announce each request with [`Requests::begin`] and to keep its permit. For an HTTP message,
+    /// use `send` instead: it reads the message as a server would. Never hand the stream to a
+    /// tool, pack or model.
+    ///
+    /// # Errors
+    ///
+    /// Nothing but the handshake was sent. If the gate closed the connection, because of the stop
+    /// switch or a narrower scope, this looks like a server that ended it. Ask the gate.
+    pub async fn handshake(
+        &self,
+        stream: GateStream,
+        sends_name: bool,
+        protocols: &[&[u8]],
+        limit: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Secured, Box<HandshakeFailed>> {
+        let host = stream.target().host.clone();
+        let requests = stream.requests();
+        let attempt = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Attempt {
+                result: Err(ClientError::Cancelled),
+                certificate: None,
+            },
+            attempt = self.secure(stream, &host, sends_name, protocols, limit) => attempt,
+        };
+        let certificate = attempt.certificate;
+        match attempt.result {
+            Ok((stream, tls)) => Ok(Secured {
+                stream,
+                requests,
+                tls,
+                certificate,
+            }),
+            Err(error) => Err(Box::new(HandshakeFailed { error, certificate })),
+        }
+    }
+
+    /// The only place where this crate starts TLS.
+    pub(crate) async fn secure<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        stream: S,
+        host: &Host,
+        sends_name: bool,
+        protocols: &[&[u8]],
+        limit: Duration,
+    ) -> Attempt<S> {
+        let handshake = match self.prepare(host, sends_name, protocols) {
+            Ok(handshake) => handshake,
+            Err(error) => {
+                return Attempt {
+                    result: Err(error.into()),
+                    certificate: None,
+                };
+            }
+        };
+        let connector = TlsConnector::from(Arc::clone(&handshake.config));
+        let connecting = connector.connect(handshake.name.clone(), stream);
+        let result = match timeout_at(later(Instant::now(), limit), connecting).await {
+            Ok(Ok(secured)) => {
+                let details = TlsDetails::of(&secured, sends_name && host.name().is_some());
+                Ok((secured, details))
+            }
+            Ok(Err(error)) => Err(handshake.problem(&error).into()),
+            Err(_) => Err(ClientError::TimedOut(Step::Handshake)),
+        };
+        Attempt {
+            result,
+            certificate: handshake.report(),
+        }
+    }
+
     /// Prepares one handshake.
     ///
     /// Sessions are never resumed: a ticket would link two identities, and a resumed session skips
     /// the certificate.
-    pub(crate) fn prepare(
+    fn prepare(
         &self,
         host: &Host,
         sends_name: bool,
-        protocol: &[u8],
+        protocols: &[&[u8]],
     ) -> Result<Handshake, TlsError> {
         let name = match (host.name(), host.ip()) {
             (_, Some(address)) => ServerName::IpAddress(address.into()),
@@ -295,7 +387,7 @@ impl TlsSettings {
         };
         config.resumption = Resumption::disabled();
         config.enable_sni = sends_name;
-        config.alpn_protocols = vec![protocol.to_vec()];
+        config.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
         Ok(Handshake {
             config: Arc::new(config),
             name,
@@ -304,15 +396,53 @@ impl TlsSettings {
     }
 }
 
-pub(crate) struct Handshake {
-    pub(crate) config: Arc<ClientConfig>,
-    pub(crate) name: ServerName<'static>,
+/// A connection of the gate that speaks TLS.
+pub struct Secured {
+    /// Reads and writes the content.
+    pub stream: TlsStream<GateStream>,
+    /// Announces requests on this connection.
+    pub requests: Requests,
+    /// How it was set up.
+    pub tls: TlsDetails,
+    /// The certificate of the server.
+    pub certificate: Option<CertificateReport>,
+}
+
+impl fmt::Debug for Secured {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Secured")
+            .field("tls", &self.tls)
+            .field("certificate", &self.certificate)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A failed handshake.
+#[derive(Debug, Error)]
+#[error("{error}")]
+pub struct HandshakeFailed {
+    /// Why it failed.
+    #[source]
+    pub error: ClientError,
+    /// What the server presented, if it came that far.
+    pub certificate: Option<CertificateReport>,
+}
+
+/// The end of a handshake, with what the server presented until then.
+pub(crate) struct Attempt<S> {
+    pub(crate) result: Result<(TlsStream<S>, TlsDetails), ClientError>,
+    pub(crate) certificate: Option<CertificateReport>,
+}
+
+struct Handshake {
+    config: Arc<ClientConfig>,
+    name: ServerName<'static>,
     seen: Arc<Mutex<Option<CertificateReport>>>,
 }
 
 impl Handshake {
     /// What the server presented, if it came that far.
-    pub(crate) fn report(&self) -> Option<CertificateReport> {
+    fn report(&self) -> Option<CertificateReport> {
         self.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -320,7 +450,7 @@ impl Handshake {
     }
 
     /// Turns a failed handshake into a reason without any text from the server.
-    pub(crate) fn problem(&self, error: &std::io::Error) -> TlsError {
+    fn problem(&self, error: &std::io::Error) -> TlsError {
         let refused = self
             .report()
             .is_some_and(|report| !report.problems.is_empty() && !report.accepted_by_choice);
@@ -385,6 +515,13 @@ pub struct CertificateReport {
     pub accepted_by_choice: bool,
 }
 
+impl CertificateReport {
+    /// What the server's own certificate says about itself. `None` if it cannot be read.
+    pub fn facts(&self) -> Option<CertificateFacts> {
+        CertificateFacts::read(self.chain.first()?)
+    }
+}
+
 impl fmt::Debug for CertificateReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CertificateReport")
@@ -399,15 +536,34 @@ impl fmt::Debug for CertificateReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TlsDetails {
     /// Version, such as `TLSv1_3`.
-    pub version: String,
+    pub version: Option<String>,
     /// Cipher suite, such as `TLS13_AES_128_GCM_SHA256`.
-    pub cipher: String,
+    pub cipher: Option<String>,
     /// Key exchange group, such as `X25519MLKEM768`.
     pub key_exchange: Option<String>,
     /// Protocol the server agreed to, such as `h2`.
     pub protocol: Option<Vec<u8>>,
     /// Whether the handshake carried the server name.
     pub sent_name: bool,
+}
+
+impl TlsDetails {
+    fn of<S>(stream: &TlsStream<S>, sent_name: bool) -> Self {
+        let (_, session) = stream.get_ref();
+        Self {
+            version: session
+                .protocol_version()
+                .map(|version| format!("{version:?}")),
+            cipher: session
+                .negotiated_cipher_suite()
+                .map(|suite| format!("{:?}", suite.suite())),
+            key_exchange: session
+                .negotiated_key_exchange_group()
+                .map(|group| format!("{:?}", group.name())),
+            protocol: session.alpn_protocol().map(<[u8]>::to_vec),
+            sent_name,
+        }
+    }
 }
 
 /// Checks a certificate completely, records the result and then decides.

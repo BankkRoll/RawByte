@@ -24,6 +24,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util.workspace = true
+x509-parser.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
@@ -31,7 +32,7 @@ httparse.workspace = true
 proptest.workspace = true
 rawbyte-lab-protocols = { path = "../../labs/protocols" }
 rawbyte-lab-support = { path = "../../labs/support" }
-rcgen.workspace = true
+rcgen = { workspace = true, features = ["aws_lc_rs"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]

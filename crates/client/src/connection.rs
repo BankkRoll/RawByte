@@ -10,12 +10,13 @@ use std::{
 };
 
 use rawbyte_core::id::{IdentityId, ProjectId};
-use rawbyte_gate::{GateError, GateStream, Host, LimitError, Requests, Target, TestKind};
+use rawbyte_gate::{
+    Browsing, Gate, GateError, GateStream, Host, LimitError, Requests, Target, TestKind,
+};
 use tokio::{
     io::{AsyncRead, ReadBuf},
     time::{Instant, timeout_at},
 };
-use tokio_rustls::TlsConnector;
 
 use crate::{
     CertificateReport, ClientError, Step, Timeouts, TlsDetails, TlsError, TlsSettings,
@@ -28,6 +29,24 @@ use crate::{
 const IDLE_TIME: Duration = Duration::from_secs(30);
 const MOST_IDLE: usize = 64;
 const MOST_IDLE_FOR_ONE: usize = 4;
+
+/// How a client opens its connections. It never changes, so a pool holds only one class.
+#[derive(Clone)]
+pub(crate) enum Opening {
+    /// Tests, with every limit of the gate.
+    Testing(Gate),
+    /// A person's own browsing, without limits.
+    Browsing(Arc<Browsing>),
+}
+
+impl Opening {
+    async fn connect(&self, target: &Target, kind: TestKind) -> Result<GateStream, GateError> {
+        match self {
+            Self::Testing(gate) => gate.connect(target, kind).await,
+            Self::Browsing(browsing) => browsing.connect(target).await,
+        }
+    }
+}
 
 /// Everything that two requests must have in common to share a connection.
 ///
@@ -195,7 +214,7 @@ pub(crate) type OpenError = (ClientError, Option<Box<ConnectionDetails>>);
 
 /// Connects through the gate and completes the TLS handshake. No request byte is sent.
 pub(crate) async fn open(
-    gate: &rawbyte_gate::Gate,
+    opening: &Opening,
     key: &Key,
     pool: &Pool,
     number: u64,
@@ -203,7 +222,7 @@ pub(crate) async fn open(
     start: Instant,
     timings: &mut Timings,
 ) -> Result<Connection, OpenError> {
-    let stream = connect(gate, key, pool, timeouts)
+    let stream = connect(opening, key, pool, timeouts)
         .await
         .map_err(|error| (error, None))?;
     timings.connected = Some(start.elapsed());
@@ -225,40 +244,23 @@ pub(crate) async fn open(
                 b"http/1.1"
             };
             let sends_name = key.server_name.is_some();
-            let handshake = settings
-                .prepare(&key.verified_name, sends_name, protocol)
-                .map_err(|error| (error.into(), None))?;
-            let connector = TlsConnector::from(Arc::clone(&handshake.config));
-            let connecting = connector.connect(handshake.name.clone(), stream);
-            let result = timeout_at(later(Instant::now(), timeouts.handshake), connecting).await;
-            details.certificate = handshake.report();
-            let secured = match result {
-                Ok(Ok(secured)) => secured,
-                Ok(Err(error)) => {
-                    let error = handshake.problem(&error).into();
-                    return Err((error, Some(Box::new(details))));
-                }
-                Err(_) => {
-                    let error = ClientError::TimedOut(Step::Handshake);
-                    return Err((error, Some(Box::new(details))));
-                }
+            let attempt = settings
+                .secure(
+                    stream,
+                    &key.verified_name,
+                    sends_name,
+                    &[protocol],
+                    timeouts.handshake,
+                )
+                .await;
+            details.certificate = attempt.certificate;
+            let (secured, tls) = match attempt.result {
+                Ok(secured) => secured,
+                Err(error) => return Err((error, Some(Box::new(details)))),
             };
             timings.secured = Some(start.elapsed());
-            let (_, session) = secured.get_ref();
-            let agreed = session.alpn_protocol().map(<[u8]>::to_vec);
-            details.tls = Some(TlsDetails {
-                version: session
-                    .protocol_version()
-                    .map_or_else(String::new, |version| format!("{version:?}")),
-                cipher: session
-                    .negotiated_cipher_suite()
-                    .map_or_else(String::new, |suite| format!("{:?}", suite.suite())),
-                key_exchange: session
-                    .negotiated_key_exchange_group()
-                    .map(|group| format!("{:?}", group.name())),
-                protocol: agreed.clone(),
-                sent_name: sends_name && key.verified_name.name().is_some(),
-            });
+            let agreed = tls.protocol.clone();
+            details.tls = Some(tls);
             // A server without a preference speaks HTTP/1.1, and HTTP/2 needs its consent.
             let is_right = agreed
                 .as_deref()
@@ -279,7 +281,7 @@ pub(crate) async fn open(
 }
 
 async fn connect(
-    gate: &rawbyte_gate::Gate,
+    opening: &Opening,
     key: &Key,
     pool: &Pool,
     timeouts: &Timeouts,
@@ -288,7 +290,7 @@ async fn connect(
     let mut has_cleared = false;
     loop {
         let end = later(Instant::now(), timeouts.connect);
-        let result = timeout_at(end, gate.connect(&key.target, key.kind))
+        let result = timeout_at(end, opening.connect(&key.target, key.kind))
             .await
             .map_err(|_| ClientError::TimedOut(Step::Connect))?;
         match result {

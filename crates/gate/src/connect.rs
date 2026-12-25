@@ -61,14 +61,20 @@ pub(crate) async fn dial(address: SocketAddr) -> io::Result<Dialed> {
         .map(Dialed)
 }
 
-/// Whether traffic to this address stays on this machine.
+/// Whether traffic to this address stays on this machine. If the system cannot answer, the address
+/// counts as local.
+pub(crate) fn is_this_machine(address: IpAddr) -> bool {
+    stays_here(address).unwrap_or(true)
+}
+
+/// Whether traffic to this address stays on this machine. `None` if the system cannot answer, for
+/// example because it has no route to an IPv6 address.
 ///
 /// Connecting a UDP socket sends nothing. It only makes the system choose a source address, which
-/// equals the destination when that is one of the machine's own addresses. If the system cannot
-/// answer, the address counts as local.
-pub(crate) fn is_this_machine(address: IpAddr) -> bool {
+/// equals the destination when that is one of the machine's own addresses.
+pub(crate) fn stays_here(address: IpAddr) -> Option<bool> {
     if address.is_unspecified() || special_range(address) == Some(SpecialRange::Loopback) {
-        return true;
+        return Some(true);
     }
     let any = match address {
         IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -79,7 +85,9 @@ pub(crate) fn is_this_machine(address: IpAddr) -> bool {
         socket.connect((address, 9))?;
         socket.local_addr()
     };
-    source().map_or(true, |source: SocketAddr| source.ip() == address)
+    source()
+        .ok()
+        .map(|source: SocketAddr| source.ip() == address)
 }
 
 /// A new connection that nothing has been sent on.
@@ -156,5 +164,21 @@ impl Socket {
 
     fn stream(&self) -> MutexGuard<'_, Option<TcpStream>> {
         self.stream.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stays_here;
+
+    #[test]
+    fn only_own_addresses_stay_on_this_machine() {
+        for own in ["127.0.0.1", "127.3.2.1", "::1", "0.0.0.0", "::"] {
+            assert_eq!(stays_here(own.parse().unwrap()), Some(true), "{own}");
+        }
+        // Whether there is a route or not, these documentation addresses are never ours.
+        for other in ["192.0.2.1", "2001:db8::1"] {
+            assert_ne!(stays_here(other.parse().unwrap()), Some(true), "{other}");
+        }
     }
 }

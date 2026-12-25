@@ -20,9 +20,10 @@ use std::{
 
 use rawbyte_core::{Actor, Timestamp, id::RunId};
 use rawbyte_gate::{
-    Block, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits, Lookup,
-    NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError, Scheme,
-    Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict, Window,
+    Block, Browsing, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits,
+    Lookup, NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError,
+    Scheme, Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict,
+    Window,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -119,6 +120,10 @@ fn start_with(
 
 async fn open(gate: &Gate, target: &Target) -> Result<GateStream, GateError> {
     gate.connect(target, TestKind::Manual).await
+}
+
+fn browsing_of(control: &Control) -> Browsing {
+    control.take_browsing().unwrap()
 }
 
 fn agent() -> Actor {
@@ -280,7 +285,7 @@ async fn narrowing_the_scope_closes_only_what_it_excludes() {
     let (gate, control) = start(scope(&["127.0.0.0/8"], &[]), FAST, Never);
     let here = target("127.0.0.1", port);
     let mut client = open(&gate, &here).await.unwrap();
-    let mut browsing = control.browse(&here).await.unwrap();
+    let mut browsing = browsing_of(&control).connect(&here).await.unwrap();
     let _first = listener.accept().await.unwrap();
     let _second = listener.accept().await.unwrap();
 
@@ -300,7 +305,7 @@ async fn browsing_may_leave_scope_but_tools_may_not() {
     let here = target("127.0.0.1", port);
     assert!(open(&gate, &here).await.is_err());
     assert_no_connection(&listener).await;
-    assert!(control.browse(&here).await.is_ok());
+    assert!(browsing_of(&control).connect(&here).await.is_ok());
 }
 
 #[tokio::test]
@@ -308,15 +313,143 @@ async fn own_listeners_are_never_a_target() {
     let (listener, port) = server().await;
     let (gate, control) = start(scope(&["127.0.0.0/8", "[::]"], &[]), FAST, Never);
     control.protect_port(port);
+    let browsing = browsing_of(&control);
     for host in ["127.0.0.1", "2130706433", "127.0.0.2", "[::]"] {
         for result in [
             open(&gate, &target(host, port)).await,
-            control.browse(&target(host, port)).await,
+            browsing.connect(&target(host, port)).await,
         ] {
             assert!(matches!(result, Err(GateError::OwnListener)), "{host}");
         }
     }
     assert_no_connection(&listener).await;
+}
+
+#[tokio::test]
+async fn only_one_caller_gets_the_right_to_browse() {
+    for _ in 0..200 {
+        let (_gate, control) = start(Scope::default(), FAST, Never);
+        let mut taken = std::thread::scope(|threads| {
+            let take = || control.take_browsing();
+            let takers = [threads.spawn(take), threads.spawn(take)];
+            takers.map(|taker| taker.join().unwrap())
+        });
+        let browsing = taken.iter_mut().find_map(Option::take).unwrap();
+        assert!(taken.iter().all(Option::is_none), "both threads got it");
+        assert_eq!(format!("{browsing:?}"), "Browsing(..)");
+        drop(browsing);
+        assert!(control.take_browsing().is_none(), "it can be taken again");
+    }
+}
+
+#[tokio::test]
+async fn browsing_has_no_limits_but_obeys_stop() {
+    let (listener, port) = server().await;
+    let limits = Limits {
+        per_second: 0,
+        at_once: 0,
+        connections: 0,
+        total_per_second: Some(0),
+        total_at_once: Some(0),
+        budget: Some(0),
+    };
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
+    let browsing = browsing_of(&control);
+    let here = http("127.0.0.1", port);
+    let mut stream = browsing.connect(&here).await.unwrap();
+    assert_eq!(stream.target(), &here);
+    assert_eq!(stream.class(), rawbyte_gate::ConnectionClass::UserBrowsing);
+    let (mut accepted, _) = listener.accept().await.unwrap();
+    for _ in 0..20 {
+        let _permit = stream.requests().begin(&here, "/", &mut vec![]).unwrap();
+    }
+    assert_eq!(gate.used_requests(), 0);
+    gate.stop().saved.unwrap();
+    assert!(stream.write_all(b"x").await.is_err());
+    assert!(timeout(WAIT, accepted.read_u8()).await.unwrap().is_err());
+    let refused = browsing.connect(&here).await;
+    assert!(matches!(refused, Err(GateError::Stopped)));
+}
+
+#[tokio::test]
+async fn browsing_connects_to_the_address_that_was_checked() {
+    let (listener, port) = server().await;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let resolver = Answers {
+        list: vec![
+            vec!["127.0.0.1".parse().unwrap()],
+            vec!["127.0.0.2".parse().unwrap()],
+        ],
+        asked: Arc::clone(&asked),
+    };
+    let (_gate, control) = start(scope(&["127.0.0.0/8"], &[]), FAST, resolver);
+    let browsing = browsing_of(&control);
+    let stream = browsing.connect(&target("a.test", port)).await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert_eq!(stream.address(), Some("127.0.0.1".parse().unwrap()));
+    listener.accept().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_website_cannot_point_its_name_at_this_machine() {
+    for address in [
+        "127.0.0.1",
+        "127.8.8.8",
+        "::1",
+        "0.0.0.0",
+        "::ffff:127.0.0.1",
+    ] {
+        let (listener, port) = server().await;
+        let start_with = |scope| {
+            let resolver = Answers {
+                list: vec![vec![address.parse().unwrap()]],
+                asked: Arc::default(),
+            };
+            start(scope, FAST, resolver)
+        };
+        // A rule for the name does not open the address.
+        for rules in [&[][..], &["a.test"]] {
+            let (_gate, control) = start_with(scope(rules, &[]));
+            let browsing = browsing_of(&control);
+            for host in ["a.test", "localhost.a.test"] {
+                let result = browsing.connect(&target(host, port)).await;
+                assert!(matches!(result, Err(GateError::LeadsHere)), "{address}");
+            }
+        }
+        assert_no_connection(&listener).await;
+    }
+    let (_listener, port) = server().await;
+    let resolver = Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let (_gate, control) = start(Scope::default(), FAST, resolver);
+    let browsing = browsing_of(&control);
+    for host in ["localhost", "app.localhost", "127.0.0.1"] {
+        assert!(
+            browsing.connect(&target(host, port)).await.is_ok(),
+            "{host}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn browsing_cannot_release_the_port_of_another_listener() {
+    let (listener, port) = server().await;
+    let (_gate, control) = start(Scope::default(), FAST, Never);
+    let browsing = browsing_of(&control);
+    let here = target("127.0.0.1", port);
+    control.protect_port(port);
+    browsing.release_port(port);
+    let refused = browsing.connect(&here).await;
+    assert!(matches!(refused, Err(GateError::OwnListener)));
+    browsing.protect_port(port);
+    control.release_port(port);
+    let refused = browsing.connect(&here).await;
+    assert!(matches!(refused, Err(GateError::OwnListener)));
+    assert_no_connection(&listener).await;
+    browsing.release_port(port);
+    assert!(browsing.connect(&here).await.is_ok());
 }
 
 #[tokio::test]
@@ -741,7 +874,7 @@ async fn a_restart_stays_stopped_until_a_person_resumes() {
     assert!(matches!(control.start_state(), StartState::Stopped));
     assert!(matches!(open(&gate, &here).await, Err(GateError::Stopped)));
     assert!(matches!(
-        control.browse(&here).await,
+        browsing_of(&control).connect(&here).await,
         Err(GateError::Stopped)
     ));
     assert!(matches!(
@@ -1060,7 +1193,7 @@ async fn required_headers_are_added_in_scope_only() {
     assert_eq!(headers[0].value, b"alex");
 
     // The person's own browsing outside the scope must not carry the program's header.
-    let browsing = control.browse(&http("127.0.0.1", port)).await.unwrap();
+    let browsing = browsing_of(&control).connect(&here).await.unwrap();
     let mut headers = vec![];
     let _permit = browsing.requests().begin(&here, "/", &mut headers).unwrap();
     assert_eq!(headers.len(), 1);

@@ -4,11 +4,12 @@
 //! what it cannot understand is noted and treated as body until the connection closes, so that no
 //! byte is lost.
 
-use std::io;
-
 use memchr::memchr;
 
-use crate::{ClientError, End, Field, Oddity, Response, ResponseLimit};
+use crate::{
+    ClientError, End, Field, Oddity, Response, ResponseLimit,
+    exchange::{OnPart, Part},
+};
 
 /// Most bytes of one chunk size line, with its extensions.
 const MAX_CHUNK_LINE: usize = 16 * 1024;
@@ -48,9 +49,6 @@ enum State {
     UntilClose,
     Done,
 }
-
-/// Receives the parts of a body.
-pub(crate) type OnBody<'a> = &'a mut (dyn FnMut(&[u8]) -> io::Result<()> + Send);
 
 /// Reads one response.
 pub(crate) struct Parser {
@@ -109,41 +107,46 @@ impl Parser {
     }
 
     /// Reads a portion and returns how many of its bytes belong to this response.
-    pub(crate) fn feed(&mut self, input: &[u8], body: OnBody<'_>) -> Result<usize, ClientError> {
+    pub(crate) fn feed(&mut self, input: &[u8], on_part: OnPart<'_>) -> Result<usize, ClientError> {
         let mut rest = input;
         while !rest.is_empty() && self.state != State::Done {
+            let was_in_head = self.state == State::Head;
             let used = match self.state {
                 State::Head | State::Trailers | State::ChunkSize | State::ChunkEnd => {
                     self.take_line(rest)?
                 }
                 State::Length(left) => {
-                    let used = self.take_body(rest, left, body)?;
+                    let used = self.take_body(rest, left, on_part)?;
                     self.after_data(left, used, State::Done, State::Length)
                 }
                 State::ChunkData(left) => {
-                    let used = self.take_body(rest, left, body)?;
+                    let used = self.take_body(rest, left, on_part)?;
                     self.after_data(left, used, State::ChunkEnd, State::ChunkData)
                 }
-                State::UntilClose => self.take_body(rest, u64::MAX, body)?,
+                State::UntilClose => self.take_body(rest, u64::MAX, on_part)?,
                 State::Done => 0,
             };
             rest = rest.get(used..).unwrap_or_default();
+            if was_in_head && self.state != State::Head {
+                on_part(Part::Head(&self.response)).map_err(ClientError::Sink)?;
+            }
             // What cannot be read as a line is passed on as body.
             if self.state == State::UntilClose && !self.line.is_empty() {
                 let line = std::mem::take(&mut self.line);
-                self.take_body(&line, u64::MAX, body)?;
+                self.take_body(&line, u64::MAX, on_part)?;
             }
         }
         Ok(input.len().saturating_sub(rest.len()))
     }
 
     /// The connection ended.
-    pub(crate) fn close(&mut self, body: OnBody<'_>) -> Result<(), ClientError> {
+    pub(crate) fn close(&mut self, on_part: OnPart<'_>) -> Result<(), ClientError> {
         if self.state == State::Head && self.response.raw_head.is_empty() && !self.line.is_empty() {
             // Fewer bytes than `HTTP/` and then the end: an HTTP/0.9 answer.
             self.start_body_without_head();
+            on_part(Part::Head(&self.response)).map_err(ClientError::Sink)?;
             let line = std::mem::take(&mut self.line);
-            self.take_body(&line, u64::MAX, body)?;
+            self.take_body(&line, u64::MAX, on_part)?;
         }
         if self.state == State::UntilClose {
             self.response.end = End::Closed;
@@ -165,7 +168,7 @@ impl Parser {
         &mut self,
         input: &[u8],
         most: u64,
-        body: OnBody<'_>,
+        on_part: OnPart<'_>,
     ) -> Result<usize, ClientError> {
         let most = usize::try_from(most).unwrap_or(usize::MAX);
         let part = input.get(..most.min(input.len())).unwrap_or_default();
@@ -174,7 +177,7 @@ impl Parser {
         if total > self.limits.body_bytes {
             return Err(ResponseLimit::BodyBytes.into());
         }
-        body(part).map_err(ClientError::Sink)?;
+        on_part(Part::Body(part)).map_err(ClientError::Sink)?;
         self.response.body_bytes = total;
         Ok(part.len())
     }
@@ -467,6 +470,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{Parser, ResponseLimits};
+    use crate::exchange::Part;
     use crate::{ClientError, End, Oddity, Response, ResponseLimit};
 
     const LIMITS: ResponseLimits = ResponseLimits {
@@ -486,8 +490,10 @@ mod tests {
     fn read_in(bytes: &[u8], portion: usize, is_head: bool) -> Result<Read, ClientError> {
         let mut parser = Parser::new(LIMITS, is_head);
         let mut body = Vec::new();
-        let mut save = |part: &[u8]| {
-            body.extend_from_slice(part);
+        let mut save = |part: Part<'_>| {
+            if let Part::Body(part) = part {
+                body.extend_from_slice(part);
+            }
             Ok(())
         };
         let mut used = 0_usize;

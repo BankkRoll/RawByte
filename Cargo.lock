@@ -3744,6 +3744,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "x509-parser",
  "zeroize",
 ]
 
@@ -3952,6 +3953,35 @@ dependencies = [
  "tokio",
  "widestring",
  "zeroize",
+]
+
+[[package]]
+name = "rawbyte-proxy"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "bytes",
+ "flate2",
+ "h2",
+ "http",
+ "httparse",
+ "memchr",
+ "proptest",
+ "rawbyte-authority",
+ "rawbyte-client",
+ "rawbyte-core",
+ "rawbyte-gate",
+ "rawbyte-lab-protocols",
+ "rawbyte-lab-support",
+ "rawbyte-secrets",
+ "rcgen",
+ "rustls",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
 ]
 
 [[package]]

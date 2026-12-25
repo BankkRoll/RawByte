@@ -20,12 +20,12 @@ hyper-util = { workspace = true, features = ["service", "tokio"] }
 prost.workspace = true
 quinn.workspace = true
 rawbyte-lab-support = { path = "../support" }
-rcgen.workspace = true
-rustls.workspace = true
+rcgen = { workspace = true, features = ["ring"] }
+rustls = { workspace = true, features = ["ring"] }
 serde.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "time"] }
-tokio-rustls.workspace = true
+tokio-rustls = { workspace = true, features = ["ring"] }
 tokio-tungstenite.workspace = true
 tokio-util = { workspace = true, features = ["rt"] }
 toml.workspace = true

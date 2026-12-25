@@ -5,11 +5,11 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    io,
+    fmt, io,
     net::{IpAddr, SocketAddr},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicI64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -22,7 +22,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::{
     Block, GateStream, Host, LimitError, Limits, Resolve, Scheme, Scope, StartState, StopStore,
     Stopped, Target, TestKind, Upstream,
-    connect::{Dialed, Socket, dial, is_this_machine},
+    connect::{Dialed, Socket, dial, is_this_machine, stays_here},
     limits::{ConnectionSlot, Limiter, Permit},
     upstream::{Destination, open_tunnel},
 };
@@ -39,7 +39,7 @@ const MAX_WAITS: usize = 10;
 /// Longest sleep before the clock is read again, because the system's time can jump.
 const MAX_SLEEP: Duration = Duration::from_secs(1);
 
-/// What a connection is for. It follows from which value opened it, [`Gate`] or [`Control`], and
+/// What a connection is for. It follows from which value opened it, [`Gate`] or [`Browsing`], and
 /// never from a header, a client name or any other value in a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConnectionClass {
@@ -69,12 +69,18 @@ pub enum GateError {
     /// The target is one of Rawbyte's own listeners.
     #[error("this address is one of Rawbyte's own listeners")]
     OwnListener,
+    /// A person's browser asked for a name that leads to this computer.
+    #[error("this name leads to this computer, and no scope rule names that address")]
+    LeadsHere,
     /// The name has no address.
     #[error("the host name could not be found")]
     Lookup(#[source] io::Error),
     /// No checked address accepted the connection.
     #[error("the target did not accept the connection")]
     Connect(#[source] io::Error),
+    /// This computer could not open another connection. The target was not contacted.
+    #[error("this computer could not open another connection; it may have no free port left")]
+    NoLocalPort(#[source] io::Error),
     /// The upstream proxy could not be reached or refused the connection.
     #[error("the upstream proxy did not open the connection")]
     Upstream(#[source] io::Error),
@@ -89,12 +95,37 @@ pub enum GateError {
     Closed,
 }
 
+/// "No buffer space available" has no portable kind.
+const NO_BUFFERS: i32 = if cfg!(windows) {
+    10_055
+} else if cfg!(target_os = "macos") {
+    55
+} else {
+    105
+};
+
+impl GateError {
+    /// Keeps a fault of this computer apart from one of the target.
+    fn from_dial(error: io::Error) -> Self {
+        use io::ErrorKind::{AddrInUse, AddrNotAvailable};
+        let is_local = matches!(error.kind(), AddrInUse | AddrNotAvailable)
+            || error.raw_os_error() == Some(NO_BUFFERS);
+        if is_local {
+            Self::NoLocalPort(error)
+        } else {
+            Self::Connect(error)
+        }
+    }
+}
+
 impl From<&GateError> for CommandError {
     fn from(error: &GateError) -> Self {
         let code = match error {
             GateError::Stopped => ErrorCode::Stopped,
-            GateError::Blocked(_) | GateError::OwnListener => ErrorCode::OutOfScope,
-            GateError::Limit(_) => ErrorCode::LimitReached,
+            GateError::Blocked(_) | GateError::OwnListener | GateError::LeadsHere => {
+                ErrorCode::OutOfScope
+            }
+            GateError::Limit(_) | GateError::NoLocalPort(_) => ErrorCode::LimitReached,
             GateError::Lookup(_) => ErrorCode::NotFound,
             GateError::Connect(_) | GateError::Upstream(_) => ErrorCode::TimedOut,
             GateError::UpstreamChanged | GateError::Closed => ErrorCode::Cancelled,
@@ -188,6 +219,40 @@ impl Open {
     }
 }
 
+/// Who protects a port. Each one can only end its own protection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Holder {
+    Control,
+    Browsing,
+}
+
+/// Rawbyte's own listening ports, with how often each holder protects them. A listener can start
+/// on a port before the task of the last one has ended, so one release must not open it.
+#[derive(Debug, Default)]
+pub(crate) struct OwnPorts(HashMap<(u16, Holder), usize>);
+
+impl OwnPorts {
+    pub(crate) fn contains(&self, port: u16) -> bool {
+        [Holder::Control, Holder::Browsing]
+            .iter()
+            .any(|&holder| self.0.contains_key(&(port, holder)))
+    }
+
+    fn protect(&mut self, port: u16, holder: Holder) {
+        let count = self.0.entry((port, holder)).or_default();
+        *count = count.saturating_add(1);
+    }
+
+    fn release(&mut self, port: u16, holder: Holder) {
+        if let Some(count) = self.0.get_mut(&(port, holder)) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.0.remove(&(port, holder));
+            }
+        }
+    }
+}
+
 pub(crate) struct State {
     pub(crate) scope: Arc<Scope>,
     /// Cancelled by stop, and replaced by resume. An attempt keeps the one it started with, so
@@ -197,7 +262,7 @@ pub(crate) struct State {
     stops: u64,
     pub(crate) next_id: u64,
     pub(crate) open: HashMap<u64, Open>,
-    pub(crate) own_ports: HashSet<u16>,
+    pub(crate) own_ports: OwnPorts,
     pub(crate) upstream: Option<Arc<Upstream>>,
 }
 
@@ -224,14 +289,26 @@ impl State {
         address: IpAddr,
     ) -> Result<(), GateError> {
         self.check_own_listener(address, target.port)?;
-        if class == ConnectionClass::Target {
-            self.scope.check_address(target, address)?;
+        match class {
+            ConnectionClass::Target => self.scope.check_address(target, address)?,
+            // SECURITY: a website can point its own name at this computer, and its page can then
+            // read what a program here answers. Behind a proxy the browser cannot notice it. An
+            // address without a route cannot be reached, so it must not break the site's others.
+            ConnectionClass::UserBrowsing => {
+                let is_claim = !target.host.always_means_this_machine();
+                if is_claim
+                    && stays_here(address) == Some(true)
+                    && self.scope.check_address(target, address).is_err()
+                {
+                    return Err(GateError::LeadsHere);
+                }
+            }
         }
         Ok(())
     }
 
     pub(crate) fn check_own_listener(&self, address: IpAddr, port: u16) -> Result<(), GateError> {
-        if self.own_ports.contains(&port) && is_this_machine(address) {
+        if self.own_ports.contains(port) && is_this_machine(address) {
             return Err(GateError::OwnListener);
         }
         Ok(())
@@ -276,6 +353,12 @@ impl Shared {
 
     fn saving(&self) -> MutexGuard<'_, ()> {
         self.saving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn protect_port(&self, port: u16, holder: Holder) -> usize {
+        let mut state = self.state();
+        state.own_ports.protect(port, holder);
+        state.close_where(|connection| connection.reaches_own_port(port))
     }
 
     fn close_disallowed(&self, state: &mut State) -> usize {
@@ -332,8 +415,8 @@ impl Shared {
 /// It is safe to give to any tool. It cannot leave scope, change scope or resume:
 ///
 /// ```compile_fail,E0599
-/// # async fn tool(gate: rawbyte_gate::Gate, target: rawbyte_gate::Target) {
-/// gate.browse(&target).await;
+/// # async fn tool(gate: rawbyte_gate::Gate) {
+/// gate.take_browsing();
 /// # }
 /// ```
 #[derive(Clone)]
@@ -358,7 +441,7 @@ impl Gate {
                 stops: 0,
                 next_id: 0,
                 open: HashMap::new(),
-                own_ports: HashSet::new(),
+                own_ports: OwnPorts::default(),
                 upstream: None,
             }),
             limiter: Limiter::new(setup.limits),
@@ -374,6 +457,7 @@ impl Gate {
         let control = Control {
             gate: gate.clone(),
             start_state,
+            is_browsing_taken: AtomicBool::new(false),
         };
         Ok((gate, control))
     }
@@ -492,7 +576,7 @@ impl Gate {
                     dial(endpoint)
                         .await
                         .map(|dialed| (endpoint, dialed))
-                        .map_err(GateError::Connect)
+                        .map_err(GateError::from_dial)
                 }
                 (Some(upstream), address) => tunnel(upstream, &proxies, target, address)
                     .await
@@ -570,7 +654,7 @@ impl Gate {
     ) -> Result<Vec<Option<IpAddr>>, GateError> {
         if target.host.name().is_some() && upstream.is_some_and(Upstream::has_reduced_checks) {
             // The name could lead back to this machine, so the port alone decides.
-            if self.0.state().own_ports.contains(&target.port) {
+            if self.0.state().own_ports.contains(target.port) {
                 return Err(GateError::OwnListener);
             }
             return Ok(vec![None]);
@@ -635,7 +719,7 @@ impl Gate {
         state.check_own_listener(route.endpoint.ip(), route.endpoint.port())?;
         match route.address {
             Some(address) => state.check_address(class, target, address)?,
-            None if state.own_ports.contains(&target.port) => return Err(GateError::OwnListener),
+            None if state.own_ports.contains(target.port) => return Err(GateError::OwnListener),
             None => {}
         }
         let id = state.take_id();
@@ -666,6 +750,7 @@ impl Gate {
             self.clone(),
             id,
             class,
+            target.clone(),
             route.address,
             socket,
             must_announce.then_some(running),
@@ -711,15 +796,14 @@ async fn tunnel(
     Err(last_error)
 }
 
-/// The engine's own handle. It can leave scope and change the rules.
+/// The engine's own handle. It can change the rules, and gives away the right to browse.
 ///
-/// SECURITY: never give this to a tool, pack, script, Flow or agent, nor to a browser that one of
-/// them controls. It cannot be cloned, so a review can follow where the single value goes. The
-/// listener that receives a person's own browsing is the only component that calls
-/// [`Control::browse`].
+/// SECURITY: never give this to a tool, pack, script, Flow or agent, nor to the proxy. It cannot be
+/// cloned, so a review can follow where the single value goes.
 pub struct Control {
     gate: Gate,
     start_state: StartState,
+    is_browsing_taken: AtomicBool,
 }
 
 impl Control {
@@ -728,12 +812,16 @@ impl Control {
         &self.start_state
     }
 
-    /// Opens a connection for a person's own browsing. It may leave scope and has no limits, but
-    /// it obeys the stop switch and never reaches Rawbyte's own listeners.
-    pub async fn browse(&self, target: &Target) -> Result<GateStream, GateError> {
-        self.gate
-            .open(ConnectionClass::UserBrowsing, target, TestKind::Manual)
-            .await
+    /// Gives away the right to open connections for a person's own browsing, once for each gate.
+    /// Every later call returns `None`, also after the first value is gone.
+    ///
+    /// The engine calls this when it starts and moves the value into the proxy. Nothing that runs
+    /// later can obtain it.
+    pub fn take_browsing(&self) -> Option<Browsing> {
+        let was_taken = self.is_browsing_taken.swap(true, Ordering::SeqCst);
+        (!was_taken).then(|| Browsing {
+            gate: self.gate.clone(),
+        })
     }
 
     /// Allows new connections again, after saving that decision.
@@ -789,15 +877,76 @@ impl Control {
 
     /// Marks a local port as one of Rawbyte's listeners, which can never be a target, and closes
     /// connections to it. Call it before the listener accepts anything. Returns how many closed.
+    ///
+    /// Each call needs its own [`Control::release_port`].
     pub fn protect_port(&self, port: u16) -> usize {
-        let mut state = self.gate.0.state();
-        state.own_ports.insert(port);
-        state.close_where(|connection| connection.reaches_own_port(port))
+        self.gate.0.protect_port(port, Holder::Control)
     }
 
-    /// Ends the protection of a port, after its listener has closed.
+    /// Ends one protection of a port, after its listener has closed. Protections by [`Browsing`]
+    /// stay.
     pub fn release_port(&self, port: u16) {
-        self.gate.0.state().own_ports.remove(&port);
+        let mut state = self.gate.0.state();
+        state.own_ports.release(port, Holder::Control);
+    }
+}
+
+/// The right to open connections for a person's own browsing. Only one value exists for each gate.
+///
+/// SECURITY: these connections may leave scope and have no limits. Only the proxy, whose listener
+/// receives a person's browser, may hold this. There is no way to make or copy one:
+///
+/// ```compile_fail,E0451
+/// # fn forge(gate: rawbyte_gate::Gate) {
+/// let _ = rawbyte_gate::Browsing { gate };
+/// # }
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<rawbyte_gate::Browsing>();
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn needs_default<T: Default>() {}
+/// needs_default::<rawbyte_gate::Browsing>();
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn needs_deserialize<T: serde::de::DeserializeOwned>() {}
+/// needs_deserialize::<rawbyte_gate::Browsing>();
+/// ```
+pub struct Browsing {
+    gate: Gate,
+}
+
+impl fmt::Debug for Browsing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Browsing(..)")
+    }
+}
+
+impl Browsing {
+    /// Opens a connection for a person's own browsing. It may leave scope and has no limits, but
+    /// it obeys the stop switch, goes only to the address that was looked up and checked, and never
+    /// reaches Rawbyte's own listeners. A name other than `localhost` that leads to this computer
+    /// is refused, unless a scope rule names that address.
+    pub async fn connect(&self, target: &Target) -> Result<GateStream, GateError> {
+        self.gate
+            .open(ConnectionClass::UserBrowsing, target, TestKind::Manual)
+            .await
+    }
+
+    /// Does the same as [`Control::protect_port`], for the listeners of the proxy.
+    pub fn protect_port(&self, port: u16) -> usize {
+        self.gate.0.protect_port(port, Holder::Browsing)
+    }
+
+    /// Ends one protection that this value started, after its listener has closed. It cannot open
+    /// the port of any other listener.
+    pub fn release_port(&self, port: u16) {
+        let mut state = self.gate.0.state();
+        state.own_ports.release(port, Holder::Browsing);
     }
 }
 
@@ -806,5 +955,48 @@ fn require_person(actor: &Actor) -> Result<(), NotAPerson> {
         Ok(())
     } else {
         Err(NotAPerson)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind};
+
+    use rawbyte_core::{CommandError, ErrorCode};
+
+    use super::{GateError, Holder, NO_BUFFERS, OwnPorts};
+
+    #[test]
+    fn a_missing_local_port_does_not_blame_the_target() {
+        for error in [
+            Error::from(ErrorKind::AddrInUse),
+            Error::from(ErrorKind::AddrNotAvailable),
+            Error::from_raw_os_error(NO_BUFFERS),
+        ] {
+            let error = GateError::from_dial(error);
+            assert!(matches!(error, GateError::NoLocalPort(_)), "{error:?}");
+            assert_eq!(CommandError::from(&error).code, ErrorCode::LimitReached);
+        }
+        for kind in [ErrorKind::ConnectionRefused, ErrorKind::TimedOut] {
+            let error = GateError::from_dial(kind.into());
+            assert!(matches!(error, GateError::Connect(_)), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_port_stays_protected_until_every_holder_released_it() {
+        let mut ports = OwnPorts::default();
+        ports.protect(1, Holder::Browsing);
+        ports.protect(1, Holder::Control);
+        for _ in 0..3 {
+            ports.release(1, Holder::Browsing);
+            assert!(ports.contains(1), "the other holder still protects it");
+        }
+        ports.release(1, Holder::Control);
+        assert!(!ports.contains(1) && ports.0.is_empty());
+        ports.protect(2, Holder::Browsing);
+        ports.protect(2, Holder::Browsing);
+        ports.release(2, Holder::Browsing);
+        assert!(ports.contains(2), "a second listener still uses it");
     }
 }

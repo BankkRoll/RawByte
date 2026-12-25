@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use crate::{
     ClientError, End, Field, Http2Error, Http2Request, Oddity, Payload, Response, ResponseLimit,
     ResponseLimits,
-    exchange::{Output, Progress, Protocol, Sink},
+    exchange::{OnPart, Output, Part, Progress, Protocol, Sink, pass_on},
 };
 use hpack::{DEFAULT_TABLE_SIZE, Decoder};
 
@@ -272,11 +272,7 @@ impl<'a> Exchange<'a> {
         (self.interim, self.response)
     }
 
-    fn receive_bytes(
-        &mut self,
-        bytes: &[u8],
-        body: crate::http1::OnBody<'_>,
-    ) -> Result<(), ClientError> {
+    fn receive_bytes(&mut self, bytes: &[u8], on_part: OnPart<'_>) -> Result<(), ClientError> {
         self.connection.input.extend_from_slice(bytes);
         let largest = self
             .connection
@@ -299,7 +295,7 @@ impl<'a> Exchange<'a> {
                 break Ok(());
             };
             let stream = u32::from_be_bytes([s1 & 0x7f, s2, s3, s4]);
-            if let Err(error) = self.frame(kind, flags, stream, payload, body) {
+            if let Err(error) = self.frame(kind, flags, stream, payload, on_part) {
                 break Err(error);
             }
             rest = next;
@@ -315,7 +311,7 @@ impl<'a> Exchange<'a> {
         flags: u8,
         stream: u32,
         payload: &[u8],
-        body: crate::http1::OnBody<'_>,
+        on_part: OnPart<'_>,
     ) -> Result<(), ClientError> {
         const DAMAGED: ClientError = ClientError::Http2(Http2Error::Frame);
         // Nothing may stand between the parts of a header block.
@@ -349,7 +345,7 @@ impl<'a> Exchange<'a> {
                 if total > self.limits.body_bytes {
                     return Err(ResponseLimit::BodyBytes.into());
                 }
-                body(data).map_err(ClientError::Sink)?;
+                on_part(Part::Body(data)).map_err(ClientError::Sink)?;
                 self.response.body_bytes = total;
                 self.refill_windows(flags & flag::END_STREAM != 0);
                 if flags & flag::END_STREAM != 0 {
@@ -363,13 +359,13 @@ impl<'a> Exchange<'a> {
                     fragment = fragment.get(5..).ok_or(DAMAGED)?;
                 }
                 self.block = Some((Vec::new(), flags & flag::END_STREAM != 0));
-                self.header_part(fragment, flags)?;
+                self.header_part(fragment, flags, on_part)?;
             }
             kind::CONTINUATION => {
                 if self.block.is_none() {
                     return Err(DAMAGED);
                 }
-                self.header_part(payload, flags)?;
+                self.header_part(payload, flags, on_part)?;
             }
             kind::RESET => self.reset(stream, payload)?,
             kind::SETTINGS => self.settings(flags, stream, payload)?,
@@ -406,7 +402,9 @@ impl<'a> Exchange<'a> {
         }
         if stream == self.stream && !self.is_done {
             let code = u32::from_be_bytes(code);
-            self.is_unprocessed = code == REFUSED;
+            // SECURITY: a server that has begun to answer did act. To believe it would send the
+            // request again and mix two answers in the sink.
+            self.is_unprocessed = code == REFUSED && !self.has_started();
             return Err(Http2Error::Reset(code).into());
         }
         Ok(())
@@ -419,7 +417,7 @@ impl<'a> Exchange<'a> {
         let code = rest.first_chunk::<4>().ok_or(Http2Error::Frame)?;
         self.connection.is_closing = true;
         if self.stream > u32::from_be_bytes(*last) & 0x7fff_ffff && !self.is_done {
-            self.is_unprocessed = true;
+            self.is_unprocessed = !self.has_started();
             return Err(Http2Error::GoAway(u32::from_be_bytes(*code)).into());
         }
         Ok(())
@@ -521,7 +519,12 @@ impl<'a> Exchange<'a> {
         }
     }
 
-    fn header_part(&mut self, fragment: &[u8], flags: u8) -> Result<(), ClientError> {
+    fn header_part(
+        &mut self,
+        fragment: &[u8],
+        flags: u8,
+        on_part: OnPart<'_>,
+    ) -> Result<(), ClientError> {
         let Some((block, _)) = &mut self.block else {
             return Err(Http2Error::Frame.into());
         };
@@ -552,6 +555,7 @@ impl<'a> Exchange<'a> {
             if self.interim.len() >= self.limits.interim {
                 return Err(ResponseLimit::Interim.into());
             }
+            on_part(Part::Head(&self.response)).map_err(ClientError::Sink)?;
             let interim = std::mem::replace(&mut self.response, Response::new());
             self.interim.push(interim);
             return Ok(());
@@ -560,7 +564,7 @@ impl<'a> Exchange<'a> {
         if is_last {
             self.finish();
         }
-        Ok(())
+        on_part(Part::Head(&self.response)).map_err(ClientError::Sink)
     }
 
     fn finish(&mut self) {
@@ -679,7 +683,7 @@ impl Protocol for Exchange<'_> {
     }
 
     fn receive(&mut self, bytes: &[u8], sink: &mut dyn Sink) -> Result<(), ClientError> {
-        self.receive_bytes(bytes, &mut |part| sink.body(0, part))
+        self.receive_bytes(bytes, &mut |part| pass_on(sink, 0, part))
     }
 
     fn close(&mut self, _: &mut dyn Sink, _: bool) -> Result<(), ClientError> {
