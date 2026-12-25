@@ -1,6 +1,14 @@
 # Contributing
 
-Thank you for helping. Read the [code of conduct](CODE_OF_CONDUCT.md) first.
+Anyone can open a pull request, but there is no guarantee it will be merged. Rawbyte is built mainly by its maintainers. Every pull request is checked closely, and few from outside are accepted.
+
+## What has the best chance
+
+- A fix for a real bug, with a test that fails without it
+- A security, correctness or performance improvement you can demonstrate
+- A false positive or missed detection, with a safe example that reproduces it
+
+For anything larger, open an issue before writing code. Cosmetic rewrites, unrequested features and changes you cannot explain or test will be closed.
 
 ## Set up
 
@@ -10,52 +18,23 @@ cargo xtask test
 cargo xtask dev
 ```
 
-`setup` names anything that is missing. Nothing is installed on your system without asking.
+`setup` names anything that is missing.
 
-## Choose work
+## Before you open a pull request
 
-1. Pick an open issue. Those labeled `good first issue` suit a first contribution.
-2. Check that no open pull request already covers it.
-3. For anything large, open an issue first so the approach can be agreed.
-
-## Make the change
-
-- Branch from `main` with a short name, such as `gate-dns-pinning`.
-- Keep one purpose per module, and let names and types explain the code. Comment only on why something is unusual.
-- Document every public item. Return typed errors, and never panic in production code.
+- Do one thing per pull request, and fill in the template.
+- Add tests for success, failure, cancellation and hostile input where they apply.
+- Document public items, return typed errors, and never panic in production code.
 - Check all outside data at the boundary, with limits.
 - Build screens from the shared components and theme tokens, never raw colors.
-- Add tests for success, failure, cancellation and hostile input where they apply.
+- Open network connections only through `crates/gate`.
 - Run `cargo xtask lint` and `cargo xtask test`.
 
-## Commit
-
-```text
-type(area): summary in the imperative
-
-Why the change is needed, wrapped at 80 columns.
-
-Signed-off-by: Your Name <you@example.com>
-```
-
-Types are `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci` and `chore`.
-
-Sign off each commit with `git commit -s`. This certifies the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change or have the right to submit it. You keep your copyright.
-
-To check messages before pushing, turn on the optional hooks:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-## Open a pull request
-
-Do one thing per pull request and fill in the template. Security-sensitive paths need two reviews, as listed in [GOVERNANCE.md](GOVERNANCE.md#reviews).
+Write commit subjects as `type(area): summary`, using `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci` or `chore`. Use the body to explain why.
 
 ## Never include
 
 - Real targets, captured customer traffic, tokens or personal data, even in tests
 - Code or word lists without a compatible license
-- Direct network connections outside `crates/gate`
 
-Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
+Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue. Everyone follows the [code of conduct](CODE_OF_CONDUCT.md).

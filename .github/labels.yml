@@ -1,7 +1,6 @@
 # Source of truth for issue labels. A maintainer applies them on GitHub.
 - { name: "good first issue", color: "7ccf00", description: "Suitable for a first contribution" }
 - { name: "needs decision", color: "d4a72c", description: "Blocked until maintainers decide" }
-- { name: "needs-second-review", color: "d4a72c", description: "Merged with one review; needs another before 1.0" }
 - { name: "type: bug", color: "e7000b", description: "Something is broken" }
 - { name: "type: feature", color: "525252", description: "New behavior" }
 - { name: "type: check", color: "525252", description: "New or changed pack check" }

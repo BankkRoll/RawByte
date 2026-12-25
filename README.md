@@ -14,7 +14,7 @@ Test only systems you own or have clear permission to test. Rawbyte enforces the
 - **Scope enforced by code.** Every connection passes one gate, including those from packs, scripts and the agent.
 - **Proof over guesses.** A finding needs evidence and a passing replay.
 - **Your choice of AI.** Local or cloud, or none.
-- **Fully open.** No paid tier, account or telemetry. See [GOVERNANCE.md](GOVERNANCE.md).
+- **Fully open.** No paid tier, account or telemetry.
 
 ## Build from source
 
@@ -43,9 +43,19 @@ cargo xtask dev
 | macOS | macOS 14, Apple silicon or Intel |
 | Linux | Ubuntu 22.04, Debian 12 or a current Fedora, with WebKitGTK 2.50 or later |
 
+## Always free and open
+
+- **Everything is public:** app, engine, packs, prompts, design files, build scripts and roadmap.
+- **No paid tier:** no locked features, license keys, usage caps or trial.
+- **No account:** the app works offline. Logins exist only for AI providers you choose.
+- **No telemetry:** no analytics or automatic crash upload.
+- **No required server:** callback listeners are self-hosted.
+- **Open formats:** projects, findings, flows and packs export completely.
+- **Verifiable builds:** releases will be signed, with a bill of materials and build provenance.
+
 ## Contributing
 
-To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, read [SECURITY.md](SECURITY.md).
+Fixes and ideas are welcome, but merging is not guaranteed. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a vulnerability, read [SECURITY.md](SECURITY.md).
 
 ## License
 

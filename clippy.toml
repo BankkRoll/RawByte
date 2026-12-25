@@ -6,7 +6,7 @@ allow-print-in-tests = true
 doc-valid-idents = ["Rawbyte", "SQLite", "GraphQL", "OpenAPI", "WebSocket", ".."]
 
 # Every outgoing connection belongs in crates/gate.
-# Exceptions are listed in xtask/src/network.rs and need two reviews.
+# Exceptions are listed in xtask/src/network.rs and need a maintainer's review.
 disallowed-types = [
   { path = "std::net::TcpStream", reason = "connect through rawbyte-gate" },
   { path = "std::net::TcpListener", reason = "listen through a reviewed module" },
