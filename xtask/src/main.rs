@@ -104,7 +104,10 @@ fn build_interface() -> Result<(), Failure> {
 
 fn test_rust() -> Result<(), Failure> {
     build_interface()?;
-    run("cargo", &["test", "--workspace", "--locked"])
+    run(
+        "cargo",
+        &["test", "--workspace", "--locked", "--no-fail-fast"],
+    )
 }
 
 fn test_interface() -> Result<(), Failure> {

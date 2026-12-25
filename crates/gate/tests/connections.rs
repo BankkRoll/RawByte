@@ -489,13 +489,15 @@ async fn closed_testing_hours_block_connections() {
 
 #[tokio::test]
 async fn a_listener_that_starts_during_a_lookup_is_protected() {
-    // It listens on every address, so that 127.0.0.2 would reach it.
+    // It listens on every address, so that 127.0.0.2 would reach it. macOS has only 127.0.0.1.
     let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let resolver = Slow(
-        Duration::from_millis(100),
-        vec!["127.0.0.2".parse().unwrap()],
-    );
+    let address = if cfg!(target_os = "macos") {
+        "127.0.0.1"
+    } else {
+        "127.0.0.2"
+    };
+    let resolver = Slow(Duration::from_millis(100), vec![address.parse().unwrap()]);
     let (gate, control) = start(scope(&["a.test", "127.0.0.0/8"], &[]), FAST, resolver);
     let there = target("a.test", port);
     let attempt = open(&gate, &there);
