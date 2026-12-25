@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// What a command can affect. Every command declares exactly one class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionClass {
     /// Reads project data.
@@ -31,6 +32,7 @@ impl PermissionClass {
 
 /// How risky a test is to the target. This is not the severity of a weakness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Risk {
     /// Sends nothing new to the target.
@@ -47,6 +49,7 @@ pub enum Risk {
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AgentMode {
     /// No model calls.

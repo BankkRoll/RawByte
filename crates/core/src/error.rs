@@ -7,6 +7,7 @@ use thiserror::Error;
 
 /// Stable error codes. Scripts depend on them, so a published code never changes meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ErrorCode {
@@ -42,6 +43,7 @@ pub enum ErrorCode {
 
 /// Whether anything reached a target before the failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SentState {
     /// Nothing left the machine.
@@ -54,6 +56,7 @@ pub enum SentState {
 
 /// Whether running the same command again is safe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RetrySafety {
     /// Repeating it has no extra effect.
@@ -66,6 +69,7 @@ pub enum RetrySafety {
 
 /// A failed command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Error)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[error("{reason}")]
 pub struct CommandError {
     /// Stable code for programs.

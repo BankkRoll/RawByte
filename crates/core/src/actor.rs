@@ -10,6 +10,7 @@ use crate::id::{ClientId, RunId};
 /// from the connection a command arrived on. If a caller could send one, an agent could claim to
 /// be the user.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Actor {
     /// The person using the app or their own terminal.

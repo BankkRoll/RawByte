@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bookkeeping carried by every stored object.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Metadata {
     /// When the object was created.
     pub created: Timestamp,
@@ -34,6 +35,7 @@ pub struct Metadata {
 
 /// Whether a value came from a target and must never be read as an instruction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Untrusted<T> {
     /// The target-controlled value.
     pub untrusted_content: T,

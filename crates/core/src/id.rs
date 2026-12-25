@@ -71,6 +71,24 @@ macro_rules! ids {
                 String::deserialize(deserializer)?.parse().map_err(D::Error::custom)
             }
         }
+
+        #[cfg(feature = "schema")]
+        impl schemars::JsonSchema for $name {
+            fn inline_schema() -> bool {
+                true
+            }
+
+            fn schema_name() -> std::borrow::Cow<'static, str> {
+                stringify!($name).into()
+            }
+
+            fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                schemars::json_schema!({
+                    "type": "string",
+                    "pattern": concat!("^", $prefix, "_[0-9a-f]{32}$"),
+                })
+            }
+        }
     )+};
 }
 
@@ -154,6 +172,17 @@ mod tests {
     fn new_ids_sort_by_creation() {
         let ids: Vec<_> = (0..1000).map(|_| ExchangeId::new()).collect();
         assert!(ids.is_sorted());
+    }
+
+    #[cfg(feature = "schema")]
+    #[test]
+    fn the_schema_accepts_only_this_kind() {
+        let schema = schemars::schema_for!(ExchangeId);
+        assert_eq!(
+            schema.get("pattern").unwrap(),
+            &serde_json::json!("^exc_[0-9a-f]{32}$")
+        );
+        assert_eq!(schema.get("type").unwrap(), "string");
     }
 
     proptest! {

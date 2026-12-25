@@ -58,6 +58,8 @@ pub enum AccessReason {
     Store,
     /// Loaded into a [`crate::Redactor`].
     Redact,
+    /// Used by a transform on this machine, such as signing a value. Nothing was sent.
+    Transform,
 }
 
 /// Receives a record of every read.
@@ -146,6 +148,47 @@ mod tests {
             assert!(!text.contains("hunter2"));
             assert!(!text.contains("104, 117"), "raw bytes are visible");
         }
+    }
+
+    #[test]
+    fn no_wrapper_or_debug_style_shows_the_value() {
+        #[derive(Debug)]
+        #[expect(dead_code, reason = "read only by the derived Debug output")]
+        struct Login {
+            name: &'static str,
+            password: Secret,
+        }
+        let login = Login {
+            name: "admin",
+            password: token(),
+        };
+        let boxed: Box<dyn std::fmt::Debug> = Box::new(std::sync::Arc::new(token()));
+        for text in [
+            format!("{login:?}"),
+            format!("{login:#?}"),
+            format!("{login:x?} {login:X?}"),
+            format!("{boxed:?}"),
+            format!("{:?}", std::sync::Mutex::new(token())),
+            format!("{:>40?}", token()),
+        ] {
+            assert!(text.contains("{{admin.token}}"), "{text}");
+            let lower = text.to_lowercase();
+            for form in ["hunter2", "104, 117", "68, 75", "68756e74"] {
+                assert!(!lower.contains(form), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_result_does_not_print_the_value() {
+        let panic = std::panic::catch_unwind(|| {
+            let check = |secret: Secret| -> Result<(), Secret> { Err(secret) };
+            check(token()).unwrap();
+        })
+        .unwrap_err();
+        let message = panic.downcast_ref::<String>().unwrap();
+        assert!(message.contains("{{admin.token}}"), "{message}");
+        assert!(!message.contains("hunter2"), "{message}");
     }
 
     #[test]
