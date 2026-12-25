@@ -15,7 +15,11 @@ workspace = true
 tauri-build = { version = "2.8.1", default-features = false, features = [] }
 
 [dependencies]
+rawbyte-core.workspace = true
+rawbyte-protocol.workspace = true
+rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6", "gtk3"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 tauri = { version = "2.13.1", default-features = false, features = ["common-controls-v6", "compression", "wry", "x11"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engine-forecast"
+description = "Enables the engine_forecast command without any pre-configured scope."
+commands.allow = ["engine_forecast"]
+
+[[permission]]
+identifier = "deny-engine-forecast"
+description = "Denies the engine_forecast command without any pre-configured scope."
+commands.deny = ["engine_forecast"]

@@ -1,7 +1,7 @@
 //! The main window and what it refuses to do.
 
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
     webview::NewWindowResponse, window::Color,
 };
 
@@ -35,6 +35,14 @@ pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<()> {
         .on_download(|_, _| false)
         .build()?;
     dress(&window, appearance)?;
+    let app = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            // The question about running work needs the window behind it.
+            api.prevent_close();
+            crate::engine::leave(&app);
+        }
+    });
     window.show()
 }
 
@@ -131,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn grants_the_window_only_three_permissions() {
+    fn grants_the_window_only_what_it_calls() {
         let capability: Value =
             serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
         assert_eq!(capability["windows"], json!(["main"]));
@@ -139,6 +147,10 @@ mod tests {
         assert_eq!(
             capability["permissions"],
             json!([
+                "allow-engine-call",
+                "allow-engine-forecast",
+                "allow-engine-retry",
+                "allow-engine-state",
                 "allow-save-appearance",
                 "core:event:allow-listen",
                 "core:event:allow-unlisten"
