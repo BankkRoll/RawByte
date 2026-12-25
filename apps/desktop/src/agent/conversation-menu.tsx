@@ -165,7 +165,8 @@ function DeleteDialog({
   const { isBusy, problem, start } = useCall(() => {
     onClose()
     if (agent?.openId === id) agent.open(null)
-    agent?.drafts.delete(id)
+    agent?.drafts.set(id, undefined)
+    agent?.planDrafts.set(id, undefined)
   })
   return (
     <AlertDialog

@@ -5,8 +5,6 @@ export type AiLabels = {
   conversation: string
   table: string
   jumpToEnd: string
-  /** Says that a confirmation goes on below what is visible. */
-  moreBelow: string
   copy: string
   copied: string
   copiedWithoutHidden: (count: number) => string

@@ -18,8 +18,10 @@ const state: ConversationState = {
   usage: null,
   queue: [],
   permissions: { mode: "ask", rules: [] },
-  confirmations: [],
+  approvals: [],
   questions: [],
+  reviews: null,
+  coverage: null,
   suggestions: [],
 }
 const conversation: Conversation = {

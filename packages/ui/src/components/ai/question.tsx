@@ -25,6 +25,7 @@ export function Question({
   takesSeveral,
   takesText,
   labels,
+  notice,
   isBusy,
   onAnswer,
   onSkip,
@@ -37,6 +38,8 @@ export function Question({
   takesSeveral: boolean
   takesText: boolean
   labels: { text: string; answer: string; skip: string }
+  /** Fixed words that say what an answer does not do. */
+  notice: string
   isBusy: boolean
   onAnswer: (choices: string[], text: string | null) => void
   onSkip: () => void
@@ -130,6 +133,7 @@ export function Question({
             onChange={(event) => setWritten(event.target.value)}
           />
         )}
+        <p className="text-2xs text-muted-foreground">{notice}</p>
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t px-3 py-2">
         <Button variant="outline" disabled={isBusy} onClick={onSkip}>

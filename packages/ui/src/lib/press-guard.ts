@@ -14,8 +14,8 @@ export const SETTLE_MS = 700
  * Decides whether a press on a confirmation was meant for it.
  *
  * A press counts when it began and ended on buttons that had been visible, still and in the focused
- * window for a while. This refuses a click that was already on its way when the buttons appeared or
- * moved, a key that was held down, and the click that brings the window to the front.
+ * window for a while. This refuses a click that was already on its way when the buttons appeared,
+ * moved or changed their meaning, a key that was held down, and the click that brings the window to the front.
  */
 export class PressGuard {
   #since: number | null = null
@@ -31,6 +31,12 @@ export class PressGuard {
     if (!isWatched) this.#since = null
     else if (hasMoved || this.#since === null) this.#since = now
     return this.#since !== null && now - this.#since >= SETTLE_MS
+  }
+
+  /** Starts to wait again, because the buttons now stand for something else. */
+  restart(): void {
+    this.#since = null
+    if (this.#press) this.#press = false
   }
 
   /** Records the beginning of a press with a pointer or a key. */

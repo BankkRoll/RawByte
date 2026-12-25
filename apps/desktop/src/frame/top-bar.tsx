@@ -1,5 +1,4 @@
 import {
-  CaretDownIcon,
   CheckSquareOffsetIcon,
   DotsThreeIcon,
   type Icon,
@@ -17,19 +16,19 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@rawbyte/ui/components/dropdown-menu"
 import { Kbd } from "@rawbyte/ui/components/kbd"
+import { cn } from "cn"
 
 import { useActions } from "@/actions/action-context"
 import { CommandButton } from "@/actions/command-button"
-import { CommandMenuItem } from "@/actions/command-menu-item"
 import { useAgent } from "@/agent/agent-context"
 import { type MessageKey, t } from "@/messages"
 import type { SettingsGroup } from "@/settings/groups"
 
 import { BrandMark } from "./brand-mark"
+import { TopBarProjectMenu } from "./project-menu"
 import { StopButton } from "./stop-button"
 
 type StatusItem = {
@@ -41,21 +40,27 @@ type StatusItem = {
 }
 
 /**
- * The project, its scope and every state that decides what may be sent.
+ * The button of the sidebar and every state that decides what may be sent.
  *
  * @param props.isNarrow Moves the status items into one menu. The stop button never moves.
+ * @param props.sidebar What stands below: names, icons only, or nothing.
+ * @param props.isSidebarOpen Whether the areas are visible with their names.
  */
 export function TopBar({
   isNarrow,
+  sidebar,
+  isSidebarOpen,
   onOpenSettings,
   onOpenApprovals,
 }: {
   isNarrow: boolean
+  sidebar: "names" | "icons" | "hidden"
+  isSidebarOpen: boolean
   onOpenSettings: (group: SettingsGroup) => void
   onOpenApprovals: () => void
 }) {
   const { run, shortcutFor } = useActions()
-  const waiting = useAgent()?.waiting ?? 0
+  const waiting = useAgent()?.waitingItems.length ?? 0
   const status: StatusItem[] = [
     {
       id: "scope",
@@ -92,14 +97,40 @@ export function TopBar({
       aria-label={t("topBar.label")}
       className="@container/top flex h-11 shrink-0 items-center gap-1 border-b bg-sidebar pr-2"
     >
-      <div className="flex w-12 shrink-0 items-center justify-center">
-        <BrandMark />
+      {/* The button stays the same element on both sides of the line, so that it keeps the focus. */}
+      <div className="relative flex h-full shrink-0 items-center">
+        <div className="flex w-12 shrink-0 justify-center">
+          <BrandMark />
+        </div>
+        <div
+          className={cn(
+            "flex",
+            sidebar === "names" ? "w-38 justify-end pr-2" : "pl-1"
+          )}
+        >
+          <CommandButton
+            action="view.rail"
+            variant="ghost"
+            size="icon"
+            aria-expanded={isSidebarOpen}
+          >
+            <SidebarSimpleIcon />
+          </CommandButton>
+        </div>
+        <div
+          aria-hidden="true"
+          className={cn(
+            "absolute inset-y-0 w-px bg-border",
+            sidebar === "names" ? "right-0" : "left-[47px]"
+          )}
+        />
       </div>
-      <CommandButton action="view.rail" variant="ghost" size="icon">
-        <SidebarSimpleIcon />
-      </CommandButton>
-      <ProjectMenu />
-      <Divider />
+      {sidebar === "hidden" && !isNarrow && (
+        <>
+          <TopBarProjectMenu />
+          <Divider />
+        </>
+      )}
       {isNarrow ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -174,27 +205,4 @@ export function TopBar({
 
 function Divider() {
   return <div aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
-}
-
-function ProjectMenu() {
-  const { run } = useActions()
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="min-w-0 shrink">
-          <span className="truncate">{t("topBar.noProject")}</span>
-          <CaretDownIcon className="size-3" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-72">
-        <DropdownMenuItem onSelect={() => run("go.project")}>
-          {t("topBar.projectHome")}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <CommandMenuItem action="project.new" />
-        <CommandMenuItem action="project.open" />
-        <CommandMenuItem action="project.import" />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
 }

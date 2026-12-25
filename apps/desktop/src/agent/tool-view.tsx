@@ -58,6 +58,7 @@ export function ToolView({ call }: { call: ToolCall }) {
           {a(call.error.was_sent ? "tool.failedSent" : "tool.failed", {
             reason: call.error.reason,
           })}
+          {call.error.next !== null && ` ${call.error.next}`}
         </p>
       )}
       {(call.output.length > 0 || call.state === "done") && (

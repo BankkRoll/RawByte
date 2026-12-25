@@ -32,9 +32,11 @@ import { TaskItem, TaskList } from "@rawbyte/ui/components/ai/task"
 import { ToolGroup } from "@rawbyte/ui/components/ai/tool"
 import { Button } from "@rawbyte/ui/components/button"
 import { Textarea } from "@rawbyte/ui/components/textarea"
+import { UntrustedText } from "@rawbyte/ui/components/untrusted-text"
 
 import { a } from "@/messages/agent"
 
+import { attachmentKey, openable } from "./attachment-key"
 import { useChat } from "./chat-context"
 import { cost, duration, fullTime, moment, tokens } from "./format"
 import { groupParts } from "./part-groups"
@@ -131,9 +133,9 @@ export const MessageView = React.memo(function MessageView({
         <Attachments label={a("message.attachments")}>
           {message.attachments.map((attachment) => (
             <AttachmentChip
-              key={`${attachment.kind}:${attachment.id}`}
+              key={attachmentKey(attachment)}
               kind={attachment.kind}
-              onOpen={() => openEvidence(attachment)}
+              {...openable(attachment, openEvidence)}
             >
               <Prose text={attachment.label.untrusted_content} />
             </AttachmentChip>
@@ -159,6 +161,7 @@ export const MessageView = React.memo(function MessageView({
               key={group.part.id}
               id={id}
               part={group.part}
+              now={now}
               isPerson={isPerson}
               isOpen={isStreaming && group.part === message.parts.at(-1)}
             />
@@ -201,11 +204,13 @@ function ToolCalls({ parts }: { parts: Extract<Part, { kind: "tool" }>[] }) {
 function PartView({
   id,
   part,
+  now,
   isPerson,
   isOpen,
 }: {
   id: ConversationId
   part: Exclude<Part, { kind: "tool" }>
+  now: number
   isPerson: boolean
   isOpen: boolean
 }) {
@@ -301,16 +306,23 @@ function PartView({
         <p className="border-l-2 border-foreground pl-3 text-xs/5 wrap-anywhere">
           <span className="font-medium">
             {a(`decision.${part.decision.answer}`)}
-          </span>
+          </span>{" "}
+          <time
+            dateTime={new Date(part.decision.time).toISOString()}
+            title={fullTime(part.decision.time)}
+          >
+            {moment(part.decision.time, now)}
+          </time>
           <span className="text-muted-foreground">
             {": "}
-            {part.decision.sentence}
+            <UntrustedText text={part.decision.sentence} limit={Infinity} />
+            {part.decision.detail !== null && (
+              <>
+                {" "}
+                <Prose text={part.decision.detail} />
+              </>
+            )}
           </span>
-          {part.decision.detail !== null && (
-            <span className="block text-muted-foreground">
-              <Prose text={part.decision.detail} />
-            </span>
-          )}
         </p>
       )
     case "checkpoint":

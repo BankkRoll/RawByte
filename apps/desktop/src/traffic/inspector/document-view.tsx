@@ -26,6 +26,7 @@ export function DocumentView({
   isWrapped,
   showHidden,
   find,
+  onSelect,
 }: {
   /** Names the document. Another name starts at its first part. */
   name: string
@@ -37,6 +38,8 @@ export function DocumentView({
   isWrapped: boolean
   showHidden: boolean
   find: Find
+  /** Receives a way to read the exact selected bytes and their place in the document. */
+  onSelect?: React.ComponentProps<typeof MessageViewer>["onSelect"]
 }) {
   const match = find.current === null ? undefined : find.matches[find.current]
   const place = `${name} ${find.place ?? ""}`
@@ -91,6 +94,7 @@ export function DocumentView({
           showHidden={showHidden}
           matches={find.matches}
           currentMatch={find.current}
+          {...(onSelect && { onSelect })}
           onCopy={(bytes) =>
             void copyBytes(bytes, mode === "hex" ? "hex" : "text")
           }

@@ -17,6 +17,7 @@ const welcomeText = {
   "terms.read": "Please read both documents:",
   "terms.accept":
     "I have read and accept the terms of service and the privacy policy.",
+  "terms.license": "Accepting them adds no condition to the software license.",
   "terms.required": "Accept both documents to continue.",
   "terms.version": "Version of {date}",
   "renewal.title": "The documents have changed",

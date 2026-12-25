@@ -1,8 +1,4 @@
-import {
-  CaretLineLeftIcon,
-  CaretLineRightIcon,
-  DotsThreeOutlineIcon,
-} from "@phosphor-icons/react"
+import { DotsThreeOutlineIcon } from "@phosphor-icons/react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +10,7 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -30,11 +27,13 @@ import {
 } from "@/areas/areas"
 import { t } from "@/messages"
 
+import { SidebarProjectMenu } from "./project-menu"
+
 /** Marks the active item with a line as well as a fill, so that color is never the only sign. */
 const ITEM =
   "relative data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-0.5 data-active:before:bg-link"
 
-/** The areas of the app, with or without their names. */
+/** The project and the areas of the app, with or without their names. */
 export function LeftRail({
   active,
   hasLabels,
@@ -42,10 +41,8 @@ export function LeftRail({
   active: AreaId | null
   hasLabels: boolean
 }) {
-  const { run, reasonFor } = useActions()
+  const { run } = useActions()
   const isMoreActive = MORE_AREAS.some((area) => area === active)
-  const LabelIcon = hasLabels ? CaretLineLeftIcon : CaretLineRightIcon
-  const labelText = t(hasLabels ? "rail.collapse" : "rail.expand")
 
   return (
     <SidebarProvider
@@ -62,6 +59,10 @@ export function LeftRail({
           collapsible="none"
           className="w-[calc(var(--sidebar-width)-1px)]"
         >
+          {/* As high as the tab strip beside it, so that both lines meet. */}
+          <SidebarHeader className="h-9 shrink-0 border-b p-0">
+            <SidebarProjectMenu hasLabels={hasLabels} />
+          </SidebarHeader>
           <SidebarContent className="overflow-x-hidden! overflow-y-auto! py-2 pr-[7px] pl-2">
             <SidebarMenu className="gap-0.5">
               {RAIL_AREAS.map((area) => (
@@ -105,18 +106,6 @@ export function LeftRail({
           <SidebarFooter className="border-t py-2 pr-[7px] pl-2">
             <SidebarMenu className="gap-0.5">
               <RailItem area="settings" isActive={active === "settings"} />
-              {reasonFor("view.railLabels") === undefined && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    tooltip={labelText}
-                    aria-label={labelText}
-                    onClick={() => run("view.railLabels")}
-                  >
-                    <LabelIcon />
-                    <span>{labelText}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
             </SidebarMenu>
           </SidebarFooter>
         </Sidebar>

@@ -65,8 +65,8 @@ export const en = {
   "action.go.settings": "Open Settings",
   "action.go.agent": "Open Agent",
   "action.view.palette": "Command palette",
-  "action.view.rail": "Show or hide the left rail",
-  "action.view.railLabels": "Show or hide rail labels",
+  "action.view.rail": "Collapse or expand the sidebar",
+  "action.view.railHidden": "Show or hide the sidebar",
   "action.view.agent": "Show or hide the agent",
   "action.view.themeDark": "Use the dark theme",
   "action.view.themeLight": "Use the light theme",
@@ -170,30 +170,46 @@ export const en = {
   "action.decoder.addStep": "Add transform",
   "action.decoder.detect": "Detect format",
   "action.decoder.save": "Save chain",
+  "action.decoder.openChain": "Open saved chain",
+  "action.decoder.swap": "Swap input and output",
+  "action.decoder.compare": "Compare values",
+  "action.traffic.askAgent": "Ask the agent about this",
+  "action.message.askRequest": "Ask the agent about this request",
+  "action.message.askResponse": "Ask the agent about this response",
+  "action.message.askSelection": "Ask the agent about the selection",
+  "action.message.toDecoder": "Send selection to Decoder",
   "action.agent.ask": "Ask the agent",
   "action.agent.review": "Go to what waits for you",
 
   "unavailable.engine": "The engine is not connected. This action needs it.",
+  "unavailable.noScreen": "No open screen offers this action.",
   "unavailable.noTabs": "No tab is open.",
   "unavailable.oneTab": "Only one tab is open here.",
   "unavailable.onePane": "Only one pane is open.",
   "unavailable.paneLimit":
     "The workspace already has its limit of {count} panes.",
-  "unavailable.railLabels": "The window is too narrow for rail labels.",
+  "unavailable.railHidden":
+    "In a window this narrow, the sidebar is already hidden.",
 
   "unavailable.noSelection": "Select a request first.",
   "unavailable.oneOnly": "Select exactly one request.",
   "unavailable.twoOnly": "Select exactly two requests.",
+  "unavailable.noBytes": "Select part of a message first.",
+  "unavailable.noAgent": "Connect a model first.",
   "unavailable.noFind": "Open Find in message first.",
   "unavailable.newestShown": "The newest requests are already shown.",
   "unavailable.nothingToUndo": "There is nothing to undo.",
   "unavailable.nothingToRedo": "There is nothing to redo.",
   "unavailable.notInTraffic": "Traffic does not offer this action.",
 
+  "engine.connected": "Engine connected",
+  "engine.connectedText": "Traffic, storage and jobs are available.",
+  "engine.connecting": "Connecting to the engine",
+  "engine.connectingText": "This takes a moment after the start.",
   "engine.disconnected": "Engine not connected",
   "engine.disconnectedShort": "No engine",
   "engine.explanation":
-    "This build has the interface only. Nothing is captured, sent or stored.",
+    "Nothing is captured or sent, and no project can be opened, until the engine runs.",
 
   "topBar.label": "Project and status",
   "topBar.noProject": "No project",
@@ -210,14 +226,13 @@ export const en = {
   "topBar.openIdentities": "Open Identities",
   "topBar.openModel": "Open AI settings",
   "topBar.openApprovals": "Open approvals in the agent panel",
-  "topBar.approvalsWaiting": "Conversations that wait for you: {count}",
+  "topBar.approvalsWaiting": "Questions that wait for you: {count}",
   "topBar.stop": "Stop",
 
   "rail.label": "Areas",
   "rail.more": "More",
-  "rail.collapse": "Hide labels",
-  "rail.expand": "Show labels",
-  "rail.close": "Close the left rail",
+  "rail.project": "Project: {name}",
+  "rail.close": "Close the sidebar",
 
   "workspace.label": "Workspace",
   "workspace.pane": "Pane {index} of {count}",
@@ -390,6 +405,8 @@ export const en = {
   "compare.differentBytes": "{size}, first difference at byte {offset}",
   "compare.partial": "Bodies were compared up to {size}.",
   "compare.close": "Close",
+  "compare.views": "What to compare",
+  "compare.overview": "Overview",
 
   "inspector.label": "Selected request",
   "inspector.message": "Message",
@@ -404,6 +421,15 @@ export const en = {
   "inspector.noResponse": "No response was received.",
   "inspector.failedTitle": "This request cannot be read",
   "inspector.exchange": "request",
+
+  "askAgent.request": "Request of {name}",
+  "askAgent.response": "Response of {name}",
+  "askAgent.requestBytes": "{count} bytes of the request {name}",
+  "askAgent.responseBytes": "{count} bytes of the response of {name}",
+  "askAgent.failed": "Nothing was attached",
+  "askAgent.tooMany": "Select at most {most} requests.",
+  "askAgent.notExact":
+    "This view shows the body in another form. Select the text in Raw or Hex.",
 
   "message.views": "Views of the {side}",
   "message.pretty": "Pretty",
@@ -795,6 +821,8 @@ export const en = {
   "settings.needsEngineTitle": "These settings belong to the engine",
   "settings.needsEngine":
     "They can be changed once the engine is connected. This group will hold:",
+  "settings.saved": "Saved",
+  "settings.notSaved": "Not saved. Press Enter to try again.",
   "settings.saveFailedTitle": "The change was not saved",
   "settings.saveFailed":
     "It works until the app closes. Check that the settings folder can be written to, then try again.",
@@ -807,6 +835,7 @@ export const en = {
   "settings.scope": "Scope",
   "settings.browser": "Browser",
   "settings.ai": "AI",
+  "settings.permissions": "Permissions",
   "settings.mcp": "MCP",
   "settings.packs": "Packs",
   "settings.callbacks": "Callbacks",
@@ -829,6 +858,8 @@ export const en = {
     "Installation, profiles, extensions, proxy and recording",
   "settings.ai.items":
     "Providers, routing, local-only, budgets, redaction and agent mode",
+  "settings.permissions.items":
+    "Standard mode, active rules, connected tools, latest answers",
   "settings.mcp.items":
     "Server state, clients, permissions, expiry and outside servers",
   "settings.packs.items":

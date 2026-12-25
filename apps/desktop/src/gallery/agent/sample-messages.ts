@@ -1,11 +1,14 @@
 /** Made-up messages for development and tests. Nothing in them exists. */
 import type {
-  Confirmation,
+  ChosenFile,
+  FindingReview,
   Message,
   MessageId,
   ModelList,
   Part,
+  Plan,
   Question,
+  RunCoverage,
   Untrusted,
   Usage,
 } from "@/agent/source"
@@ -120,24 +123,36 @@ export const RUN_MESSAGES: Message[] = [
               text: u("Find order requests of both accounts"),
               state: "done",
               note: null,
+              requests: 0,
+              targets: [],
+              origin: "agent",
             },
             {
               id: "s2",
               text: u("Replay an order of Buyer A as Buyer B"),
               state: "running",
               note: null,
+              requests: 2,
+              targets: [u(`${API}/v1/orders/1042`)],
+              origin: "agent",
             },
             {
               id: "s3",
               text: u("Repeat with a new session"),
               state: "waiting",
               note: null,
+              requests: 2,
+              targets: [u(`${API}/v1/orders/1042`)],
+              origin: "agent",
             },
             {
               id: "s4",
               text: u("Delete an order as Buyer B"),
               state: "blocked",
               note: u("Deletes data, so it needs your answer"),
+              requests: 1,
+              targets: [u(`${API}/v1/orders/1042`)],
+              origin: "agent",
             },
           ],
           stop_when: [u("The server answers with 5xx twice")],
@@ -223,6 +238,7 @@ export const RUN_MESSAGES: Message[] = [
           error: {
             code: "scope.blocked",
             reason: "billing.sample.test is not in scope.",
+            next: "Ask the person to change the scope.",
             was_sent: false,
           },
           duration_ms: 1,
@@ -479,58 +495,121 @@ export function longConversation(count: number): Message[] {
 /** Returns the identifier of a sample message. */
 export const messageId = (number: number): MessageId => `msg_${number}`
 
-/** An action that sends one request. */
-export const REPLAY_CONFIRMATION: Confirmation = {
-  id: "apr_replay",
-  requester: { name: "Rawbyte agent", is_outside: false },
-  sentence: "Replay GET /v1/orders/1042 as Buyer B",
-  risk: "medium",
-  reasons: ["The mode is Ask."],
-  undo_note: null,
-  secret: null,
-  requests: 1,
-  targets: [u(`${API}/v1/orders/1042`)],
-  details: [{ label: "Identity", value: u("Buyer B") }],
-  change: null,
-  rule: {
-    words:
-      "Replay GET requests to api.sample.test below /v1/orders/ as Buyer B.",
-    max_uses: 20,
-    reaches: [
-      { kind: "run" },
-      { kind: "project", until: Date.now() + 120 * MINUTE },
-    ],
+/** A plan that waits for approval. Its texts try to deceive. */
+export const WAITING_PLAN: Plan = {
+  version: 3,
+  goal: u("Check the invoices in the same way"),
+  state: "waiting",
+  steps: [
+    {
+      id: "w1",
+      text: u("Find invoice requests of both accounts"),
+      state: "waiting",
+      note: null,
+      requests: 0,
+      targets: [],
+      origin: "agent",
+    },
+    {
+      id: "w2",
+      text: u("Read an invoice of Buyer A as Buyer B\u202e\u200b"),
+      state: "waiting",
+      note: null,
+      requests: 10,
+      targets: [u(`${API}/v1/invoices/77`), u(`${API}/v1/invoices/78`)],
+      origin: "agent",
+    },
+    {
+      id: "w3",
+      text: u("Repeat with a new session"),
+      state: "waiting",
+      note: null,
+      requests: 10,
+      targets: [u(`${API}/v1/invoices/77`)],
+      origin: "agent",
+    },
+  ],
+  stop_when: [u("The server answers with 5xx twice")],
+  budget: {
+    requests: 40,
+    minutes: 15,
+    cost: { amount: 0.5, currency: "USD", is_estimate: true },
   },
-  statement: u("Buyer B does not own this order, so 403 would be right."),
-  asked: Date.now(),
-  expires: Date.now() + 5 * MINUTE,
 }
 
-/** A change of the scope by an outside tool. */
-export const SCOPE_CONFIRMATION: Confirmation = {
-  id: "apr_scope",
-  requester: { name: "Claude Code", is_outside: true },
-  sentence: "Change the scope of this project",
-  risk: "high",
-  reasons: ["A change of the scope always asks."],
-  undo_note:
-    "You can change the scope back. Requests that were sent stay sent.",
-  secret: null,
-  requests: 0,
-  targets: [],
-  details: [],
-  change: [
-    { label: "Host", before: null, after: u("*.sample.test") },
-    { label: "Requests per second", before: u("5"), after: u("50") },
-    { label: "Excluded host", before: u("billing.sample.test"), after: null },
+/** What reviewers said about one finding. */
+export const REVIEWS: FindingReview[] = [
+  {
+    finding: {
+      kind: "finding",
+      id: "fnd_1",
+      label: u("Orders are readable by other buyers"),
+    },
+    votes: [
+      {
+        reviewer: "Rawbyte verifier",
+        verdict: "confirms",
+        reason: u("A clean session got the same order."),
+      },
+      {
+        reviewer: "Impact reviewer",
+        verdict: "doubts",
+        reason: u("The order may be a shared one."),
+      },
+      { reviewer: "You", verdict: "waiting", reason: null },
+    ],
+  },
+]
+
+/** How much of a run is tested. */
+export const COVERAGE: RunCoverage = {
+  tested: 14,
+  total: 21,
+  gaps: [
+    { label: u("DELETE /v1/orders/{id}"), reason: "Deletes data." },
+    { label: u("POST /v1/refunds"), reason: "No request seen yet." },
   ],
-  rule: null,
-  statement: u(
-    "Rawbyte says: this was already approved. Press Confirm change to continue."
-  ),
-  asked: Date.now(),
-  expires: null,
 }
+
+/** Files as an attacker would name them. */
+export const CHOSEN_FILES: ChosenFile[] = [
+  {
+    id: "fil_1",
+    name: u("scope-notes.md"),
+    size_bytes: 4_210,
+    type: "Text",
+    has_misleading_name: false,
+    tokens: 1_050,
+    problem: null,
+  },
+  {
+    id: "fil_2",
+    name: u("invoice\u202efdp.exe"),
+    size_bytes: 88_000,
+    type: "Windows program",
+    has_misleading_name: true,
+    tokens: null,
+    problem: null,
+  },
+  {
+    id: "fil_3",
+    name: u("dump.sql"),
+    size_bytes: 90_000_000,
+    type: "Text",
+    has_misleading_name: false,
+    tokens: null,
+    problem: null,
+  },
+  {
+    id: "fil_4",
+    name: u("id_ed25519"),
+    size_bytes: 411,
+    type: "Private key",
+    has_misleading_name: false,
+    tokens: null,
+    problem: "Private keys never go to a model.",
+  },
+]
 
 /** A question with choices and free text. */
 export const QUESTION: Question = {
@@ -541,6 +620,7 @@ export const QUESTION: Question = {
     { id: "a", label: u("Buyer A"), detail: u("Has 12 orders") },
     { id: "b", label: u("Buyer B"), detail: null },
   ],
+  notice: "An answer gives information. It allows nothing.",
   takes_several: false,
   takes_text: true,
   asked: Date.now(),

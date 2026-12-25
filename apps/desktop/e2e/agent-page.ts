@@ -2,10 +2,11 @@
 import type { Locator, Page } from "@playwright/test"
 
 import { a } from "../src/messages/agent.ts"
+import { q } from "../src/messages/approval.ts"
 import { expect } from "./app-page.ts"
 
 /** The things that the lab can let the agent ask. */
-export type Sample = "replay" | "scope" | "question"
+export type Sample = "replay" | "scope" | "hostile" | "long" | "question"
 
 /** Opens the agent in the center of the window. */
 export async function openFull(page: Page): Promise<void> {
@@ -20,13 +21,38 @@ export async function openFull(page: Page): Promise<void> {
 export const input = (page: Page): Locator =>
   page.getByRole("textbox", { name: a("composer.label") })
 
+/** A button by its name. */
+export const button = (page: Page, name: string | RegExp): Locator =>
+  page.getByRole("button", { name, exact: typeof name === "string" })
+
+/** Presses the mouse button at once, without the waiting of Playwright. */
+export async function strike(page: Page, name: string): Promise<void> {
+  const box = await button(page, name).boundingBox()
+  if (!box) throw new Error(`${name} is not visible`)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+}
+
 /** The scroll area of the conversation. */
 export const thread = (page: Page): Locator =>
   page.locator("[data-slot=conversation] > [role=region]")
 
 /** The confirmation that is shown. */
 export const card = (page: Page): Locator =>
-  page.locator("[data-slot=confirmation]")
+  page.locator("[data-slot=confirmation]:visible")
+
+/** Scrolls the text of a confirmation to its end, as allowing needs it. */
+export async function readToEnd(page: Page): Promise<void> {
+  await expect(async () => {
+    await card(page)
+      .locator("> :nth-child(2)")
+      .evaluate((text) => {
+        text.scrollTop = text.scrollHeight
+      })
+    await expect(
+      card(page).getByRole("button", { name: q("moreBelow") })
+    ).toHaveCount(0, { timeout: 200 })
+  }).toPass()
+}
 
 /** Lets the agent ask for something. */
 export async function ask(page: Page, sample: Sample): Promise<void> {
@@ -34,7 +60,7 @@ export async function ask(page: Page, sample: Sample): Promise<void> {
     const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
     if (!chat || !samples) throw new Error("The lab is not open.")
     if (name === "question") chat.ask(samples.question)
-    else chat.confirm({ ...samples[name], id: `apr_${name}` })
+    else chat.confirm(samples[name])
   }, sample)
 }
 

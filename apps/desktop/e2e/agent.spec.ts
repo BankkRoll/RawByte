@@ -2,26 +2,25 @@
 import type { Page } from "@playwright/test"
 
 import { a } from "../src/messages/agent.ts"
+import { p } from "../src/messages/permissions.ts"
 import { en } from "../src/messages/en.ts"
-import {
-  ask,
-  card,
-  input,
-  logOf,
-  openFull,
-  type Sample,
-  settled,
-  thread,
-} from "./agent-page.ts"
+import { ask, button, input, openFull, settled } from "./agent-page.ts"
 import { audit, expect, measure, test, THEMES, WIDTHS } from "./app-page.ts"
-
-const button = (page: Page, name: string | RegExp) =>
-  page.getByRole("button", { name, exact: typeof name === "string" })
 
 /** Keeps pictures for a person to look at. */
 async function shoot(page: Page, name: string): Promise<void> {
   if (!process.env.RAWBYTE_SHOTS) return
   await page.screenshot({ path: `${process.env.RAWBYTE_SHOTS}/${name}.png` })
+}
+
+async function propose(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+    if (chat && samples) chat.propose(samples.plan)
+  })
+  await expect(page.locator("[data-slot=plan]").last()).toContainText(
+    a("plan.waiting")
+  )
 }
 
 test.describe("look", () => {
@@ -42,7 +41,54 @@ test.describe("look", () => {
     empty: { chat: "empty" },
     confirmation: { prepare: (page) => ask(page, "replay") },
     change: { prepare: (page) => ask(page, "scope") },
+    "hostile-confirmation": { prepare: (page) => ask(page, "hostile") },
+    elsewhere: {
+      prepare: async (page) => {
+        await page.evaluate(() => {
+          const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+          if (!chat || !samples) return
+          chat.confirm(samples.scope, "none")
+          chat.confirm(samples.replay, "other")
+        })
+        await button(page, a("waiting.answer")).first().click()
+        await settled(page)
+      },
+    },
     question: { prepare: (page) => ask(page, "question") },
+    plan: { prepare: propose },
+    "plan-changed": {
+      prepare: async (page) => {
+        await propose(page)
+        await button(page, a("plan.remove", { place: 1 })).click()
+        await button(page, a("plan.down", { place: 1 })).click()
+        await button(page, a("plan.add")).click()
+        await page
+          .getByRole("textbox", { name: a("plan.field.text") })
+          .fill("Write down the result")
+      },
+    },
+    files: {
+      prepare: async (page) => {
+        await button(page, a("composer.attach")).click()
+        await button(page, a("disk.choose")).click()
+        await expect(page.getByRole("dialog")).toContainText("dump.sql")
+      },
+    },
+    "file-attached": {
+      prepare: async (page) => {
+        await button(page, a("composer.attach")).click()
+        await button(page, a("disk.choose")).click()
+        await button(page, a("disk.attach")).click()
+      },
+    },
+    reviews: {
+      prepare: (page) =>
+        page.evaluate(() => {
+          const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+          if (!chat || !samples) return
+          chat.change({ reviews: samples.reviews, coverage: samples.coverage })
+        }),
+    },
     model: { prepare: (page) => button(page, /^Model:/).click() },
     permissions: { prepare: (page) => button(page, /^Permissions:/).click() },
     context: { prepare: (page) => button(page, /^Context/).click() },
@@ -255,245 +301,6 @@ test.describe("conversations", () => {
     await page.getByRole("radio", { name: a("mode.watch") }).click()
     await expect(button(page, /^Permissions: Watch/)).toBeAttached()
     await button(page, /^Revoke/).click()
-    await expect(page.getByText(a("rules.none"))).toBeVisible()
-  })
-})
-
-test.describe("confirmations", () => {
-  const once = (page: Page) => button(page, a("ask.once"))
-
-  /** Presses the mouse button at once, without the waiting of Playwright. */
-  async function strike(page: Page, name: string): Promise<void> {
-    const box = await button(page, name).boundingBox()
-    if (!box) throw new Error(`${name} is not visible`)
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  }
-
-  test.beforeEach(async ({ page, open }) => {
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await open({ hash: "#lab" })
-    await openFull(page)
-  })
-
-  test("refuse a click that comes too early and accept a deliberate one", async ({
-    page,
-  }) => {
-    await ask(page, "replay")
-    await strike(page, a("ask.once"))
-    expect(await logOf(page)).toEqual([])
-    await expect(card(page)).toBeVisible()
-    await settled(page)
-    await strike(page, a("ask.once"))
-    await expect(card(page)).toHaveCount(0)
-    expect(await logOf(page)).toEqual([
-      'confirmation apr_replay {"choice":"once"}',
-    ])
-  })
-
-  test("never appear under the pointer", async ({ page }) => {
-    const box = await thread(page).boundingBox()
-    if (!box) throw new Error("There is no conversation.")
-    const places = [0.02, 0.2, 0.45, 0.55, 0.8, 0.98]
-    for (const place of places) {
-      const x = box.x + box.width / 2
-      const y = box.y + box.height * place
-      await page.mouse.move(x, y)
-      await ask(page, "replay")
-      await expect(card(page)).toBeVisible()
-      const isUnder = await page.evaluate(
-        ([left, top]) =>
-          document
-            .elementFromPoint(left, top)
-            ?.closest("[data-slot=confirmation]") !== null,
-        [x, y] as const
-      )
-      expect(isUnder, `pointer at ${place}`).toBe(false)
-      await settled(page)
-      await strike(page, a("ask.decline"))
-      await expect(card(page)).toHaveCount(0)
-      await page.mouse.move(x, y)
-    }
-  })
-
-  test("the next one does not take the place of the last answer", async ({
-    page,
-  }) => {
-    await ask(page, "replay")
-    await ask(page, "scope")
-    await settled(page)
-    await expect(card(page)).toContainText(a("ask.position", { count: 2 }))
-    await strike(page, a("ask.once"))
-    await expect(card(page)).toContainText("Change the scope")
-    await page.mouse.down()
-    await page.mouse.up()
-    expect(await logOf(page)).toHaveLength(1)
-    await expect(card(page)).toBeVisible()
-  })
-
-  test("take no focus and no key from somebody who is writing", async ({
-    page,
-  }) => {
-    await input(page).fill("I am writ")
-    await page.keyboard.down("Enter")
-    await ask(page, "replay")
-    await expect(input(page)).toBeFocused()
-    await page.keyboard.up("Enter")
-    await page.keyboard.type("ing ")
-    await expect(card(page)).toBeVisible()
-    await expect(input(page)).toBeFocused()
-    expect(await logOf(page)).toEqual([])
-  })
-
-  test("refuse a key that is held down", async ({ page }) => {
-    await ask(page, "replay")
-    await settled(page)
-    await once(page).focus()
-    await once(page).dispatchEvent("keydown", { key: "Enter", repeat: true })
-    await once(page).dispatchEvent("click", { detail: 0 })
-    expect(await logOf(page)).toEqual([])
-  })
-
-  test("wait again after they moved", async ({ page }) => {
-    await ask(page, "replay")
-    await settled(page)
-    await page.evaluate(() =>
-      globalThis.rawbyteChat?.change({
-        queue: [{ id: "q", text: "Later", attachments: [] }],
-      })
-    )
-    await expect(page.locator("[data-slot=queue]")).toBeVisible()
-    await strike(page, a("ask.once"))
-    expect(await logOf(page)).toEqual([])
-  })
-
-  test("do not work while the window has no focus", async ({ page }) => {
-    await ask(page, "replay")
-    await settled(page)
-    await page.evaluate(() => {
-      document.hasFocus = () => false
-      window.dispatchEvent(new Event("blur"))
-    })
-    await expect(card(page)).not.toHaveAttribute("data-ready")
-    await strike(page, a("ask.once"))
-    expect(await logOf(page)).toEqual([])
-  })
-
-  test("a rule is written out, and its reach is chosen", async ({ page }) => {
-    await ask(page, "replay")
-    await expect(card(page)).toContainText(
-      "Replay GET requests to api.sample.test below /v1/orders/ as Buyer B."
-    )
-    await card(page)
-      .getByRole("radio", { name: /This project/ })
-      .click()
-    await settled(page)
-    await strike(page, a("ask.kind"))
-    await expect(card(page)).toHaveCount(0)
-    const [entry] = await logOf(page)
-    expect(entry).toMatch(/"choice":"kind","reach":\{"kind":"project"/)
-  })
-
-  test("a change of the controls shows both sides and has no rule", async ({
-    page,
-  }) => {
-    // Even an engine with a mistake must not make the interface offer it.
-    await page.evaluate(() => {
-      const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
-      if (chat && samples) {
-        chat.confirm({ ...samples.scope, rule: samples.replay.rule })
-      }
-    })
-    await expect(card(page).getByRole("row")).toHaveCount(4)
-    await expect(card(page)).toContainText("*.sample.test")
-    await expect(button(page, a("ask.kind"))).toHaveCount(0)
-    await expect(button(page, a("ask.confirmChange"))).toBeVisible()
-  })
-
-  test("a refusal can carry a message", async ({ page }) => {
-    await ask(page, "replay")
-    await button(page, a("ask.withMessage")).click()
-    await page.keyboard.type("Use Buyer C")
-    await page.keyboard.press("Enter")
-    await expect(card(page)).toHaveCount(0)
-    expect(await logOf(page)).toEqual([
-      'confirmation apr_replay {"choice":"decline","message":"Use Buyer C"}',
-    ])
-  })
-
-  test("words of the requester stand apart from those of Rawbyte", async ({
-    page,
-  }) => {
-    await ask(page, "scope")
-    const title = a("ask.statement", { requester: "Claude Code" })
-    await expect(card(page)).toContainText(title)
-    await expect(card(page).getByRole("heading")).toHaveText(
-      "Change the scope of this project"
-    )
-    await expect(card(page).getByRole("heading")).not.toContainText("approved")
-  })
-
-  test("the keyboard alone is enough, and a screen reader hears it", async ({
-    page,
-  }) => {
-    await ask(page, "replay")
-    await expect(
-      page.getByRole("alert").filter({
-        hasText: a("ask.announce", {
-          sentence: "Replay GET /v1/orders/1042 as Buyer B",
-        }),
-      })
-    ).toBeAttached()
-    await page.keyboard.press("ControlOrMeta+Shift+A")
-    await expect(card(page)).toBeFocused()
-    await settled(page)
-    for (let count = 0; count < 12; count += 1) {
-      await page.keyboard.press("Tab")
-      if (await once(page).evaluate((one) => one === document.activeElement)) {
-        break
-      }
-    }
-    await page.keyboard.press("Enter")
-    await expect(card(page)).toHaveCount(0)
-    expect(await logOf(page)).toHaveLength(1)
-  })
-
-  test("a question gives an answer and can be skipped", async ({ page }) => {
-    await ask(page, "question")
-    await page.getByRole("radio", { name: /Buyer A/ }).click()
-    await button(page, a("question.answer")).click()
-    await ask(page, "question")
-    await button(page, a("question.skip")).click()
-    await expect(page.locator("[data-slot=question]")).toHaveCount(0)
-    expect(await logOf(page)).toEqual([
-      'question qst_account {"kind":"answer","choices":["a"],"text":null}',
-      'question qst_account {"kind":"skip"}',
-    ])
-  })
-
-  test("a half-written answer stays when a confirmation arrives", async ({
-    page,
-  }) => {
-    await ask(page, "question")
-    const field = page.getByRole("textbox", { name: a("question.text") })
-    await field.fill("It is")
-    await ask(page, "replay")
-    await expect(field).toHaveValue("It is")
-    await expect(card(page)).toHaveCount(0)
-  })
-
-  test("all of the samples fit into a small window", async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 600 })
-    for (const sample of ["replay", "scope"] satisfies Sample[]) {
-      await ask(page, sample)
-      const last = button(
-        page,
-        a(sample === "scope" ? "ask.confirmChange" : "ask.once")
-      )
-      await expect(last).toBeInViewport({ ratio: 1 })
-      await expect(button(page, a("ui.moreBelow"))).toBeVisible()
-      await settled(page)
-      await strike(page, a("ask.decline"))
-      await expect(card(page)).toHaveCount(0)
-    }
+    await expect(page.getByText(p("rules.none"))).toBeVisible()
   })
 })

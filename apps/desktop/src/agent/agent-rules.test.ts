@@ -5,11 +5,10 @@ import {
   message,
   MODELS,
   QUESTION,
-  REPLAY_CONFIRMATION,
   RUN_MESSAGES,
-  SCOPE_CONFIRMATION,
   textPart,
 } from "@/gallery/agent/sample-messages"
+import { REPLAY_APPROVAL, SCOPE_APPROVAL } from "@/gallery/approval/samples"
 
 import { ageOf, cost, duration, modelFacts, readCount } from "./format.ts"
 import { canUse, findModel, firstChoice } from "./model-choice.ts"
@@ -18,12 +17,12 @@ import { groupParts } from "./part-groups.ts"
 import type { Model, Provider } from "./source.ts"
 import { placeAwayFrom, waitingNow } from "./waiting.ts"
 
-const confirmations = [REPLAY_CONFIRMATION, SCOPE_CONFIRMATION]
+const approvals = [REPLAY_APPROVAL.approval, SCOPE_APPROVAL.approval]
 
 describe("waitingNow", () => {
-  it("begins with the oldest confirmation and counts everything", () => {
-    expect(waitingNow(null, confirmations, [QUESTION])).toMatchObject({
-      kind: "confirmation",
+  it("begins with the oldest approval and counts everything", () => {
+    expect(waitingNow(null, approvals, [QUESTION])).toMatchObject({
+      kind: "approval",
       value: { id: "apr_replay" },
       count: 3,
     })
@@ -31,10 +30,10 @@ describe("waitingNow", () => {
   })
 
   it("keeps what is on screen when something more urgent arrives", () => {
-    expect(waitingNow(QUESTION.id, confirmations, [QUESTION])).toMatchObject({
+    expect(waitingNow(QUESTION.id, approvals, [QUESTION])).toMatchObject({
       kind: "question",
     })
-    expect(waitingNow("gone", confirmations, [])).toMatchObject({
+    expect(waitingNow("gone", approvals, [])).toMatchObject({
       value: { id: "apr_replay" },
     })
   })
@@ -160,5 +159,6 @@ describe("formats", () => {
     for (const text of ["", "0", "-1", "1e3", "4.5", "101", "9".repeat(20)]) {
       expect(readCount(text, 100), text).toBeNull()
     }
+    expect(readCount("0", 100, 0)).toBe(0)
   })
 })

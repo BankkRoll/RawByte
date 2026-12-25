@@ -57,4 +57,4 @@
 - { name: "area: sec", color: "d4d4d4", description: "App security" }
 - { name: "area: perf", color: "d4d4d4", description: "Speed and reliability" }
 - { name: "area: doc", color: "d4d4d4", description: "Documentation" }
-- { name: "area: rel", color: "d4d4d4", description: "Version 1.0 release" }
+- { name: "area: rel", color: "d4d4d4", description: "Releases and versions" }

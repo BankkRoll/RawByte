@@ -22,17 +22,22 @@ import { useLoaded } from "./use-loaded"
 export function OutgoingDialog({
   id,
   draft,
-  canSend,
+  reason,
   onSend,
   onClose,
+  onFocusReturn,
 }: {
   id: ConversationId
   draft: MessageDraft
-  canSend: boolean
+  /** Why the message cannot be sent yet. */
+  reason: string | undefined
   onSend: () => void
   onClose: () => void
+  /** Puts the focus where the person goes on after closing. */
+  onFocusReturn: () => void
 }) {
   const { source } = useChat()
+  const reasonId = React.useId()
   const read = React.useCallback(
     () => source.preview(id, draft),
     [source, id, draft]
@@ -46,7 +51,13 @@ export function OutgoingDialog({
         if (!isOpen) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-3xl">
+      <DialogContent
+        className="flex max-h-[85dvh] flex-col sm:max-w-3xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          onFocusReturn()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {a(preview?.is_local ? "preview.titleLocal" : "preview.title")}
@@ -69,11 +80,20 @@ export function OutgoingDialog({
           )}
           {preview && <Sections preview={preview} />}
         </div>
+        {reason !== undefined && (
+          <p id={reasonId} className="text-xs/5 text-muted-foreground">
+            {reason}
+          </p>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {a("preview.close")}
           </Button>
-          <Button disabled={!canSend || preview === null} onClick={onSend}>
+          <Button
+            disabled={reason !== undefined || preview === null}
+            aria-describedby={reason === undefined ? undefined : reasonId}
+            onClick={onSend}
+          >
             {a("preview.send")}
           </Button>
         </DialogFooter>

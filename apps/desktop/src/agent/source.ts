@@ -1,15 +1,17 @@
 /**
  * What the agent screens need from the engine.
  *
- * Responsibilities: the shapes of a conversation, its parts, models, permissions, confirmations and
- * questions, and the calls that change them. The interface keeps no copy of the rules: it shows what
+ * Responsibilities: the shapes of a conversation, its parts, models, permissions and questions, and the calls that change them. The interface keeps no copy of the rules: it shows what
  * the engine sends and passes on what the person decides.
  *
  * SECURITY: every `untrusted_content` was written by a model, a target or an outside client. Show it
  * only through `UntrustedText`, `UntrustedProse`, `Response` or `SafeCode`. Every other string is
  * written by Rawbyte itself.
  */
-import type { Risk, Untrusted } from "@rawbyte/protocol"
+import type { Untrusted } from "@rawbyte/protocol"
+
+import type { ApprovalSource, OpenApproval } from "@/approval/source"
+import type { PermissionRule } from "@/permissions/source"
 
 export type { Untrusted }
 
@@ -118,11 +120,34 @@ export interface ConversationState {
   queue: QueuedMessage[]
   permissions: Permissions
   /** Oldest first. */
-  confirmations: Confirmation[]
+  approvals: OpenApproval[]
   /** Oldest first. */
   questions: Question[]
   /** Ready-made ways to begin or go on. */
   suggestions: string[]
+  /** What reviewers said about the findings of this run. Null while nobody reviews any. */
+  reviews: FindingReview[] | null
+  /** How much of the agreed work is tested. Null while nothing measures it. */
+  coverage: RunCoverage | null
+}
+
+/** The votes about one finding. */
+export interface FindingReview {
+  finding: EvidenceLink
+  votes: {
+    /** Such as `Rawbyte verifier` or `You`. */
+    reviewer: string
+    verdict: "waiting" | "confirms" | "doubts" | "rejects"
+    reason: Untrusted<string> | null
+  }[]
+}
+
+/** How much of the agreed work is tested. */
+export interface RunCoverage {
+  tested: number
+  total: number
+  /** What is left, most important first. */
+  gaps: { label: Untrusted<string>; reason: string }[]
 }
 
 /** One conversation. */
@@ -206,16 +231,41 @@ export interface Plan {
   version: number
   goal: Untrusted<string>
   state: "draft" | "waiting" | "approved" | "declined" | "replaced"
-  steps: {
-    id: string
-    text: Untrusted<string>
-    state: StepState
-    /** Why it is blocked or was changed. */
-    note: Untrusted<string> | null
-  }[]
+  steps: PlanStep[]
   stop_when: Untrusted<string>[]
+  /** Most that the whole plan may use, whatever its steps add up to. */
   budget: Budget
 }
+
+/** One step of a plan. */
+export interface PlanStep {
+  id: string
+  text: Untrusted<string>
+  state: StepState
+  /** Why it is blocked or was changed. */
+  note: Untrusted<string> | null
+  /** Most requests that the step may send. */
+  requests: number
+  /** Where it may send them. The scope still decides about each request. */
+  targets: Untrusted<string>[]
+  /** Who wrote it as it is now. */
+  origin: "agent" | "changed_by_person" | "added_by_person"
+}
+
+/** One step exactly as a person approved it. */
+export interface ApprovedStep {
+  /** Null for a step that the person added. */
+  id: PlanStep["id"] | null
+  text: string
+  requests: number
+  targets: string[]
+}
+
+/** What a person decided about a plan. */
+export type PlanAnswer =
+  /** The whole plan as it was on screen, in order. Steps that are missing were removed. */
+  | { approve: true; steps: ApprovedStep[]; budget: Budget }
+  | { approve: false; message: string | null }
 
 /** The state of one step or task. */
 export type StepState = "waiting" | "running" | "done" | "blocked" | "changed"
@@ -280,7 +330,13 @@ export interface ToolCall {
   state: "preparing" | "waiting" | "running" | "done" | "failed" | "declined"
   input: Untrusted<string>
   output: ToolOutput[]
-  error: { code: string; reason: string; was_sent: boolean } | null
+  error: {
+    code: string
+    reason: string
+    /** What the caller can do instead, such as "Ask for it in smaller parts." */
+    next: string | null
+    was_sent: boolean
+  } | null
   duration_ms: number | null
   /** The real requests, findings and files that it made or used. */
   links: EvidenceLink[]
@@ -343,13 +399,42 @@ export type ToolOutput =
 // Attachments and what leaves the computer
 // -----------------------------------------------------------------------------
 
-/** Something from the project that goes with a message. */
+/** Something that goes with a message. */
 export interface Attachment {
-  kind: "exchange" | "finding" | "file"
+  /** A `file` belongs to the project. A `disk_file` was chosen from this computer. */
+  kind: "exchange" | "finding" | "file" | "disk_file"
   id: string
   label: Untrusted<string>
   /** Tokens that it takes, when known. */
   tokens: number | null
+  /** Only this part of an exchange. Without it, everything goes along. */
+  part?: ExchangePart
+}
+
+/** One message of an exchange, or some of its bytes. */
+export interface ExchangePart {
+  side: "request" | "response"
+  /**
+   * Bytes of the head followed by the body. Null means the whole message.
+   *
+   * SECURITY: secrets must be taken out of the whole message before it is cut, because half of a
+   * secret no longer looks like one.
+   */
+  range: { offset: number; length: number; decoded: boolean } | null
+}
+
+/** A file that a person chose from this computer. The interface never learns its folder. */
+export interface ChosenFile {
+  id: string
+  name: Untrusted<string>
+  size_bytes: number
+  /** What the content is, such as `PNG image`, whatever the name says. */
+  type: string
+  /** Whether the ending of the name promises something else. */
+  has_misleading_name: boolean
+  tokens: number | null
+  /** Why it cannot go along. */
+  problem: string | null
 }
 
 /** A message that is not sent yet. */
@@ -445,7 +530,7 @@ export interface ModelList {
 }
 
 // -----------------------------------------------------------------------------
-// Permissions, confirmations and questions
+// Permissions and questions
 // -----------------------------------------------------------------------------
 
 /** What the agent may do in this project. */
@@ -454,84 +539,6 @@ export interface Permissions {
   /** Kinds of action that a person allowed. */
   rules: PermissionRule[]
 }
-
-/** One standing permission. */
-export interface PermissionRule {
-  id: string
-  /** The rule in words, written by the engine. */
-  words: string
-  /** Who may use it, such as `Rawbyte agent` or `Claude Code`. */
-  holder: string
-  created: Time
-  /** Null when it ends with the run. */
-  ends: Time | null
-  uses: number
-  /** Null when only the time limits it. */
-  max_uses: number | null
-}
-
-/** An action that waits for a person. */
-export interface Confirmation {
-  id: `apr_${string}`
-  /** Who wants to act, such as `Rawbyte agent` or `Claude Code`. */
-  requester: { name: string; is_outside: boolean }
-  /** The engine's own description of the real action. */
-  sentence: string
-  risk: Risk
-  /** Why it asks. */
-  reasons: string[]
-  /** That it cannot be undone. */
-  undo_note: string | null
-  /** Exact type of the secret that would be revealed. */
-  secret: string | null
-  requests: number
-  targets: Untrusted<string>[]
-  /** Fixed labels with values that others may control. */
-  details: { label: string; value: Untrusted<string> }[]
-  /**
-   * For a change of scope, limits or permissions and for deletion: every line that changes. Such a
-   * confirmation never offers a rule.
-   */
-  change: ChangeLine[] | null
-  /** The rule that "allow all of this kind" creates. Null when it is not offered. */
-  rule: OfferedRule | null
-  /** What the requester says about it. */
-  statement: Untrusted<string> | null
-  asked: Time
-  expires: Time | null
-}
-
-/** A standing permission that a person can give instead of a single one. */
-export interface OfferedRule {
-  /** What it would allow, written by the engine. */
-  words: string
-  /** Null when only the time limits it. */
-  max_uses: number | null
-  /** How far it can reach, shortest first. Never empty. */
-  reaches: RuleReach[]
-}
-
-/** How long a rule holds. */
-export type RuleReach =
-  /** Until this run ends. */
-  | { kind: "run" }
-  /** In every conversation of the project, until a time. */
-  | { kind: "project"; until: Time }
-
-/** One value before and after. */
-export interface ChangeLine {
-  label: string
-  /** Null when it is new. */
-  before: Untrusted<string> | null
-  /** Null when it is removed. */
-  after: Untrusted<string> | null
-}
-
-/** A person's answer to a confirmation. */
-export type ConfirmationAnswer =
-  | { choice: "once" }
-  | { choice: "kind"; reach: RuleReach }
-  | { choice: "decline"; message: string | null }
 
 /** Something that the agent wants to know. It never allows anything. */
 export interface Question {
@@ -543,9 +550,20 @@ export interface Question {
     label: Untrusted<string>
     detail: Untrusted<string> | null
   }[]
+  /** What an answer does not do, in fixed words of the engine. */
+  notice: string
   takes_several: boolean
   takes_text: boolean
   asked: Time
+}
+
+/** Something that waits for a person, in any conversation or in none. */
+export interface WaitingItem {
+  /** Null when a script or an outside tool asks by itself. */
+  conversation: { id: ConversationId; title: Untrusted<string> } | null
+  asks:
+    | { kind: "approval"; value: OpenApproval }
+    | { kind: "question"; value: Question }
 }
 
 /** A person's answer to a question. */
@@ -572,10 +590,22 @@ export type ConversationEvent =
   /** Nothing more will come, for example because somebody deleted the conversation. */
   | { kind: "closed"; reason: string }
 
+/** Why a call failed, and what to do instead. */
+export class ChatError extends Error {
+  override readonly name = "ChatError"
+  readonly next: string | null
+
+  constructor(reason: string, next: string | null = null) {
+    super(reason)
+    this.next = next
+  }
+}
+
 /**
  * Delivers conversations and carries out what a person decides.
  *
- * Every call rejects with an `Error` whose message can be shown. Results arrive as events, so a call
+ * Every call rejects with an `Error` whose message can be shown, or with a {@link ChatError} when
+ * there is a next step. Results arrive as events, so a call
  * settles when the engine has accepted it, not when the work is finished.
  */
 export interface ChatSource {
@@ -610,21 +640,28 @@ export interface ChatSource {
   /** Puts the queue into a new order. An entry that is left out is removed. */
   setQueue(id: ConversationId, entries: string[]): Promise<void>
 
+  /** Rejects when `version` is no longer the newest one. */
   answerPlan(
     id: ConversationId,
     version: number,
-    answer:
-      | { approve: true; budget: Budget }
-      | { approve: false; message: string | null }
+    answer: PlanAnswer
   ): Promise<void>
-  answerConfirmation(
-    id: Confirmation["id"],
-    answer: ConfirmationAnswer
-  ): Promise<void>
+  /** Reads and answers what waits in `approvals`. The result arrives as an event. */
+  approvals: ApprovalSource
+  /** Lists everything that waits for a person, oldest first. {@link watchConversations} tells when. */
+  waiting(): Promise<WaitingItem[]>
   answerQuestion(id: string, answer: QuestionAnswer): Promise<void>
 
   /** Finds things in the project to attach. */
-  attachable(kind: Attachment["kind"], text: string): Promise<Attachment[]>
+  attachable(
+    kind: Exclude<Attachment["kind"], "disk_file">,
+    text: string
+  ): Promise<Attachment[]>
+  /**
+   * Lets the person choose files in the dialog of the system. Nothing is sent. Empty when they
+   * chose none.
+   */
+  chooseFiles(): Promise<{ files: ChosenFile[]; largest_bytes: number }>
   /** Shows what a message would send, after redaction. Sends nothing. */
   preview(id: ConversationId, draft: MessageDraft): Promise<OutgoingPreview>
   removeContext(id: ConversationId, item: string): Promise<void>

@@ -73,7 +73,7 @@ const DEFINITIONS = [
 
   { id: "view.palette", group: "view", keys: "Mod+K" },
   { id: "view.rail", group: "view", keys: "Mod+B" },
-  { id: "view.railLabels", group: "view" },
+  { id: "view.railHidden", group: "view" },
   { id: "view.agent", group: "view", keys: "Mod+J" },
   { id: "view.themeDark", group: "view" },
   { id: "view.themeLight", group: "view" },
@@ -157,6 +157,7 @@ const DEFINITIONS = [
   { id: "traffic.copyCurlPowerShell", group: "traffic", ...engine },
   { id: "traffic.toReplay", group: "traffic", keys: "Mod+R", ...engine },
   { id: "traffic.toFuzz", group: "traffic", keys: "Mod+I", ...engine },
+  { id: "traffic.askAgent", group: "traffic", ...engine },
 
   {
     id: "intercept.toggle",
@@ -188,6 +189,10 @@ const DEFINITIONS = [
   { id: "message.wrap", group: "message", ...engine },
   { id: "message.showHidden", group: "message", ...engine },
   { id: "message.stack", group: "message", ...engine },
+  { id: "message.toDecoder", group: "message", ...engine },
+  { id: "message.askRequest", group: "message", ...engine },
+  { id: "message.askResponse", group: "message", ...engine },
+  { id: "message.askSelection", group: "message", ...engine },
   { id: "message.saveEvidence", group: "message", keys: "Mod+E", ...engine },
 
   { id: "replay.send", group: "replay", keys: "Mod+Enter", ...engine },
@@ -246,6 +251,9 @@ const DEFINITIONS = [
 
   { id: "decoder.addStep", group: "decoder", ...engine },
   { id: "decoder.detect", group: "decoder", ...engine },
+  { id: "decoder.swap", group: "decoder", ...engine },
+  { id: "decoder.compare", group: "decoder", ...engine },
+  { id: "decoder.openChain", group: "decoder", ...engine },
   { id: "decoder.save", group: "decoder", ...engine },
 
   { id: "agent.ask", group: "agent", ...engine },

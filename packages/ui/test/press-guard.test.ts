@@ -36,6 +36,15 @@ describe("PressGuard", () => {
     expect(new PressGuard().end(at(SETTLE_MS * 2), false)).toBe(false)
   })
 
+  it("starts again when the buttons stand for something else", () => {
+    guard.begin(at(SETTLE_MS))
+    guard.restart()
+    expect(guard.end(at(SETTLE_MS * 3), true)).toBe(false)
+    guard.restart()
+    expect(guard.look(at(SETTLE_MS * 4))).toBe(false)
+    expect(guard.end(at(SETTLE_MS * 5), false)).toBe(true)
+  })
+
   it("starts again when the buttons move", () => {
     guard.look(at(SETTLE_MS, { y: 40 }))
     guard.begin(at(SETTLE_MS + 10, { y: 40 }))

@@ -10,8 +10,8 @@ export type Situation = {
   /** Tabs in the active pane. */
   tabs: number
   panes: number
-  /** Whether the window is wide enough for labels on the rail. */
-  hasRoomForRailLabels: boolean
+  /** Whether the window is wide enough for a sidebar beside the workspace. */
+  hasRoomForRail: boolean
 }
 
 /**
@@ -41,8 +41,8 @@ export function unavailableReason(
     case "tabs.nextPane":
     case "tabs.moveToNextPane":
       return situation.panes < 2 ? t("unavailable.onePane") : null
-    case "view.railLabels":
-      return situation.hasRoomForRailLabels ? null : t("unavailable.railLabels")
+    case "view.railHidden":
+      return situation.hasRoomForRail ? null : t("unavailable.railHidden")
     default:
       return null
   }

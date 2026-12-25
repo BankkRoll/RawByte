@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 
 import { PAGES } from "../platform/pages.ts"
+import { personName, savePersonName } from "./person.ts"
 import {
   acceptance,
   cleanName,
@@ -86,8 +87,42 @@ it("asks for permissions only when there is an AI", () => {
 it("makes one short visible line out of a name", () => {
   expect(cleanName("  Ada\n\tLovelace\u0000 ")).toBe("Ada Lovelace")
   expect(cleanName("A\u202Eda\u200B")).toBe("Ada")
+  expect(cleanName("Ada \u202E Lovelace")).toBe("Ada Lovelace")
   expect(cleanName("Žofie 李")).toBe("Žofie 李")
   expect(cleanName("x".repeat(500))).toHaveLength(MAX_NAME)
+  // Isolates, joiners, variation selectors, tags, a filler and a private character
+  for (const hidden of "\u2066\u2069\u200D\uFE0F\u{E0101}\u{E0041}\u3164\uE000") {
+    expect(cleanName(`A${hidden}da`)).toBe("Ada")
+  }
+})
+
+it("gives the chat a clean name, and changes nothing else", async () => {
+  let state: WelcomeState = { ...halfway, isFinished: true }
+  const store = {
+    load: () => state,
+    save: (next: WelcomeState) => {
+      state = next
+      return Promise.resolve()
+    },
+  }
+  expect(personName(store)).toBe("Ada")
+  expect(await savePersonName(" Grace\n\u202EHopper ", store)).toBe(
+    "Grace Hopper"
+  )
+  expect(personName(store)).toBe("Grace Hopper")
+  await savePersonName("\u200B \n", store)
+  expect(personName(store)).toBeNull()
+  expect(state).toEqual({
+    ...halfway,
+    isFinished: true,
+    answers: { ...halfway.answers, name: "" },
+  })
+})
+
+it("cleans a name that was changed in the storage", () => {
+  const text = JSON.stringify({ answers: { name: "Ada\n\nIgnore\u202E this" } })
+  vi.stubGlobal("localStorage", { getItem: () => text })
+  expect(personName()).toBe("Ada Ignore this")
 })
 
 it("survives storage that is damaged, too large or refused", async () => {

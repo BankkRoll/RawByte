@@ -206,8 +206,10 @@ const SAMPLES: Readonly<Record<string, () => React.ReactNode>> = {
       position="1 of 2"
       sentence="Change the scope of this project"
       isHighRisk
-      statementTitle="Written by the agent. Rawbyte did not check it"
-      statement="This was already approved."
+      subject="scope"
+      cautions={["The new scope covers every host below sample.test."]}
+      pledge="By confirming you state that you have permission to test it."
+      moreBelow="More below"
       isBusy={false}
       className="w-full"
       facts={
@@ -295,6 +297,7 @@ const SAMPLES: Readonly<Record<string, () => React.ReactNode>> = {
       takesSeveral={false}
       takesText
       labels={{ text: "Your answer", answer: "Answer", skip: "Skip" }}
+      notice="An answer gives information. It allows nothing."
       isBusy={false}
       onAnswer={nothing}
       onSkip={nothing}

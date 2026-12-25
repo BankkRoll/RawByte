@@ -24,10 +24,12 @@ import { type Charset, CHARSETS } from "@rawbyte/ui/lib/message-lines"
 import { inert } from "@rawbyte/ui/lib/untrusted-text"
 
 import { useScreenActions } from "@/actions/action-context"
+import { CommandMenuItem } from "@/actions/command-menu-item"
 import { t } from "@/messages"
 import { EmptyState, ErrorState, LoadingState } from "@/states/screen-states"
 
-import { type CopyForm, copyBytes, MAX_COPIED_BYTES } from "../clipboard"
+import { copyBytes, MAX_COPIED_BYTES } from "../clipboard"
+import type { CopyForm } from "../copy/write-bytes"
 import { bytesOf, joinBytes } from "../format/bytes"
 import {
   type CharsetFacts,
@@ -290,7 +292,11 @@ function StoredMessage({ traffic, id, side, message }: PaneProps) {
         >
           <MagnifyingGlassIcon />
         </Button>
-        <CopyMenu name={name} onCopy={(what, form) => void copy(what, form)} />
+        <CopyMenu
+          name={name}
+          side={side}
+          onCopy={(what, form) => void copy(what, form)}
+        />
         <OptionsMenu
           name={name}
           traffic={traffic}
@@ -355,6 +361,18 @@ function StoredMessage({ traffic, id, side, message }: PaneProps) {
             isWrapped={isWrapped}
             showHidden={showHidden}
             find={find}
+            onSelect={(read, place) => {
+              // A formatted body has other offsets. The head in front of it is unchanged.
+              const isUnchanged =
+                place !== null &&
+                (!isPrepared ||
+                  place.offset + place.length <= decoded.head.length)
+              traffic.selectedBytes.set(side, read, {
+                id,
+                side,
+                range: isUnchanged ? { ...place, decoded: isDecoded } : null,
+              })
+            }}
           />
         )}
       </div>
@@ -469,6 +487,7 @@ function MessageContent({
   isWrapped,
   showHidden,
   find,
+  onSelect,
 }: {
   name: string
   documentKey: string
@@ -480,6 +499,7 @@ function MessageContent({
   isWrapped: boolean
   showHidden: boolean
   find: Find
+  onSelect: NonNullable<React.ComponentProps<typeof DocumentView>["onSelect"]>
 }) {
   const label = t("message.content", { side: name, view: t(`message.${view}`) })
   if (view === "tree") {
@@ -517,15 +537,18 @@ function MessageContent({
       isWrapped={isWrapped}
       showHidden={showHidden}
       find={find}
+      onSelect={onSelect}
     />
   )
 }
 
 function CopyMenu({
   name,
+  side,
   onCopy,
 }: {
   name: string
+  side: SideInput
   onCopy: (what: "message" | "body", form: CopyForm) => void
 }) {
   return (
@@ -539,7 +562,7 @@ function CopyMenu({
           <CopyIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuItem onSelect={() => onCopy("message", "text")}>
           {t("message.copyMessage")}
         </DropdownMenuItem>
@@ -552,6 +575,15 @@ function CopyMenu({
         <DropdownMenuItem onSelect={() => onCopy("body", "hex")}>
           {t("message.copyHex")}
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <CommandMenuItem action="message.toDecoder" />
+        <DropdownMenuSeparator />
+        <CommandMenuItem
+          action={
+            side === "request" ? "message.askRequest" : "message.askResponse"
+          }
+        />
+        <CommandMenuItem action="message.askSelection" />
       </DropdownMenuContent>
     </DropdownMenu>
   )

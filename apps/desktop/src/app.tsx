@@ -24,7 +24,9 @@ import { useShortcuts } from "@/actions/use-shortcuts"
 import { AgentProvider } from "@/agent/agent-context"
 import type { ChatSource } from "@/agent/source"
 import type { AreaId } from "@/areas/areas"
-import { ENGINE_STATUS } from "@/engine/status"
+import { DecoderProvider } from "@/decoder/decoder-context"
+import type { DecoderSource } from "@/decoder/source"
+import { useEngineStatus } from "@/engine/status"
 import { BottomBar } from "@/frame/bottom-bar"
 import { LeftRail } from "@/frame/left-rail"
 import { type PanelView, RightPanel } from "@/frame/right-panel"
@@ -59,18 +61,22 @@ const PANEL_WIDTH = { wide: 360, narrow: 320, min: 280, max: 640 } as const
  *
  * @param props.traffic The traffic of the open project, or null without an engine.
  * @param props.chat The conversations of the open project, or null without a model.
+ * @param props.decoder Runs transforms, or null without an engine.
  * @param props.startIn The settings to open first, instead of Traffic.
  */
 export function App({
   traffic = null,
   chat = null,
+  decoder = null,
   startIn,
 }: {
   traffic?: TrafficSource | null
   chat?: ChatSource | null
+  decoder?: DecoderSource | null
   startIn?: SettingsGroup | undefined
 }) {
   const windowSize = useWindowSize()
+  const engineStatus = useEngineStatus()
   const { appearance, change: changeAppearance } = useAppearance()
   const [layout, setLayout] = React.useState<Layout>(() =>
     createLayout(startIn ? "settings" : "traffic")
@@ -92,7 +98,21 @@ export function App({
   const isZoomed = windowSize === "zoomed"
   const hasRoomForRailLabels = !isZoomed && windowSize !== "compact"
   const isPanelBeside = windowSize === "standard" || windowSize === "wide"
-  const isRailVisible = isZoomed ? isRailOverlayOpen : isRailShown
+  const isRailDocked = !isZoomed && isRailShown
+  const isRailOver = !hasRoomForRailLabels && isRailOverlayOpen
+  const hasDockedLabels = isRailDocked && hasRailLabels && hasRoomForRailLabels
+
+  React.useEffect(() => {
+    if (!isRailOver) return
+    const close = (event: KeyboardEvent) => {
+      // An open menu inside the sidebar takes the key first.
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        setIsRailOverlayOpen(false)
+      }
+    }
+    window.addEventListener("keydown", close)
+    return () => window.removeEventListener("keydown", close)
+  }, [isRailOver])
 
   const activePane = activePaneOf(layout)
   const activeTab = activeTabOf(activePane)
@@ -122,11 +142,15 @@ export function App({
     "go.settings": go("settings"),
     "go.agent": go("agent"),
     "view.palette": () => setIsPaletteOpen((isOpen) => !isOpen),
-    "view.rail": () =>
-      isZoomed
-        ? setIsRailOverlayOpen((isOpen) => !isOpen)
-        : setIsRailShown((isShown) => !isShown),
-    "view.railLabels": () => setHasRailLabels((hasLabels) => !hasLabels),
+    "view.rail": () => {
+      if (!hasRoomForRailLabels) setIsRailOverlayOpen((isOpen) => !isOpen)
+      else if (isRailShown) setHasRailLabels((hasLabels) => !hasLabels)
+      else setIsRailShown(true)
+    },
+    "view.railHidden": () => {
+      setIsRailShown((isShown) => !isShown)
+      setIsRailOverlayOpen(false)
+    },
     "view.agent": () => setIsPanelOpen((isOpen) => !isOpen),
     "view.themeDark": () => changeAppearance({ theme: "dark" }),
     "view.themeLight": () => changeAppearance({ theme: "light" }),
@@ -149,14 +173,14 @@ export function App({
   const reasonFor = (id: ActionId) => {
     const offered = screenActions.find(id)
     if (offered) return offered.reason
-    return (
-      unavailableReason(id, {
-        engine: ENGINE_STATUS,
-        tabs: activePane.tabs.length,
-        panes: panesOf(layout.root).length,
-        hasRoomForRailLabels,
-      }) ?? undefined
-    )
+    const reason = unavailableReason(id, {
+      engine: engineStatus,
+      tabs: activePane.tabs.length,
+      panes: panesOf(layout.root).length,
+      hasRoomForRail: !isZoomed,
+    })
+    if (reason !== null) return reason
+    return isLocal(id) ? undefined : t("unavailable.noScreen")
   }
 
   const run = (id: ActionId) => {
@@ -188,7 +212,7 @@ export function App({
       view={panelView}
       onViewChange={setPanelView}
       onClose={() => setIsPanelOpen(false)}
-      onOpenModels={() => openSettings("ai")}
+      onOpenSettings={openSettings}
     />
   )
   const workspace = (
@@ -214,94 +238,110 @@ export function App({
       }}
     >
       <TooltipProvider delayDuration={400}>
-        <TrafficProvider source={traffic}>
-          <AgentProvider
-            source={chat}
-            onShow={() => {
-              if (activeTab?.area !== "agent") showAgentPanel()
-            }}
-          >
-            <div className="flex h-dvh flex-col overflow-hidden">
-              <a
-                href="#workspace"
-                className="sr-only z-50 bg-background text-xs focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:border focus:p-2"
-              >
-                {t("app.skipToWorkspace")}
-              </a>
-              <TopBar
-                isNarrow={isZoomed}
-                onOpenSettings={openSettings}
-                onOpenApprovals={showAgentPanel}
-              />
-              <div className="relative flex min-h-0 flex-1">
-                {isRailVisible && isZoomed && (
-                  <button
-                    type="button"
-                    aria-label={t("rail.close")}
-                    className="absolute inset-0 z-30 bg-overlay"
-                    onClick={() => setIsRailOverlayOpen(false)}
-                  />
-                )}
-                {isRailVisible && (
-                  <div
-                    className={
-                      isZoomed ? "absolute inset-y-0 left-0 z-30" : "shrink-0"
-                    }
-                  >
-                    <LeftRail
-                      active={activeTab?.area ?? null}
-                      hasLabels={
-                        isZoomed || (hasRailLabels && hasRoomForRailLabels)
-                      }
+        <DecoderProvider source={decoder}>
+          <TrafficProvider source={traffic}>
+            <AgentProvider
+              source={chat}
+              onShow={() => {
+                if (activeTab?.area !== "agent") showAgentPanel()
+              }}
+            >
+              <div className="flex h-dvh flex-col overflow-hidden">
+                <a
+                  href="#workspace"
+                  className="sr-only z-50 bg-background text-xs focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:border focus:p-2"
+                >
+                  {t("app.skipToWorkspace")}
+                </a>
+                <TopBar
+                  isNarrow={isZoomed}
+                  sidebar={
+                    hasDockedLabels
+                      ? "names"
+                      : isRailDocked
+                        ? "icons"
+                        : "hidden"
+                  }
+                  isSidebarOpen={hasDockedLabels || isRailOver}
+                  onOpenSettings={openSettings}
+                  onOpenApprovals={showAgentPanel}
+                />
+                <div className="relative flex min-h-0 flex-1">
+                  {isRailOver && (
+                    <button
+                      type="button"
+                      aria-label={t("rail.close")}
+                      className="absolute inset-0 z-30 bg-overlay"
+                      onClick={() => setIsRailOverlayOpen(false)}
                     />
-                  </div>
-                )}
-                <div className="relative min-w-0 flex-1">
-                  {isPanelOpen && isPanelBeside ? (
-                    <ResizablePanelGroup
-                      key={panelWidth}
-                      orientation="horizontal"
-                      resizeTargetMinimumSize={{ fine: 9, coarse: 24 }}
-                    >
-                      <ResizablePanel id="workspace-panel" minSize={480}>
-                        {workspace}
-                      </ResizablePanel>
-                      <ResizableHandle aria-label={t("panel.divider")} />
-                      <ResizablePanel
-                        id="side-panel"
-                        defaultSize={panelWidth}
-                        minSize={PANEL_WIDTH.min}
-                        maxSize={PANEL_WIDTH.max}
-                        groupResizeBehavior="preserve-pixel-size"
-                      >
-                        {panel}
-                      </ResizablePanel>
-                    </ResizablePanelGroup>
-                  ) : (
-                    workspace
                   )}
-                  {isPanelOpen && !isPanelBeside && (
-                    <div
-                      className="absolute inset-y-0 right-0 z-20 w-90 max-w-full border-l"
-                      data-testid="panel-overlay"
-                    >
-                      {panel}
+                  {(isRailDocked || isRailOver) && (
+                    <div className={isRailDocked ? "shrink-0" : undefined}>
+                      {/* The width below an open sidebar stays, so that nothing moves. */}
+                      {isRailDocked && isRailOver && (
+                        <div className="h-full w-12" />
+                      )}
+                      <div
+                        className={
+                          isRailOver
+                            ? "absolute inset-y-0 left-0 z-30"
+                            : "h-full"
+                        }
+                      >
+                        <LeftRail
+                          active={activeTab?.area ?? null}
+                          hasLabels={isRailOver || hasDockedLabels}
+                        />
+                      </div>
                     </div>
                   )}
+                  <div className="relative min-w-0 flex-1">
+                    {isPanelOpen && isPanelBeside ? (
+                      <ResizablePanelGroup
+                        key={panelWidth}
+                        orientation="horizontal"
+                        resizeTargetMinimumSize={{ fine: 9, coarse: 24 }}
+                      >
+                        <ResizablePanel id="workspace-panel" minSize={480}>
+                          {workspace}
+                        </ResizablePanel>
+                        <ResizableHandle aria-label={t("panel.divider")} />
+                        <ResizablePanel
+                          id="side-panel"
+                          defaultSize={panelWidth}
+                          minSize={PANEL_WIDTH.min}
+                          maxSize={PANEL_WIDTH.max}
+                          groupResizeBehavior="preserve-pixel-size"
+                        >
+                          {panel}
+                        </ResizablePanel>
+                      </ResizablePanelGroup>
+                    ) : (
+                      workspace
+                    )}
+                    {isPanelOpen && !isPanelBeside && (
+                      <div
+                        className="absolute inset-y-0 right-0 z-20 w-90 max-w-full border-l"
+                        data-testid="panel-overlay"
+                      >
+                        {panel}
+                      </div>
+                    )}
+                  </div>
                 </div>
+                <BottomBar isNarrow={isZoomed} />
               </div>
-              <BottomBar isNarrow={isZoomed} />
-            </div>
-            <CommandPalette
-              isOpen={isPaletteOpen}
-              onOpenChange={setIsPaletteOpen}
-            />
-            <Toaster
-              position="bottom-right"
-              offset={{ bottom: 34, right: 8 }}
-            />
-          </AgentProvider>
-        </TrafficProvider>
+              <CommandPalette
+                isOpen={isPaletteOpen}
+                onOpenChange={setIsPaletteOpen}
+              />
+              <Toaster
+                position="bottom-right"
+                offset={{ bottom: 34, right: 8 }}
+              />
+            </AgentProvider>
+          </TrafficProvider>
+        </DecoderProvider>
       </TooltipProvider>
     </ActionContext>
   )

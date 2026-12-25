@@ -8,6 +8,7 @@ export const SETTINGS_GROUPS = [
   "scope",
   "browser",
   "ai",
+  "permissions",
   "mcp",
   "packs",
   "callbacks",

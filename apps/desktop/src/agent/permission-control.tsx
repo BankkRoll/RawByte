@@ -9,15 +9,12 @@ import {
 import { RadioGroup, RadioGroupItem } from "@rawbyte/ui/components/radio-group"
 
 import { a } from "@/messages/agent"
+import { p } from "@/messages/permissions"
+import { RuleList } from "@/permissions/rule-list"
 
 import { useChat } from "./chat-context"
-import { moment } from "./format"
-import type {
-  AgentMode,
-  ConversationId,
-  PermissionRule,
-  Permissions,
-} from "./source"
+import type { AgentMode, ConversationId, Permissions } from "./source"
+import { useNow } from "./use-now"
 
 const MODES: readonly AgentMode[] = ["off", "watch", "ask", "auto_in_scope"]
 
@@ -25,10 +22,14 @@ const MODES: readonly AgentMode[] = ["off", "watch", "ask", "auto_in_scope"]
 export function PermissionControl({
   id,
   permissions,
+  onManage,
 }: {
   id: ConversationId
   permissions: Permissions
+  /** Opens the permissions of the whole project in the settings. */
+  onManage: () => void
 }) {
+  const now = useNow()
   const { source, attempt } = useChat()
   const fieldId = React.useId()
   const { mode, rules } = permissions
@@ -99,62 +100,25 @@ export function PermissionControl({
         </p>
         <section aria-labelledby={`${fieldId}-rules`} className="border-t">
           <h2 id={`${fieldId}-rules`} className="px-3 pt-2 font-medium">
-            {a("rules.title", { count: rules.length })}
+            {p("rules.title")}
           </h2>
-          {rules.length === 0 ? (
-            <p className="px-3 pb-2 text-2xs text-muted-foreground">
-              {a("rules.none")}
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {rules.map((rule) => (
-                <RuleRow
-                  key={rule.id}
-                  rule={rule}
-                  onRevoke={() => attempt(source.revokeRule(id, rule.id))}
-                />
-              ))}
-            </ul>
-          )}
+          <RuleList
+            rules={rules}
+            now={now}
+            onRevoke={(rule) => attempt(source.revokeRule(id, rule.id))}
+          />
         </section>
+        <div className="border-t p-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={onManage}
+          >
+            {p("manage")}
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
-  )
-}
-
-function RuleRow({
-  rule,
-  onRevoke,
-}: {
-  rule: PermissionRule
-  onRevoke: () => void
-}) {
-  const uses =
-    rule.max_uses === null
-      ? a("rules.uses", { count: rule.uses })
-      : a("rules.usesOf", { used: rule.uses, most: rule.max_uses })
-  const end =
-    rule.ends === null
-      ? a("rules.endsWithRun")
-      : a("rules.ends", { time: moment(rule.ends, rule.created) })
-  return (
-    <li className="flex min-w-0 items-start gap-2 px-3 py-2">
-      <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
-        <span>{rule.words}</span>
-        <span className="text-2xs text-muted-foreground">
-          {[a("rules.holder", { holder: rule.holder }), end, uses].join(
-            " \u00b7 "
-          )}
-        </span>
-      </span>
-      <Button
-        variant="destructive"
-        size="sm"
-        aria-label={a("rules.revokeLabel", { rule: rule.words })}
-        onClick={onRevoke}
-      >
-        {a("rules.revoke")}
-      </Button>
-    </li>
   )
 }

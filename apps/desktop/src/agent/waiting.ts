@@ -1,29 +1,29 @@
-import type { Confirmation, Question } from "./source.ts"
+import type { OpenApproval } from "@/approval/source"
+
+import type { Question } from "./source.ts"
 
 /** What waits for a person, and how many things wait in all. */
 export type Waiting =
-  | { kind: "confirmation"; value: Confirmation; count: number }
+  | { kind: "approval"; value: OpenApproval; count: number }
   | { kind: "question"; value: Question; count: number }
 
 /**
  * Returns the thing to answer now.
  *
  * What is already on screen stays until it is settled, so that nothing takes its place under a hand
- * or throws away a half-written answer. After that confirmations come first, because they hold up an
+ * or throws away a half-written answer. After that approvals come first, because they hold up an
  * action, and the oldest comes before the others.
  *
  * @param current The identifier of what is on screen.
  */
 export function waitingNow(
   current: string | null,
-  confirmations: readonly Confirmation[],
+  approvals: readonly OpenApproval[],
   questions: readonly Question[]
 ): Waiting | null {
-  const count = confirmations.length + questions.length
+  const count = approvals.length + questions.length
   const all: Waiting[] = [
-    ...confirmations.map(
-      (value) => ({ kind: "confirmation", value, count }) as const
-    ),
+    ...approvals.map((value) => ({ kind: "approval", value, count }) as const),
     ...questions.map((value) => ({ kind: "question", value, count }) as const),
   ]
   return all.find(({ value }) => value.id === current) ?? all[0] ?? null

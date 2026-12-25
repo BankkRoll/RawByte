@@ -2,6 +2,7 @@ import type * as React from "react"
 import {
   BroadcastIcon,
   BugIcon,
+  FileArrowUpIcon,
   FileTextIcon,
   type Icon,
   LightbulbIcon,
@@ -14,13 +15,15 @@ import {
   HoverCardTrigger,
 } from "@rawbyte/ui/components/hover-card"
 
-/** What a source is. */
-export type SourceKind = "exchange" | "finding" | "file" | "fact" | "callback"
+/** What a source is. A `disk_file` comes from outside the project. */
+export type SourceKind =
+  "exchange" | "finding" | "file" | "disk_file" | "fact" | "callback"
 
 const ICONS: Readonly<Record<SourceKind, Icon>> = {
   exchange: PulseIcon,
   finding: BugIcon,
   file: FileTextIcon,
+  disk_file: FileArrowUpIcon,
   fact: LightbulbIcon,
   callback: BroadcastIcon,
 }

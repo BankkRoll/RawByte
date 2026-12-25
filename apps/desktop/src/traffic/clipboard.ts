@@ -2,7 +2,7 @@ import { toast } from "sonner"
 
 import { t } from "@/messages"
 
-import { exactTextOf } from "./format/bytes"
+import { type CopyForm, writeBytes } from "./copy/write-bytes"
 import { formatSize } from "./formats"
 
 /** Largest content that goes to the clipboard, in bytes. Larger ones can stop other programs. */
@@ -19,24 +19,6 @@ export async function copyText(text: string): Promise<void> {
   } catch {
     refuse(t("traffic.copyFailedClipboard"))
   }
-}
-
-/** The forms in which bytes can be copied. */
-export type CopyForm = "text" | "base64" | "hex"
-
-/** Writes bytes in a form, or returns null when that form would change them. */
-export function writeBytes(bytes: Uint8Array, form: CopyForm): string | null {
-  if (form === "text") return exactTextOf(bytes)
-  if (form === "hex") {
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-      " "
-    )
-  }
-  let binary = ""
-  for (let at = 0; at < bytes.length; at += 32_768) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 32_768))
-  }
-  return btoa(binary)
 }
 
 /** Copies bytes exactly, or explains why that is not possible. */

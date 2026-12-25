@@ -17,16 +17,21 @@ function sightOf(element: HTMLElement): Sight {
 /**
  * Makes a row of buttons answer only to deliberate presses. See {@link PressGuard}.
  *
+ * @param subject What the buttons decide about. When it changes, they have to settle again.
  * @returns A ref for the row, whether its buttons work now, and the handlers of one button.
  */
-export function useDeliberatePress<Row extends HTMLElement>() {
+export function useDeliberatePress<Row extends HTMLElement>(subject = "") {
   const row = React.useRef<Row>(null)
   const [guard] = React.useState(() => new PressGuard())
-  const [isReady, setIsReady] = React.useState(false)
+  const [readyFor, setReadyFor] = React.useState<string | null>(null)
+
+  // Before the new meaning is painted, so that no press can fall in between.
+  React.useLayoutEffect(() => guard.restart(), [guard, subject])
 
   React.useEffect(() => {
     const look = () => {
-      if (row.current) setIsReady(guard.look(sightOf(row.current)))
+      if (!row.current) return
+      setReadyFor(guard.look(sightOf(row.current)) ? subject : null)
     }
     look()
     const timer = setInterval(look, LOOK_EVERY_MS)
@@ -37,7 +42,7 @@ export function useDeliberatePress<Row extends HTMLElement>() {
       window.removeEventListener("blur", look)
       document.removeEventListener("visibilitychange", look)
     }
-  }, [guard])
+  }, [guard, subject])
 
   const begin = (isRepeat: boolean) => {
     if (row.current) guard.begin(sightOf(row.current), isRepeat)
@@ -53,5 +58,5 @@ export function useDeliberatePress<Row extends HTMLElement>() {
       }
     },
   })
-  return { row, isReady, press }
+  return { row, isReady: readyFor === subject, press }
 }

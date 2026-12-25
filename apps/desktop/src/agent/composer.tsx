@@ -18,11 +18,14 @@ import { Button } from "@rawbyte/ui/components/button"
 
 import { a } from "@/messages/agent"
 
-import { attachmentKey, AttachMenu } from "./attach-menu"
+import { AttachMenu } from "./attach-menu"
+import { attachmentKey, openable } from "./attachment-key"
 import { useChat } from "./chat-context"
 import { ContextControl } from "./context-control"
-import { whole } from "./format"
+import { DiskFileNote } from "./disk-file-note"
 import { ModelControl } from "./model-control"
+import { lengthText, obstacleText } from "./obstacle"
+import type { OpenSettings } from "./open-settings"
 import { OutgoingDialog } from "./outgoing-dialog"
 import { PermissionControl } from "./permission-control"
 import type {
@@ -32,12 +35,6 @@ import type {
   MessageDraft,
   Obstacle,
 } from "./source"
-
-/** Longest message, in UTF-16 units. Longer content belongs into an attachment. */
-const MAX_LENGTH = 100_000
-
-/** An unsent message without anything in it. */
-export const EMPTY_DRAFT: MessageDraft = { text: "", attachments: [] }
 
 /**
  * Where a person writes, with everything that decides what happens to the message: what it takes
@@ -51,6 +48,8 @@ export function Composer({
   problem,
   onProblemChange,
   onSent,
+  isPreviewing,
+  onPreviewChange,
   onSettings,
   inputRef,
 }: {
@@ -61,36 +60,37 @@ export function Composer({
   /** Why the last call failed. */
   problem: string | null
   onProblemChange: (problem: string | null) => void
-  onSent: () => void
-  onSettings: () => void
-  inputRef: React.Ref<HTMLTextAreaElement>
+  /** Hears which message the engine has accepted. */
+  onSent: (draft: MessageDraft) => void
+  isPreviewing: boolean
+  onPreviewChange: (isPreviewing: boolean) => void
+  onSettings: OpenSettings
+  inputRef: React.RefObject<HTMLTextAreaElement | null>
 }) {
   const { source, attempt, openEvidence } = useChat()
   const [isSending, setIsSending] = React.useState(false)
-  const [previewed, setPreviewed] = React.useState<MessageDraft | null>(null)
   const { run, obstacle, queue } = state
   const isWorking = run.kind !== "idle"
-  const isTooLong = draft.text.length > MAX_LENGTH
+  const isEmpty = draft.text.trim() === ""
+  const tooLong = lengthText(draft)
+  const diskFiles = draft.attachments.filter(({ kind }) => kind === "disk_file")
   const reason =
     obstacle !== null
       ? obstacleText(obstacle).what
-      : draft.text.trim() === ""
+      : isEmpty
         ? a("composer.empty")
-        : isTooLong
-          ? a("composer.tooLong", { most: whole(MAX_LENGTH) })
-          : undefined
+        : tooLong || undefined
 
   const send = () => {
     if (reason !== undefined || isSending) return
     setIsSending(true)
-    setPreviewed(null)
+    onPreviewChange(false)
     attempt(
       source
         .send(id, { ...draft, text: draft.text.trim() })
         .then(() => {
-          onDraftChange(EMPTY_DRAFT)
+          onSent(draft)
           onProblemChange(null)
-          onSent()
         })
         .finally(() => setIsSending(false))
     )
@@ -104,6 +104,16 @@ export function Composer({
         others.length === draft.attachments.length
           ? [...others, attachment]
           : others,
+    })
+  }
+  const add = (added: readonly Attachment[]) => {
+    const keys = new Set(added.map(attachmentKey))
+    onDraftChange({
+      ...draft,
+      attachments: [
+        ...draft.attachments.filter((old) => !keys.has(attachmentKey(old))),
+        ...added,
+      ],
     })
   }
   const setQueue = (entries: string[]) => attempt(source.setQueue(id, entries))
@@ -133,7 +143,10 @@ export function Composer({
       )}
       <div className="flex w-full max-w-230 min-w-0 flex-col gap-2 p-2">
         {obstacle && (
-          <ObstacleNotice obstacle={obstacle} onSettings={onSettings} />
+          <ObstacleNotice
+            obstacle={obstacle}
+            onSettings={() => onSettings("ai")}
+          />
         )}
         {problem !== null && (
           <div
@@ -153,10 +166,8 @@ export function Composer({
             </Button>
           </div>
         )}
-        {isTooLong && (
-          <p role="alert" className="text-xs/5 text-destructive">
-            {reason}
-          </p>
+        {tooLong !== "" && (
+          <p className="text-xs/5 text-destructive">{tooLong}</p>
         )}
         <PromptInput
           inputRef={inputRef}
@@ -170,29 +181,43 @@ export function Composer({
           isDisabled={isSending}
           {...(draft.attachments.length > 0 && {
             attachments: (
-              <Attachments label={a("composer.attached")}>
-                {draft.attachments.map((attachment) => (
-                  <AttachmentChip
-                    key={attachmentKey(attachment)}
-                    kind={attachment.kind}
-                    removeLabel={a("composer.removeAttachment")}
-                    onOpen={() => openEvidence(attachment)}
-                    onRemove={() => toggle(attachment)}
-                  >
-                    <Prose text={attachment.label.untrusted_content} />
-                  </AttachmentChip>
-                ))}
-              </Attachments>
+              <div className="flex min-w-0 flex-col gap-1">
+                <Attachments label={a("composer.attached")}>
+                  {draft.attachments.map((attachment) => (
+                    <AttachmentChip
+                      key={attachmentKey(attachment)}
+                      kind={attachment.kind}
+                      removeLabel={a("composer.removeAttachment")}
+                      {...openable(attachment, openEvidence)}
+                      onRemove={() => toggle(attachment)}
+                    >
+                      <Prose text={attachment.label.untrusted_content} />
+                    </AttachmentChip>
+                  ))}
+                </Attachments>
+                {diskFiles.length > 0 && (
+                  <DiskFileNote count={diskFiles.length} model={state.model} />
+                )}
+              </div>
             ),
           })}
           controls={
             <>
-              <AttachMenu attached={draft.attachments} onToggle={toggle} />
-              <PermissionControl id={id} permissions={state.permissions} />
+              <AttachMenu
+                attached={draft.attachments}
+                model={state.model}
+                onToggle={toggle}
+                onAdd={add}
+              />
+              <PermissionControl
+                id={id}
+                permissions={state.permissions}
+                onManage={() => onSettings("permissions")}
+              />
               <ModelControl
                 id={id}
                 choice={state.model}
-                onManage={onSettings}
+                onManage={() => onSettings("ai")}
               />
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 {state.usage && <ContextControl id={id} usage={state.usage} />}
@@ -202,9 +227,11 @@ export function Composer({
                   size="icon-sm"
                   tooltipSide="top"
                   unavailable={
-                    draft.text.trim() === "" ? a("composer.empty") : undefined
+                    isEmpty && draft.attachments.length === 0
+                      ? a("composer.empty")
+                      : undefined
                   }
-                  onClick={() => setPreviewed(draft)}
+                  onClick={() => onPreviewChange(true)}
                 >
                   <EyeIcon />
                 </ActionButton>
@@ -238,39 +265,18 @@ export function Composer({
           }
         />
       </div>
-      {previewed && (
+      {isPreviewing && (
         <OutgoingDialog
           id={id}
-          draft={previewed}
-          canSend={reason === undefined && !isSending}
+          draft={draft}
+          reason={reason}
           onSend={send}
-          onClose={() => setPreviewed(null)}
+          onClose={() => onPreviewChange(false)}
+          onFocusReturn={() => inputRef.current?.focus()}
         />
       )}
     </div>
   )
-}
-
-function obstacleText(obstacle: Obstacle): { what: string; next: string } {
-  switch (obstacle.kind) {
-    case "no_model":
-      return { what: a("noModel.title"), next: a("noModel.next") }
-    case "offline":
-      return {
-        what: a("obstacle.offline", { provider: obstacle.provider }),
-        next: a("obstacle.offlineNext"),
-      }
-    case "limit_reached":
-      return {
-        what: a(`obstacle.limit.${obstacle.limit}`, {
-          used: obstacle.used,
-          allowed: obstacle.allowed,
-        }),
-        next: a("obstacle.limitNext"),
-      }
-    case "mode_off":
-      return { what: a("obstacle.modeOff"), next: a("obstacle.modeOffNext") }
-  }
 }
 
 function ObstacleNotice({
@@ -283,7 +289,7 @@ function ObstacleNotice({
   const { what, next } = obstacleText(obstacle)
   return (
     <div
-      role="status"
+      data-slot="obstacle"
       className="flex min-w-0 flex-wrap items-center gap-2 border bg-background px-2 py-1 text-xs/5"
     >
       <WarningCircleIcon

@@ -1,21 +1,33 @@
 /** A chat that keeps everything in memory, for development and tests. It connects to nothing. */
-import type {
-  Attachment,
-  ChatSource,
-  Confirmation,
-  Conversation,
-  ConversationEvent,
-  ConversationId,
-  ConversationState,
-  ConversationSummary,
-  Decision,
-  EvidenceLink,
-  Message,
-  ModelList,
-  Question,
+import {
+  type ApprovedStep,
+  type Attachment,
+  ChatError,
+  type ChatSource,
+  type Conversation,
+  type ConversationEvent,
+  type ConversationId,
+  type ConversationState,
+  type ConversationSummary,
+  type Decision,
+  type EvidenceLink,
+  type ExchangePart,
+  type Message,
+  type MessageDraft,
+  type ModelList,
+  type Plan,
+  type PlanStep,
+  type Question,
+  type WaitingItem,
 } from "@/agent/source"
 
 import {
+  type ApprovalSample,
+  createMemoryApprovals,
+  type MemoryApprovals,
+} from "../approval/memory-approvals"
+import {
+  CHOSEN_FILES,
   HOSTILE_MESSAGES,
   longConversation,
   message,
@@ -41,13 +53,23 @@ type Kept = Conversation & {
 export type MemoryChat = ChatSource & {
   /** What was asked for, such as links that were opened. */
   log: string[]
-  confirm: (confirmation: Confirmation) => void
+  /** Every message that was sent. */
+  sent: MessageDraft[]
+  /** The parts of requests that were last shown before sending. */
+  previewed: (ExchangePart | null)[]
+  /** Asks for an approval in the open conversation, in the next one, or in none. */
+  confirm: (sample: ApprovalSample, place?: "open" | "other" | "none") => void
+  approvals: MemoryApprovals
   ask: (question: Question) => void
   change: (state: Partial<ConversationState>) => void
   setModels: (models: ModelList) => void
   /** Writes an answer in pieces, one per interval. */
   stream: (text: string, size: number, every?: number) => Promise<void>
   close: (reason: string) => void
+  /** Puts a plan at the end, as the only one that can be approved, or changes it where it is. */
+  propose: (plan: Plan) => void
+  /** Ends an approval without an answer. */
+  expire: (id: string) => void
 }
 
 const newState = (): ConversationState => ({
@@ -62,8 +84,10 @@ const newState = (): ConversationState => ({
   },
   usage: null,
   queue: [],
+  reviews: null,
+  coverage: null,
   permissions: { mode: "ask", rules: [] },
-  confirmations: [],
+  approvals: [],
   questions: [],
   suggestions: [
     "Map the API and list what needs a login",
@@ -71,6 +95,31 @@ const newState = (): ConversationState => ({
     "Explain the last failed request",
   ],
 })
+
+const newestPlan = (messages: readonly Message[]): Plan | undefined =>
+  messages
+    .flatMap(({ parts }) => parts)
+    .flatMap((part) => (part.kind === "plan" ? [part.plan] : []))
+    .at(-1)
+
+const approvedSteps = (plan: Plan, steps: readonly ApprovedStep[]) =>
+  steps.map(({ id, text, requests, targets }, index): PlanStep => {
+    const old = plan.steps.find((step) => step.id === id)
+    const isSame =
+      old?.text.untrusted_content === text &&
+      old.requests === requests &&
+      targets.join("\n") ===
+        old.targets.map((target) => target.untrusted_content).join("\n")
+    return {
+      id: id ?? `added-${index}`,
+      text: u(text),
+      state: "waiting",
+      note: null,
+      requests,
+      targets: targets.map(u),
+      origin: !old ? "added_by_person" : isSame ? "agent" : "changed_by_person",
+    }
+  })
 
 /** Creates the chat. The first conversation is open. */
 export function createMemoryChat({
@@ -86,6 +135,7 @@ export function createMemoryChat({
   const modelListeners = new Set<() => void>()
   const log: string[] = []
   let models = MODELS
+  let unplaced: ApprovalSample["approval"][] = []
   let counter = 1_000_000
   const next = () => (counter += 1)
 
@@ -111,7 +161,8 @@ export function createMemoryChat({
         {
           id: "rul_1",
           words: "Replay GET requests to api.sample.test below /v1/orders/.",
-          holder: "Rawbyte agent",
+          holder: u("Rawbyte agent"),
+          targets: [],
           created: Date.now(),
           ends: null,
           uses: 3,
@@ -218,13 +269,54 @@ export function createMemoryChat({
     return found.id
   }
 
+  const settle = (
+    id: string,
+    answer: Decision["answer"],
+    detail: string | null
+  ) => {
+    const isOther = (one: { id: string }) => one.id !== id
+    const asked = [
+      ...unplaced,
+      ...[...kept.values()].flatMap(({ state }) => state.approvals),
+    ].find((one) => one.id === id)
+    unplaced = unplaced.filter(isOther)
+    tellHistory()
+    for (const { id: holder, state } of kept.values()) {
+      if (state.approvals.every(isOther)) continue
+      setState(holder, { approvals: state.approvals.filter(isOther) })
+      decide(holder, { sentence: asked?.sentence ?? "", answer, detail })
+    }
+  }
+  const approvals = createMemoryApprovals(({ approval }, answer) => {
+    const { choice } = answer
+    log.push(
+      `approval ${approval.id} ${JSON.stringify("message" in answer ? { choice, message: answer.message } : { choice })}`
+    )
+    settle(
+      approval.id,
+      choice === "deny"
+        ? "declined"
+        : choice === "once"
+          ? "allowed_once"
+          : "allowed_kind",
+      "message" in answer ? answer.message : null
+    )
+  })
+
   const source: MemoryChat = {
     log,
-    confirm: (confirmation) => {
-      const id = current()
-      setState(id, {
-        confirmations: [...get(id).state.confirmations, confirmation],
-      })
+    sent: [],
+    previewed: [],
+    approvals,
+    confirm: (sample, place = "open") => {
+      approvals.add(sample)
+      if (place === "none") {
+        unplaced = [...unplaced, sample.approval]
+        tellHistory()
+        return
+      }
+      const id = order()[place === "open" ? 0 : 1]?.id ?? current()
+      setState(id, { approvals: [...get(id).state.approvals, sample.approval] })
     },
     ask: (question) => {
       const id = current()
@@ -237,6 +329,36 @@ export function createMemoryChat({
     },
     stream: (text, size, every = PIECE_EVERY_MS) =>
       stream(current(), text, size, every),
+    propose: (plan) => {
+      const id = current()
+      const { messages } = get(id)
+      const same = messages.find(({ parts }) =>
+        parts.some(
+          (part) => part.kind === "plan" && part.plan.version === plan.version
+        )
+      )
+      if (same) {
+        const parts = same.parts.map((part) =>
+          part.kind === "plan" ? { ...part, plan } : part
+        )
+        put(id, { ...same, parts })
+        return
+      }
+      for (const one of messages) {
+        const parts = one.parts.map((part) =>
+          part.kind === "plan" && part.plan.state === "waiting"
+            ? { ...part, plan: { ...part.plan, state: "replaced" as const } }
+            : part
+        )
+        if (one.parts.some(({ kind }) => kind === "plan"))
+          put(id, { ...one, parts })
+      }
+      put(id, message(next(), "agent", [{ kind: "plan", id: "p", plan }]))
+    },
+    expire: (id) => {
+      approvals.end(id)
+      settle(id, "expired", null)
+    },
     close: (reason) => tell(current(), { kind: "closed", reason }),
 
     conversations: async ({ text, cursor }) => {
@@ -262,7 +384,7 @@ export function createMemoryChat({
               updated,
               messages: messages.length,
               activity:
-                state.confirmations.length + state.questions.length > 0
+                state.approvals.length + state.questions.length > 0
                   ? "waiting"
                   : state.run.kind === "idle"
                     ? "idle"
@@ -331,6 +453,7 @@ export function createMemoryChat({
     send: async (id, draft) => {
       const { state } = get(id)
       if (draft.text === "fail") throw new Error("The engine is busy.")
+      source.sent.push(draft)
       if (state.run.kind !== "idle") {
         const queued = { id: `que_${next()}`, ...draft }
         setState(id, { queue: [...state.queue, queued] })
@@ -376,8 +499,14 @@ export function createMemoryChat({
     },
 
     answerPlan: async (id, version, answer) => {
-      log.push(`plan ${version} ${answer.approve}`)
       const { messages } = get(id)
+      if (version !== newestPlan(messages)?.version) {
+        throw new ChatError(
+          "The agent has written a newer plan.",
+          "Read it and decide again."
+        )
+      }
+      log.push(`plan ${version} ${JSON.stringify(answer)}`)
       for (const one of messages) {
         const parts = one.parts.map((part) =>
           part.kind === "plan" && part.plan.version === version
@@ -385,6 +514,10 @@ export function createMemoryChat({
                 ...part,
                 plan: {
                   ...part.plan,
+                  ...(answer.approve && {
+                    steps: approvedSteps(part.plan, answer.steps),
+                    budget: answer.budget,
+                  }),
                   state: answer.approve
                     ? ("approved" as const)
                     : ("declined" as const),
@@ -397,27 +530,26 @@ export function createMemoryChat({
       }
       return Promise.resolve()
     },
-    answerConfirmation: async (id, answer) => {
-      const { id: holder, state } = holderOf(({ confirmations }) =>
-        confirmations.some((one) => one.id === id)
-      )
-      log.push(`confirmation ${id} ${JSON.stringify(answer)}`)
-      const asked = state.confirmations.find((one) => one.id === id)
-      setState(holder, {
-        confirmations: state.confirmations.filter((one) => one.id !== id),
-      })
-      decide(holder, {
-        sentence: asked?.sentence ?? "",
-        answer:
-          answer.choice === "once"
-            ? "allowed_once"
-            : answer.choice === "kind"
-              ? "allowed_kind"
-              : "declined",
-        detail: answer.choice === "decline" ? answer.message : null,
-      })
-      return Promise.resolve()
-    },
+    waiting: async () =>
+      Promise.resolve([
+        ...unplaced.map((value): WaitingItem => ({
+          conversation: null,
+          asks: { kind: "approval", value },
+        })),
+        ...order().flatMap(({ id, state }): WaitingItem[] => {
+          const conversation = { id, title: state.title }
+          return [
+            ...state.approvals.map((value) => ({
+              conversation,
+              asks: { kind: "approval" as const, value },
+            })),
+            ...state.questions.map((value) => ({
+              conversation,
+              asks: { kind: "question" as const, value },
+            })),
+          ]
+        }),
+      ]),
     answerQuestion: async (id, answer) => {
       const { id: holder, state } = holderOf(({ questions }) =>
         questions.some((one) => one.id === id)
@@ -447,15 +579,28 @@ export function createMemoryChat({
           label.untrusted_content.toLowerCase().includes(text.toLowerCase())
         )
       ),
-    preview: async (_, draft) =>
-      Promise.resolve({
+    chooseFiles: async () => {
+      log.push("choose files")
+      return Promise.resolve({
+        files: CHOSEN_FILES,
+        largest_bytes: 10_485_760,
+      })
+    },
+    preview: async (_, draft) => {
+      source.previewed = draft.attachments.map(({ part }) => part ?? null)
+      return Promise.resolve({
         destination: "api.sample.test",
         is_local: false,
         tokens: 1_840,
         sections: [
-          { title: "Your message", text: u(draft.text), removed: [] },
-          ...draft.attachments.map(({ label }) => ({
-            title: "Attached from the project",
+          ...(draft.text === ""
+            ? []
+            : [{ title: "Your message", text: u(draft.text), removed: [] }]),
+          ...draft.attachments.map(({ kind, label }) => ({
+            title:
+              kind === "disk_file"
+                ? "File from this computer"
+                : "Attached from the project",
             text: u(
               `${label.untrusted_content} HTTP/1.1\nHost: api.sample.test\nAuthorization: [removed: bearer token]\nCookie: [removed: cookie]`
             ),
@@ -465,7 +610,8 @@ export function createMemoryChat({
             ],
           })),
         ],
-      }),
+      })
+    },
     removeContext: async (id, item) => {
       const { usage } = get(id).state
       if (usage) {

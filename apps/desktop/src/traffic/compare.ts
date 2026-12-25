@@ -1,12 +1,11 @@
 /** Finds what differs between two exchanges. */
 import type { MessageOutput } from "@rawbyte/protocol"
 
+import { COMPARED_BYTES, firstDifference } from "@/comparison/bytes"
+
 import { type Header, readHead } from "./format/head.ts"
 import { readBytes, storedDocument } from "./message-document.ts"
 import type { SideInput, TrafficRow, TrafficSource } from "./source.ts"
-
-/** Largest part of each body that is compared, in bytes. */
-export const COMPARED_BYTES = 4_194_304
 
 /** Two bodies that are not the same. */
 type BodyDifference = {
@@ -64,18 +63,6 @@ export function headerDifferences(
       name,
       values: [left.get(name) ?? null, right.get(name) ?? null],
     }))
-}
-
-/** Returns the first place where two byte strings differ, or null when they are equal. */
-export function firstDifference(
-  first: Uint8Array,
-  second: Uint8Array
-): number | null {
-  const shorter = Math.min(first.length, second.length)
-  for (let index = 0; index < shorter; index += 1) {
-    if (first[index] !== second[index]) return index
-  }
-  return first.length === second.length ? null : shorter
 }
 
 const fieldsOf = ({ traffic, status }: TrafficRow) => {

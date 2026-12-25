@@ -5,16 +5,19 @@ import { ActionContext } from "@/actions/action-context"
 import { unavailableReason } from "@/actions/availability"
 import { defaultBindings } from "@/actions/bindings"
 import { ScreenActions } from "@/actions/screen-actions"
-import { ENGINE_STATUS } from "@/engine/status"
 
 import { AI_SAMPLES } from "./agent/ai-samples"
+import { APPROVAL_SAMPLES } from "./approval/approval-samples"
 import { COMPONENT_SAMPLES } from "./component-samples"
+import { DECODER_SAMPLES } from "./decoder/decoder-samples"
 import { STATE_SAMPLES } from "./state-samples"
 
 const SAMPLES: Readonly<Record<string, () => React.ReactNode>> = {
   ...COMPONENT_SAMPLES,
   ...AI_SAMPLES,
+  ...APPROVAL_SAMPLES,
   ...STATE_SAMPLES,
+  ...DECODER_SAMPLES,
 }
 
 const ACTIONS_WITHOUT_EFFECT: React.ContextType<typeof ActionContext> = {
@@ -24,10 +27,10 @@ const ACTIONS_WITHOUT_EFFECT: React.ContextType<typeof ActionContext> = {
   run: () => undefined,
   reasonFor: (id) =>
     unavailableReason(id, {
-      engine: ENGINE_STATUS,
+      engine: "disconnected",
       tabs: 1,
       panes: 1,
-      hasRoomForRailLabels: true,
+      hasRoomForRail: true,
     }) ?? undefined,
   shortcutFor: () => undefined,
 }
@@ -64,15 +67,23 @@ export default function Gallery() {
                 <Sample />
               </div>
             ) : (
-              <ul className="columns-3xs gap-4 text-xs/5">
-                {Object.keys(SAMPLES).map((sample) => (
-                  <li key={sample}>
-                    <a className="underline" href={`#gallery/${sample}`}>
-                      {sample}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <p className="mb-4 text-sm">
+                  <a className="underline" href="?lab#lab?ask=1">
+                    Open the app with made-up data and a button for each
+                    question
+                  </a>
+                </p>
+                <ul className="columns-3xs gap-4 text-xs/5">
+                  {Object.keys(SAMPLES).map((sample) => (
+                    <li key={sample}>
+                      <a className="underline" href={`#gallery/${sample}`}>
+                        {sample}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         </main>

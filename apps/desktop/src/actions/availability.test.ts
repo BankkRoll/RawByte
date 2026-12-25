@@ -7,7 +7,7 @@ const situation: Situation = {
   engine: "disconnected",
   tabs: 2,
   panes: 2,
-  hasRoomForRailLabels: true,
+  hasRoomForRail: true,
 }
 
 it("gives a reason for every action that needs the missing engine", () => {
@@ -39,9 +39,9 @@ it("explains limits of tabs, panes and width", () => {
     unavailableReason("tabs.splitDown", { ...situation, panes: 4 })
   ).toMatch(/4 panes/)
   expect(
-    unavailableReason("view.railLabels", {
+    unavailableReason("view.railHidden", {
       ...situation,
-      hasRoomForRailLabels: false,
+      hasRoomForRail: false,
     })
   ).toMatch(/narrow/)
 })

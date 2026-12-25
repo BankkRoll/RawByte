@@ -90,13 +90,15 @@ export function acceptance(now: Date): Acceptance {
 }
 
 /**
- * Makes one short line out of a name. Characters that are invisible or change the direction of text
- * are removed, because the name is shown and becomes part of requests.
+ * Makes one short line out of a name.
+ *
+ * SECURITY: the name becomes part of a prompt. Characters that are invisible or change the direction
+ * of text could hide words in it from the person, so they are removed.
  */
 export function cleanName(text: string): string {
   const line = text
+    .replace(/[\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, "")
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ")
-    .replace(/[\p{Cf}\p{Co}\p{Cs}]/gu, "")
     .trim()
   return Array.from(line).slice(0, MAX_NAME).join("").trim()
 }

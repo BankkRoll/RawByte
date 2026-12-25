@@ -392,11 +392,23 @@ export const LAYOUTS: Readonly<
   decoder: [
     {
       id: "decoder",
-      actions: ["decoder.addStep", "decoder.detect", "decoder.save"],
-      layout: column(
-        [30, pane("decoderInput")],
-        [40, pane("decoderSteps", { action: "decoder.addStep" })],
-        [30, pane("decoderOutput")]
+      actions: [
+        "decoder.addStep",
+        "decoder.detect",
+        "decoder.swap",
+        "decoder.compare",
+        "decoder.save",
+        "decoder.openChain",
+      ],
+      layout: row(
+        [
+          55,
+          column(
+            [32, pane("decoderInput")],
+            [68, pane("decoderSteps", { action: "decoder.addStep" })]
+          ),
+        ],
+        [45, pane("decoderOutput")]
       ),
     },
   ],

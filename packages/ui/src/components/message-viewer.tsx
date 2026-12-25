@@ -52,6 +52,14 @@ type MessageViewerProps = {
   currentMatch?: number | null
   /** Receives the exact selected bytes when the person copies. */
   onCopy?: (bytes: Uint8Array) => void
+  /**
+   * Receives a way to read the exact selected bytes and their place, counted from the start of the
+   * message. Both are null when nothing is selected.
+   */
+  onSelect?: (
+    read: (() => Uint8Array) | null,
+    place: { offset: number; length: number } | null
+  ) => void
 }
 
 const NO_MARKS: readonly Mark[] = []
@@ -68,6 +76,7 @@ export function MessageViewer({
   matches = NO_MARKS,
   currentMatch = null,
   onCopy,
+  onSelect,
 }: MessageViewerProps) {
   const rulerRef = React.useRef<HTMLSpanElement>(null)
   const [charWidth, setCharWidth] = React.useState(7.2)
@@ -122,6 +131,18 @@ export function MessageViewer({
 
   const from = selection ? Math.min(selection.anchor, selection.focus) : 0
   const to = selection ? Math.max(selection.anchor, selection.focus) : 0
+
+  const tellSelection = React.useEffectEvent((isGone: boolean) => {
+    if (isGone || from === to) onSelect?.(null, null)
+    else {
+      onSelect?.(() => message.bytes.slice(from, to), {
+        offset: base + from,
+        length: to - from,
+      })
+    }
+  })
+  React.useEffect(() => tellSelection(false), [message, from, to])
+  React.useEffect(() => () => tellSelection(true), [])
 
   const offsetAt = (x: number, y: number): number | null => {
     const element = ref.current

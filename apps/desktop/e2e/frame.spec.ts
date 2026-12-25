@@ -114,11 +114,72 @@ test("the frame has its exact sizes", async ({ page, open }) => {
     width: 200,
     height: 830,
   })
-  await runFromPalette(page, en["action.view.railLabels"])
-  await expect.poll(() => widthOf(rail(page))).toBe(48)
-  await page.keyboard.press("Control+b")
-  await expect(rail(page)).toBeHidden()
 })
+
+test("the sidebar collapses to icons and its button crosses the line", async ({
+  page,
+  open,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open()
+  const button = page.getByRole("button", {
+    name: en["action.view.rail"],
+    exact: true,
+  })
+  const project = rail(page).getByRole("button", { name: /^Project: / })
+  const rightOf = async () => {
+    const { x, width } = await boxOf(button)
+    return x + width
+  }
+  expect(await rightOf()).toBe(192)
+  await expect(button).toHaveAttribute("aria-expanded", "true")
+  expect(await boxOf(project)).toMatchObject({ x: 0, y: 44, height: 35 })
+  await expect(topBar(page).getByText(en["topBar.noProject"])).toBeHidden()
+
+  await button.focus()
+  await page.keyboard.press("Enter")
+  await expect.poll(() => widthOf(rail(page))).toBe(48)
+  expect((await boxOf(button)).x).toBe(52)
+  await expect(button).toBeFocused()
+  await expect(button).toHaveAttribute("aria-expanded", "false")
+  expect(await audit(page)).toEqual([])
+  await project.click()
+  await expect(
+    page.getByRole("menuitem", { name: en["topBar.projectHome"] })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+
+  await page.keyboard.press("Control+b")
+  await expect.poll(() => widthOf(rail(page))).toBe(200)
+
+  await runFromPalette(page, en["action.view.railHidden"])
+  await expect(rail(page)).toBeHidden()
+  await expect(topBar(page).getByText(en["topBar.noProject"])).toBeVisible()
+  await page.keyboard.press("Control+b")
+  await expect(rail(page)).toBeVisible()
+})
+
+for (const { width, closed } of [
+  { width: 1000, closed: 48 },
+  { width: 480, closed: null },
+]) {
+  test(`without room for names, the sidebar opens over the workspace at ${width}`, async ({
+    page,
+    open,
+  }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await open()
+    const workspace = await boxOf(page.getByRole("main"))
+    await page.keyboard.press("Control+b")
+    await expect.poll(() => widthOf(rail(page))).toBe(200)
+    expect(await boxOf(page.getByRole("main"))).toEqual(workspace)
+    expect(await measure(page)).toEqual([])
+    expect(await audit(page)).toEqual([])
+    await page.keyboard.press("Escape")
+    if (closed) await expect.poll(() => widthOf(rail(page))).toBe(closed)
+    else await expect(rail(page)).toBeHidden()
+  })
+}
 
 test("the side panel follows the window width", async ({ page, open }) => {
   await page.setViewportSize({ width: 1920, height: 900 })

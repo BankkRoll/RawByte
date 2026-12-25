@@ -8,6 +8,7 @@ import {
 } from "@rawbyte/ui/components/tabs"
 
 import { AgentPane } from "@/agent/agent-pane"
+import type { OpenSettings } from "@/agent/open-settings"
 import { t } from "@/messages"
 import { EmptyState } from "@/states/screen-states"
 
@@ -22,13 +23,12 @@ export function RightPanel({
   view,
   onViewChange,
   onClose,
-  onOpenModels,
+  onOpenSettings,
 }: {
   view: PanelView
   onViewChange: (view: PanelView) => void
   onClose: () => void
-  /** Opens the settings for models. */
-  onOpenModels: () => void
+  onOpenSettings: OpenSettings
 }) {
   return (
     <aside aria-label={t("panel.label")} className="h-full min-w-0 bg-sidebar">
@@ -61,7 +61,7 @@ export function RightPanel({
         {PANEL_VIEWS.map((id) => (
           <TabsContent key={id} value={id} className="flex min-h-0">
             {id === "agent" ? (
-              <AgentPane isPanel onSettings={onOpenModels} />
+              <AgentPane isPanel onSettings={onOpenSettings} />
             ) : (
               <EmptyState
                 title={t(`panel.${id}Title`)}

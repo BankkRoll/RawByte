@@ -109,9 +109,13 @@ export function modelFacts(model: Model): string[] {
   ].filter((fact) => typeof fact === "string")
 }
 
-/** Reads a whole number from 1 to a limit, or returns null. */
-export function readCount(text: string, most: number): number | null {
+/** Reads a whole number between two limits, or returns null. */
+export function readCount(
+  text: string,
+  most: number,
+  least = 1
+): number | null {
   if (!/^\d{1,9}$/.test(text.trim())) return null
   const count = Number.parseInt(text, 10)
-  return count >= 1 && count <= most ? count : null
+  return count >= least && count <= most ? count : null
 }

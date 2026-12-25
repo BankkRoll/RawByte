@@ -2,14 +2,39 @@
 import * as React from "react"
 
 import { useScreenActions } from "@/actions/action-context"
+import { webviewStore } from "@/welcome/store"
 
-import type { ChatSource, ConversationId, MessageDraft } from "./source"
+import { Announcements, Announcer } from "./announcements"
+import { attachmentKey } from "./attachment-key"
+import type { PlanDraft } from "./plan-draft"
+import { SharedMap } from "./shared-map"
+import type {
+  Attachment,
+  ChatSource,
+  ConversationId,
+  MessageDraft,
+  WaitingItem,
+} from "./source"
 
 /** A wish to move the focus, made before the screen may even be there. */
 export type FocusWish = {
-  target: "input" | "waiting"
+  target: "input" | "waiting" | "preview"
   /** Counts wishes, so that each one is granted once. */
   number: number
+}
+
+/** An unsent message without anything in it. */
+export const EMPTY_DRAFT: MessageDraft = { text: "", attachments: [] }
+
+/** Changes to a plan that are not approved yet. */
+export type KeptPlanDraft = {
+  /** The content that was changed, as `contentOf` names it. */
+  content: string
+  draft: PlanDraft
+  /** Each change in words, for the case that another plan arrives. */
+  words: readonly string[]
+  /** Changes to an earlier plan, which are not part of this one. */
+  lost: readonly string[]
 }
 
 /** What the panel, the full screen and the window share. */
@@ -19,12 +44,24 @@ export type AgentState = {
   openId: ConversationId | null
   open: (id: ConversationId | null) => void
   /** Unsent messages. They survive a change of the screen, but not the end of the app. */
-  drafts: Map<ConversationId, MessageDraft>
-  /** Conversations that wait for a person. */
-  waiting: number
+  drafts: SharedMap<ConversationId, MessageDraft>
+  planDrafts: SharedMap<ConversationId, KeptPlanDraft>
+  announcer: Announcer
+  /**
+   * Adds things to the unsent message of the open conversation and shows what would leave the
+   * computer. It sends nothing. Rejects when no conversation could be started.
+   */
+  askAbout: (attachments: readonly Attachment[]) => Promise<void>
+  /** Everything that waits for the person, in any conversation or in none. */
+  waitingItems: readonly WaitingItem[]
   wish: FocusWish | null
   /** Takes the wish back after it was granted. */
   grant: () => void
+  /** The screen that grants wishes: the one that was used or opened last. */
+  screen: string | null
+  /** Puts a screen first. */
+  enterScreen: (screen: string) => void
+  leaveScreen: (screen: string) => void
 }
 
 const AgentContext = React.createContext<AgentState | null>(null)
@@ -68,9 +105,22 @@ function ConnectedAgent({
 }) {
   // Undefined until the history says which conversation was the last one.
   const [chosen, setChosen] = React.useState<ConversationId | null>()
-  const [waiting, setWaiting] = React.useState<readonly ConversationId[]>([])
+  const [waiting, setWaiting] = React.useState<readonly WaitingItem[]>([])
   const [wish, setWish] = React.useState<FocusWish | null>(null)
-  const [drafts] = React.useState(() => new Map<ConversationId, MessageDraft>())
+  const [screens, setScreens] = React.useState<readonly string[]>([])
+  const [shared] = React.useState(() => ({
+    drafts: new SharedMap<ConversationId, MessageDraft>(),
+    planDrafts: new SharedMap<ConversationId, KeptPlanDraft>(),
+    announcer: new Announcer(),
+    enterScreen: (screen: string) =>
+      setScreens((old) =>
+        old.at(-1) === screen
+          ? old
+          : [...old.filter((other) => other !== screen), screen]
+      ),
+    leaveScreen: (screen: string) =>
+      setScreens((old) => old.filter((other) => other !== screen)),
+  }))
 
   React.useEffect(() => {
     let isCurrent = true
@@ -81,16 +131,16 @@ function ConnectedAgent({
           setChosen((old) =>
             old === undefined ? (conversations[0]?.id ?? null) : old
           )
-          setWaiting(
-            conversations
-              .filter(({ activity }) => activity === "waiting")
-              .map(({ id }) => id)
-          )
         },
-        // The history shows the reason. Here it only means that nothing is known to wait.
-        () => {
-          if (isCurrent) setWaiting([])
-        }
+        // The history shows the reason.
+        () => undefined
+      )
+      source.waiting().then(
+        (items) => {
+          if (isCurrent) setWaiting(items)
+        },
+        // The last answer stays. An entry that is gone says so when somebody opens it.
+        () => undefined
       )
     }
     read()
@@ -101,33 +151,65 @@ function ConnectedAgent({
     }
   }, [source])
 
-  const show = (target: FocusWish["target"]) => {
-    setWish((old) => ({ target, number: (old?.number ?? 0) + 1 }))
-    onShow()
-  }
+  const show = React.useCallback(
+    (target: FocusWish["target"]) => {
+      setWish((old) => ({ target, number: (old?.number ?? 0) + 1 }))
+      onShow()
+    },
+    [onShow]
+  )
   useScreenActions({
     "agent.ask": { run: () => show("input") },
     "agent.review": {
       run: () => {
-        const [first] = waiting
-        if (first && (!chosen || !waiting.includes(chosen))) setChosen(first)
+        const places = waiting.map(({ conversation }) => conversation?.id)
+        const first = places.find((id) => id !== undefined)
+        if (first && (!chosen || !places.includes(chosen))) setChosen(first)
         show("waiting")
       },
     },
   })
 
+  const askAbout = React.useCallback(
+    async (attachments: readonly Attachment[]) => {
+      const { drafts } = shared
+      const id =
+        chosen ?? (await source.create(webviewStore.load().answers.mode))
+      const draft = drafts.get(id) ?? EMPTY_DRAFT
+      const known = new Set(draft.attachments.map(attachmentKey))
+      drafts.set(id, {
+        ...draft,
+        attachments: [
+          ...draft.attachments,
+          ...attachments.filter((one) => !known.has(attachmentKey(one))),
+        ],
+      })
+      setChosen(id)
+      show("preview")
+    },
+    [source, chosen, shared, show]
+  )
+
   const grant = React.useCallback(() => setWish(null), [])
+  const screen = screens.at(-1) ?? null
   const state = React.useMemo<AgentState>(
     () => ({
+      ...shared,
+      askAbout,
       source,
       openId: chosen ?? null,
       open: setChosen,
-      drafts,
-      waiting: waiting.length,
+      waitingItems: waiting,
       wish,
       grant,
+      screen,
     }),
-    [source, chosen, drafts, waiting, wish, grant]
+    [source, chosen, shared, askAbout, waiting, wish, grant, screen]
   )
-  return <AgentContext value={state}>{children}</AgentContext>
+  return (
+    <AgentContext value={state}>
+      {children}
+      <Announcements announcer={shared.announcer} />
+    </AgentContext>
+  )
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { ScreenActions } from "@/actions/screen-actions"
+import { firstDifference } from "@/comparison/bytes"
 
 import { annotateAll, ChangeHistory } from "./change-history"
-import { writeBytes } from "./clipboard"
+import { writeBytes } from "./copy/write-bytes"
 import {
   columnOfSort,
   DEFAULT_COLUMNS,
@@ -12,7 +13,7 @@ import {
   sortFieldOf,
   tableColumns,
 } from "./columns"
-import { compareExchanges, firstDifference, headerDifferences } from "./compare"
+import { compareExchanges, headerDifferences } from "./compare"
 import { namesIn } from "./dialogs/marks-dialog"
 import { findText } from "./find"
 import { bytesOf } from "./format/bytes"
@@ -180,6 +181,19 @@ describe("find", () => {
     )
     stop.abort(new Error("stopped"))
     await expect(search).rejects.toThrow("stopped")
+  })
+
+  it("gives other tasks a turn while it works", async () => {
+    let hadTurn = false
+    setTimeout(() => {
+      hadTurn = true
+    }, 0)
+    function* untilOthersRan() {
+      const end = performance.now() + 1_000
+      while (!hadTurn && performance.now() < end) yield
+      return hadTurn
+    }
+    expect(await runInSlices(untilOthersRan(), signal)).toBe(true)
   })
 })
 

@@ -33,7 +33,7 @@ export function PromptInput({
     <div
       data-slot="prompt-input"
       className={cn(
-        "flex min-w-0 flex-col border border-input bg-background has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
+        "@container/prompt flex w-full min-w-0 flex-col border border-input bg-background has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
         className
       )}
     >

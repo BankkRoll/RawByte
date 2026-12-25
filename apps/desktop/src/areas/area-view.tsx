@@ -9,14 +9,15 @@ import { Kbd } from "@rawbyte/ui/components/kbd"
 import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 
 import { useActions } from "@/actions/action-context"
+import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
-
-import { TrafficScreen } from "@/traffic/traffic-screen"
+import { LoadingState } from "@/states/screen-states"
 import { useTraffic } from "@/traffic/traffic-context"
 
 import { areaTitle } from "./areas"
 import { LAYOUTS, type PaneArea, type ViewId } from "./layouts"
 import { PaneTree } from "./pane-tree"
+import { DecoderScreen, TrafficScreen, usePreloadedScreens } from "./screens"
 import { Toolbar } from "./toolbar"
 
 /**
@@ -38,6 +39,8 @@ export function AreaView({
   const name = t(areaTitle(area))
   const panelId = React.useId()
   const traffic = useTraffic()
+  const decoder = useDecoder()
+  usePreloadedScreens()
   const hasTraffic = traffic !== null && current.id === "history"
 
   return (
@@ -74,15 +77,23 @@ export function AreaView({
         aria-label={views.length > 1 ? t(`view.${current.id}`) : undefined}
         className="min-h-0 flex-1"
       >
-        {hasTraffic ? (
-          <TrafficScreen traffic={traffic} />
-        ) : (
-          <PaneTree
-            key={current.id}
-            spec={current.layout}
-            name={t(`view.${current.id}`)}
-          />
-        )}
+        <React.Suspense fallback={<LoadingState name={name} />}>
+          {hasTraffic ? (
+            <TrafficScreen traffic={traffic} />
+          ) : decoder !== null && current.id === "decoder" ? (
+            <DecoderScreen
+              store={decoder}
+              layout={current.layout}
+              name={t("view.decoder")}
+            />
+          ) : (
+            <PaneTree
+              key={current.id}
+              spec={current.layout}
+              name={t(`view.${current.id}`)}
+            />
+          )}
+        </React.Suspense>
       </div>
     </div>
   )

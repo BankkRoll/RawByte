@@ -2,7 +2,7 @@ import * as React from "react"
 
 import { a } from "@/messages/agent"
 
-import type { ChatSource, EvidenceLink } from "./source.ts"
+import { ChatError, type ChatSource, type EvidenceLink } from "./source.ts"
 
 /** What every part of the chat can do. */
 export type Chat = {
@@ -12,6 +12,8 @@ export type Chat = {
   /** Asks the person before an address opens outside. */
   askAddress: (address: string) => void
   openEvidence: (link: EvidenceLink) => void
+  /** Lets a screen reader say the result of what the person just did. */
+  say: (text: string) => void
 }
 
 /** Shares the source and the common actions with every part of the chat. */
@@ -28,9 +30,12 @@ export function useChat(): Chat {
   return chat
 }
 
-/** Returns the reason of a failed call, ready to display. */
+/** Returns the reason of a failed call and what to do next, ready to display. */
 export function reasonOf(error: unknown): string {
-  return error instanceof Error && error.message !== ""
-    ? error.message
-    : a("chat.unknownError")
+  if (!(error instanceof Error) || error.message === "") {
+    return a("chat.unknownError")
+  }
+  return error instanceof ChatError && error.next !== null
+    ? `${error.message} ${error.next}`
+    : error.message
 }

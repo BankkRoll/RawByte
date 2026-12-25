@@ -7,6 +7,7 @@ import { ListChecksIcon } from "@phosphor-icons/react"
  * @param props.status The state in words, such as "Waiting for approval".
  * @param props.budget Most that the plan may use.
  * @param props.actions Buttons, only while a decision is open.
+ * @param props.notice Stands above the steps, such as that they have changed.
  */
 export function Plan({
   title,
@@ -14,6 +15,7 @@ export function Plan({
   status,
   budget,
   actions,
+  notice,
   children,
 }: {
   title: React.ReactNode
@@ -21,6 +23,7 @@ export function Plan({
   status: React.ReactNode
   budget: React.ReactNode
   actions?: React.ReactNode
+  notice?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -37,6 +40,7 @@ export function Plan({
           {version}
         </span>
       </header>
+      {notice}
       <div className="py-1">{children}</div>
       <footer className="flex flex-col gap-2 border-t px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

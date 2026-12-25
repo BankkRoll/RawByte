@@ -1,15 +1,10 @@
 /** Pages of the website that the app links to. They open in the browser of the system. */
 import { invoke, isTauri } from "@tauri-apps/api/core"
 
-/** The address of each page. The shell knows them by the same names. */
-export const PAGES = {
-  terms: "https://bankkroll.github.io/RawByte/terms/",
-  privacy: "https://bankkroll.github.io/RawByte/privacy/",
-  first_test: "https://bankkroll.github.io/RawByte/docs/start/first-test/",
-  https_capture:
-    "https://bankkroll.github.io/RawByte/docs/start/certificate-setup/",
-  connect_ai: "https://bankkroll.github.io/RawByte/docs/guides/connect-ai/",
-} as const
+import pages from "./pages.json" with { type: "json" }
+
+/** The address of each page. The shell reads the same file and knows them by the same names. */
+export const PAGES = pages
 
 /** Names one page. */
 export type PageName = keyof typeof PAGES

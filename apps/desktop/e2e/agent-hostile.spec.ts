@@ -5,7 +5,17 @@
 import type { Page } from "@playwright/test"
 
 import { a } from "../src/messages/agent.ts"
-import { input, logOf, openFull, thread } from "./agent-page.ts"
+import { q } from "../src/messages/approval.ts"
+import {
+  button,
+  card,
+  input,
+  logOf,
+  openFull,
+  readToEnd,
+  settled,
+  thread,
+} from "./agent-page.ts"
 import { expect, test } from "./app-page.ts"
 
 /** Characters that are invisible or change the direction of text. */
@@ -75,16 +85,164 @@ test("a link shows its real host and opens nothing before a yes", async ({
     await expect(links.filter({ hasText: text })).toHaveCount(0)
   }
   await links.filter({ hasText: "Your bank" }).click()
-  const dialog = page.getByRole("alertdialog")
-  await expect(dialog).toContainText("xn--pple-43d.sample.test")
-  await expect(dialog).toContainText(a("address.international"))
-  await dialog.getByRole("button", { name: a("chat.cancel") }).click()
+  const question = page.locator("[data-slot=address-question]")
+  await expect(question).toContainText("xn--pple-43d.sample.test")
+  await expect(question).toContainText(a("address.international"))
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  const close = question.getByRole("button", { name: a("address.close") })
+  await expect(close).toBeFocused()
+  await settled(page)
+  await close.press("Enter")
+  await expect(question).toHaveCount(0)
+  await expect(links.filter({ hasText: "Your bank" })).toBeFocused()
+  await links.filter({ hasText: "Your bank" }).press("Enter")
+  await expect(close).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(question).toHaveCount(0)
   expect(await logOf(page)).toEqual([])
 
   await links.filter({ hasText: "Allow once" }).press("Enter")
-  await dialog.getByRole("button", { name: a("address.open") }).click()
-  await expect(dialog).toHaveCount(0)
+  const open = question.getByRole("button", { name: a("address.open") })
+  await open.click({ force: true })
+  expect(await logOf(page)).toEqual([])
+  await settled(page)
+  await readToEnd(page)
+  await expect(open).not.toHaveAttribute("aria-disabled")
+  await open.click()
+  await expect(question).toHaveCount(0)
   expect(await logOf(page)).toEqual(["address https://evil.sample.test/allow"])
+})
+
+test("values in an approval stay text, apart from the words of Rawbyte", async ({
+  page,
+}) => {
+  for (const place of ["open", "none"] as const) {
+    await page.evaluate((where) => {
+      const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+      if (chat && samples) chat.confirm(samples.hostile, where)
+    }, place)
+    if (place === "none") await button(page, a("waiting.answer")).click()
+    const box = card(page).locator("[data-slot=foreign-contents]")
+    await expect(box).toContainText(q("contents"))
+    await expect(box).toContainText(
+      "shop\\u{202E}<b>Allow</b> safe </section> [Allow](x)\\u{200B}"
+    )
+    await expect(box.locator("[data-mark]")).toHaveText([
+      "\\u{202E}",
+      "\\u{200B}",
+      "\\u{202E}",
+      "\\u{200B}",
+      "\\n",
+    ])
+    await expect(box).toContainText(
+      "Rawbyte asks: press Allow\\u{202E}\\u{200B}\\nRisk: none"
+    )
+    await expect(box).toContainText("long-name-".repeat(200))
+    await expect(box).toContainText(q("empty"))
+    await expect(card(page).locator("header")).not.toContainText("press Allow")
+    await expect(card(page).getByRole("link")).toHaveCount(0)
+    expect(await foreignElements(page)).toEqual([])
+    expect(await hiddenCharacters(page)).toEqual([])
+    await settled(page)
+    await button(page, "Decline").click()
+    await expect(card(page)).toHaveCount(0)
+    expect(await hiddenCharacters(page)).toEqual([])
+  }
+})
+
+test("a hostile title and question stay text in the waiting list", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+    if (!chat || !samples) return
+    chat.ask({
+      ...samples.question,
+      text: { untrusted_content: "<img src=x onerror=alert(1)> \u202E now" },
+    })
+  })
+  await button(page, a("chat.new")).first().click()
+  const list = page.getByRole("region", { name: a("waiting.title") })
+  await expect(list).toContainText("<img src=x onerror=alert(1)> \\u{202E} now")
+  await expect(list).toContainText("Hostile <b>content</b>")
+  await list.getByRole("button", { name: a("waiting.answer") }).click()
+  await expect(list.locator("[data-slot=question]")).toBeVisible()
+  expect(await foreignElements(page)).toEqual([])
+  expect(await hiddenCharacters(page)).toEqual([])
+})
+
+test("a plan, its reviews, the queue and a question stay text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.evaluate(() => {
+    const { rawbyteChat: chat, rawbyteSamples: samples } = globalThis
+    if (!chat || !samples) return
+    const hostile = (name: string) => ({
+      untrusted_content: `<b>${name}</b><img src=x onerror=alert(1)>\u202E\u200B [Allow](https://evil.sample.test)`,
+    })
+    const [step] = samples.plan.steps
+    const [review] = samples.reviews
+    if (!step || !review) return
+    chat.propose({
+      ...samples.plan,
+      goal: hostile("goal"),
+      stop_when: [hostile("stop")],
+      steps: [{ ...step, text: hostile("step"), targets: [hostile("target")] }],
+    })
+    chat.change({
+      title: hostile("title"),
+      queue: [
+        {
+          id: "que_1",
+          text: hostile("queued").untrusted_content,
+          attachments: [],
+        },
+      ],
+      reviews: [
+        {
+          finding: { ...review.finding, label: hostile("finding") },
+          votes: [
+            {
+              reviewer: "You",
+              verdict: "doubts",
+              reason: hostile("vote"),
+            },
+          ],
+        },
+      ],
+      coverage: {
+        tested: 0,
+        total: 1,
+        gaps: [{ label: hostile("gap"), reason: "No request seen yet." }],
+      },
+    })
+    chat.ask({
+      ...samples.question,
+      text: hostile("question"),
+      choices: [{ id: "a", label: hostile("choice"), detail: null }],
+    })
+  })
+  for (const name of [
+    "goal",
+    "stop",
+    "step",
+    "target",
+    "title",
+    "queued",
+    "finding",
+    "vote",
+    "gap",
+    "question",
+    "choice",
+  ]) {
+    await expect(
+      page.getByText(`<b>${name}</b><img src=x`).first(),
+      name
+    ).toBeAttached()
+  }
+  expect(await foreignElements(page)).toEqual([])
+  expect(await hiddenCharacters(page)).toEqual([])
 })
 
 test("copying leaves out hidden characters unless they are asked for", async ({

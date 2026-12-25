@@ -17,6 +17,8 @@ import { reasonOf } from "./chat-context"
 import { ConversationView } from "./conversation-view"
 import { History } from "./history"
 import { AI_LABELS } from "./labels"
+import type { OpenSettings } from "./open-settings"
+import { WaitingList } from "./waiting-list"
 
 /** From these widths on, in CSS pixels, there is room for more than the conversation. */
 const ROOM = { history: 900, overview: 1_200 } as const
@@ -25,7 +27,7 @@ const ROOM = { history: 900, overview: 1_200 } as const
  * The history, one conversation and the overview of its run.
  *
  * @param props.isPanel Whether it is in the side panel, from where the center can be opened.
- * @param props.onSettings Opens the settings for models and limits.
+ * @param props.onSettings Opens a group of the settings.
  */
 export default function AgentView({
   agent,
@@ -34,7 +36,7 @@ export default function AgentView({
 }: {
   agent: AgentState
   isPanel: boolean
-  onSettings: () => void
+  onSettings: OpenSettings
 }) {
   const { run } = useActions()
   const [ref, size] = useElementSize<HTMLDivElement>()
@@ -77,45 +79,48 @@ export default function AgentView({
         )}
         {size !== null && (
           <div
-            className="min-h-0 min-w-0 flex-1"
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
             inert={isHistoryOpen && !isHistoryBeside}
           >
-            {openId === null ? (
-              <EmptyState
-                title={a("empty.title")}
-                description={a("empty.text")}
-                action={
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button disabled={isCreating} onClick={create}>
-                      {a("chat.new")}
-                    </Button>
-                    {!isHistoryBeside && (
-                      <Button
-                        variant="outline"
-                        onClick={() => setIsHistoryOpen(true)}
-                      >
-                        {a("history.open")}
+            <WaitingList agent={agent} />
+            <div className="min-h-0 flex-1">
+              {openId === null ? (
+                <EmptyState
+                  title={a("empty.title")}
+                  description={a("empty.text")}
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button disabled={isCreating} onClick={create}>
+                        {a("chat.new")}
                       </Button>
-                    )}
-                  </div>
-                }
-              />
-            ) : (
-              <ConversationView
-                key={openId}
-                agent={agent}
-                id={openId}
-                frame={{
-                  onShowHistory: isHistoryBeside
-                    ? undefined
-                    : () => setIsHistoryOpen(true),
-                  onOpenFull: isPanel ? () => run("go.agent") : undefined,
-                  hasOverview: width >= ROOM.overview,
-                  onNew: create,
-                  onSettings,
-                }}
-              />
-            )}
+                      {!isHistoryBeside && (
+                        <Button
+                          variant="outline"
+                          onClick={() => setIsHistoryOpen(true)}
+                        >
+                          {a("history.open")}
+                        </Button>
+                      )}
+                    </div>
+                  }
+                />
+              ) : (
+                <ConversationView
+                  key={openId}
+                  agent={agent}
+                  id={openId}
+                  frame={{
+                    onShowHistory: isHistoryBeside
+                      ? undefined
+                      : () => setIsHistoryOpen(true),
+                    onOpenFull: isPanel ? () => run("go.agent") : undefined,
+                    hasOverview: width >= ROOM.overview,
+                    onNew: create,
+                    onSettings,
+                  }}
+                />
+              )}
+            </div>
           </div>
         )}
         {isHistoryOpen && !isHistoryBeside && (

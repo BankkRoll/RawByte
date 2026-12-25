@@ -6,6 +6,7 @@ import * as React from "react"
 import { ChangeHistory } from "./change-history"
 import { type ChosenColumn, DEFAULT_COLUMNS } from "./columns"
 import { NO_SELECTION, type Selection } from "./selection"
+import { MessageSelection } from "./message-selection"
 import type { SideInput, TrafficSort, TrafficSource } from "./source"
 import { TrafficList } from "./traffic-list"
 
@@ -60,6 +61,8 @@ export type Traffic = {
   options: MessageOptions
   setOptions: React.Dispatch<React.SetStateAction<MessageOptions>>
   history: ChangeHistory
+  /** The bytes that are selected in a message. */
+  selectedBytes: MessageSelection
 }
 
 const TrafficContext = React.createContext<Traffic | null>(null)
@@ -107,6 +110,7 @@ function ConnectedTraffic({
     wantsFindFocus: false,
   })
   const [history] = React.useState(() => new ChangeHistory(source))
+  const [selectedBytes] = React.useState(() => new MessageSelection())
   const list = React.useMemo(
     () => new TrafficList(source, query, sort),
     [source, query, sort]
@@ -135,6 +139,7 @@ function ConnectedTraffic({
         options,
         setOptions,
         history,
+        selectedBytes,
       }}
     >
       {children}

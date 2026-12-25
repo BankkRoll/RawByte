@@ -12,7 +12,7 @@ import {
   ToggleGroupItem,
 } from "@rawbyte/ui/components/toggle-group"
 
-import { ENGINE_STATUS } from "@/engine/status"
+import { useEngineStatus } from "@/engine/status"
 import { t } from "@/messages"
 import { a } from "@/messages/agent"
 import { w } from "@/messages/welcome"
@@ -76,6 +76,7 @@ export function TermsStep({
           page="privacy"
           note={w("terms.version", { date: LEGAL.privacy })}
         />
+        <p className="text-xs/5 text-muted-foreground">{w("terms.license")}</p>
       </div>
       <Field data-invalid={isMissing}>
         <div className="flex items-start gap-2">
@@ -208,6 +209,7 @@ export function ModeStep({
 
 /** The answers once more, and links to the documentation. */
 export function ReadyStep({ answers }: { answers: Answers }) {
+  const engineStatus = useEngineStatus()
   const { appearance } = useAppearance()
   const rows = [
     [w("ready.name"), answers.name || w("ready.noName")],
@@ -231,15 +233,15 @@ export function ReadyStep({ answers }: { answers: Answers }) {
           </div>
         ))}
       </dl>
-      {ENGINE_STATUS === "disconnected" && (
+      {engineStatus === "disconnected" && (
         <p className="border border-l-2 border-l-warning p-3 text-xs/5">
           {t("engine.explanation")}
         </p>
       )}
       <div className="flex flex-col gap-2">
         <h2 className="text-xs/5 font-medium">{w("ready.docs")}</h2>
-        <PageLink page="first_test" />
         <PageLink page="https_capture" />
+        <PageLink page="first_test" />
         <PageLink page="connect_ai" />
       </div>
     </>

@@ -9,7 +9,6 @@ export const AI_LABELS: AiLabels = {
   conversation: a("ui.conversation"),
   table: a("ui.table"),
   jumpToEnd: a("ui.jumpToEnd"),
-  moreBelow: a("ui.moreBelow"),
   copy: a("ui.copy"),
   copied: a("ui.copied"),
   copiedWithoutHidden: (count) => a("ui.copiedWithoutHidden", { count }),

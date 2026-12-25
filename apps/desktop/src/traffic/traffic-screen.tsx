@@ -30,9 +30,11 @@ import { toast } from "sonner"
 import { useActions, useScreenActions } from "@/actions/action-context"
 import type { ActionId } from "@/actions/actions"
 import { CommandMenuItem } from "@/actions/command-menu-item"
+import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
 import { ErrorState, NoMatchState } from "@/states/screen-states"
 
+import { useAskAgent } from "./ask-agent"
 import { copyText } from "./clipboard"
 import { copyCurl } from "./copy/copy-request"
 import type { Shell } from "./copy/shell"
@@ -69,13 +71,14 @@ const MENU: readonly (readonly ActionId[])[] = [
     "traffic.export",
     "traffic.compare",
   ],
+  ["traffic.askAgent"],
 ]
 
 /** Shows the traffic of the open project. */
 export function TrafficScreen({ traffic }: { traffic: Traffic }) {
   const { source, list, query, setQuery, selection, setSelection } = traffic
   const { isPaused, setIsPaused, setOptions, history } = traffic
-  const { shortcutFor } = useActions()
+  const { run, shortcutFor } = useActions()
   const state = React.useSyncExternalStore(list.subscribe, list.getState)
   const [shown, setShown] = React.useState("table")
   const [dialog, setDialog] = React.useState<OpenDialog | null>(null)
@@ -95,6 +98,13 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
     (active === null ? undefined : selection.rows.get(active))
   // Without this, the inspector would empty itself when the row is scrolled far away.
   const lastActive = useLast(activeRow, active)
+
+  const { selectedBytes } = traffic
+  const decoder = useDecoder()
+  const hasBytes = React.useSyncExternalStore(
+    selectedBytes.subscribe,
+    selectedBytes.isSet
+  )
 
   const noRows = rows.length === 0 ? t("unavailable.noSelection") : undefined
   const notOne = rows.length === 1 ? undefined : t("unavailable.oneOnly")
@@ -122,7 +132,9 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
     tableRef.current?.scrollTo(0)
   }
 
+  const askAgent = useAskAgent(traffic, rows, lastActive)
   useScreenActions({
+    ...askAgent,
     "traffic.query": {
       run: () => {
         queryRef.current?.focus()
@@ -155,6 +167,19 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
     "traffic.group": missing,
     "traffic.toReplay": missing,
     "traffic.toFuzz": missing,
+    "message.toDecoder": {
+      run: () => {
+        const bytes = selectedBytes.read()
+        if (!bytes || !decoder) return
+        decoder.setInput(bytes)
+        run("go.decoder")
+      },
+      reason: !decoder
+        ? t("unavailable.engine")
+        : hasBytes
+          ? undefined
+          : t("unavailable.noBytes"),
+    },
     "message.find": {
       run: () => {
         setShown("inspector")

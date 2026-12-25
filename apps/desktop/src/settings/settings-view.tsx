@@ -8,15 +8,26 @@ import {
 import { cn } from "cn"
 
 import { t } from "@/messages"
+import { r } from "@/messages/removal"
+import { w } from "@/messages/welcome"
+import { PermissionSettings } from "@/permissions/permission-settings"
+import { RemovalSettings } from "@/removal/removal-settings"
 import { NoMatchState } from "@/states/screen-states"
 
 import { AppearanceSettings } from "./appearance-settings"
 import { SETTINGS_GROUPS, type SettingsGroup } from "./groups"
+import { NameSetting } from "./name-setting"
 import { ShortcutSettings } from "./shortcut-settings"
+
+/** The names of the settings that work without the engine, for the search. */
+const LOCAL_SETTINGS: Readonly<Partial<Record<SettingsGroup, string>>> = {
+  ai: w("ready.name"),
+  privacy: r("title"),
+}
 
 /** Whether a group's name or one of its settings contains the search text. */
 function matches(group: SettingsGroup, query: string): boolean {
-  const text = `${t(`settings.${group}`)} ${t(`settings.${group}.items`)}`
+  const text = `${t(`settings.${group}`)} ${t(`settings.${group}.items`)} ${LOCAL_SETTINGS[group] ?? ""}`
   return text.toLowerCase().includes(query.trim().toLowerCase())
 }
 
@@ -99,6 +110,22 @@ export default function SettingsView({
 function GroupContent({ group }: { group: SettingsGroup }) {
   if (group === "appearance") return <AppearanceSettings />
   if (group === "shortcuts") return <ShortcutSettings />
+  if (group === "permissions") return <PermissionSettings />
+  return (
+    <>
+      {group === "ai" && <NameSetting />}
+      {group === "privacy" && <RemovalSettings />}
+      <EngineSettings group={group} />
+    </>
+  )
+}
+
+/** What the engine stores for a group. */
+function EngineSettings({
+  group,
+}: {
+  group: Exclude<SettingsGroup, "appearance" | "shortcuts" | "permissions">
+}) {
   return (
     <div className="flex flex-col gap-2 py-4 text-xs/5">
       <h3 className="text-sm font-medium">{t("settings.needsEngineTitle")}</h3>

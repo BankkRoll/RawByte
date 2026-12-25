@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client"
 import "@rawbyte/ui/globals.css"
 
 import { App } from "@/app"
+import { engineDecoder } from "@/decoder/engine-source"
+import { engine } from "@/engine/client"
 import { AppearanceProvider } from "@/settings/appearance-context"
 import { WelcomeGate } from "@/welcome/welcome-gate"
 
@@ -18,6 +20,8 @@ const LabApp =
     ? null
     : React.lazy(() => import("@/gallery/lab-app"))
 
+const decoder = engine && engineDecoder(engine)
+
 /** Picks what the address asks for. */
 function Root() {
   const { hash } = window.location
@@ -26,7 +30,10 @@ function Root() {
   return (
     <WelcomeGate>
       {(destination) => (
-        <App startIn={destination === "ai_settings" ? "ai" : undefined} />
+        <App
+          decoder={decoder}
+          startIn={destination === "ai_settings" ? "ai" : undefined}
+        />
       )}
     </WelcomeGate>
   )

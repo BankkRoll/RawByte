@@ -205,8 +205,8 @@ function PaneFrame({
         {tab?.area === "agent" && (
           <AgentPane
             isPanel={false}
-            onSettings={() => {
-              onSettingsGroupChange("ai")
+            onSettings={(group) => {
+              onSettingsGroupChange(group)
               run("go.settings")
             }}
           />

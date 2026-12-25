@@ -1,3 +1,4 @@
+import * as React from "react"
 import { Button } from "@rawbyte/ui/components/button"
 import {
   Dialog,
@@ -7,23 +8,49 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@rawbyte/ui/components/dialog"
+import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 import { UntrustedText } from "@rawbyte/ui/components/untrusted-text"
 import { inert } from "@rawbyte/ui/lib/untrusted-text"
 
+import { COMPARED_BYTES } from "@/comparison/bytes"
+import {
+  type ComparedValue,
+  ValueComparison,
+} from "@/comparison/value-comparison"
 import { t } from "@/messages"
 import { ErrorState, LoadingState } from "@/states/screen-states"
 
-import {
-  COMPARED_BYTES,
-  type Comparison,
-  compareExchanges,
-  type Difference,
-} from "../compare"
+import { type Comparison, compareExchanges, type Difference } from "../compare"
 import { formatCount, formatSize } from "../formats"
-import type { TrafficRow, TrafficSource } from "../source"
+import { storedDocument } from "../message-document"
+import type { SideInput, TrafficRow, TrafficSource } from "../source"
 import { useLoaded } from "../use-loaded"
 
-/** Lists what differs between two exchanges. */
+const VIEWS = ["overview", "requestBody", "responseBody"] as const
+
+/** Reads a body without its compression, so that its content is what is compared. */
+function bodyValue(
+  source: TrafficSource,
+  { id }: TrafficRow,
+  side: SideInput,
+  name: string
+): ComparedValue {
+  return {
+    name,
+    read: async (length, signal) => {
+      const message = (await source.get(id, signal))[side]
+      return message === null
+        ? { bytes: new Uint8Array(), hasMore: false }
+        : storedDocument(source, id, side, message, true).readBody(
+            0,
+            length,
+            signal
+          )
+    },
+  }
+}
+
+/** Shows what differs between two exchanges: a list of all differences, and each body in detail. */
 export function CompareDialog({
   source,
   first,
@@ -35,30 +62,46 @@ export function CompareDialog({
   second: TrafficRow
   onClose: () => void
 }) {
-  const { value, error, retry } = useLoaded(
-    `${first.id} ${second.id}`,
-    (signal) => compareExchanges(source, first, second, signal)
-  )
+  const panelId = React.useId()
+  const [view, setView] = React.useState<(typeof VIEWS)[number]>("overview")
+  const side = view === "requestBody" ? "request" : "response"
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{t("compare.title")}</DialogTitle>
           <DialogDescription>{t("compare.description")}</DialogDescription>
         </DialogHeader>
-        <div className="h-80 min-w-0 overflow-auto border" tabIndex={0}>
-          {error !== null ? (
-            <ErrorState
-              title={t("inspector.failedTitle")}
-              reason={error}
-              code="traffic.compare"
-              isDataSafe
-              onRetry={retry}
-            />
-          ) : value ? (
-            <Differences comparison={value} />
+        <Tabs
+          value={view}
+          onValueChange={(value) => {
+            const next = VIEWS.find((known) => known === value)
+            if (next) setView(next)
+          }}
+        >
+          <TabsList aria-label={t("compare.views")}>
+            {VIEWS.map((known) => (
+              <TabsTrigger key={known} value={known} aria-controls={panelId}>
+                {t(`compare.${known}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-label={t(`compare.${view}`)}
+          className="h-[min(28rem,50dvh)] min-w-0 border"
+        >
+          {view === "overview" ? (
+            <Overview source={source} first={first} second={second} />
           ) : (
-            <LoadingState name={t("traffic.requests")} />
+            <ValueComparison
+              key={view}
+              id={`${first.id} ${second.id} ${view}`}
+              first={bodyValue(source, first, side, t("compare.first"))}
+              second={bodyValue(source, second, side, t("compare.second"))}
+            />
           )}
         </div>
         <DialogFooter>
@@ -66,6 +109,38 @@ export function CompareDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function Overview({
+  source,
+  first,
+  second,
+}: {
+  source: TrafficSource
+  first: TrafficRow
+  second: TrafficRow
+}) {
+  const { value, error, retry } = useLoaded(
+    `${first.id} ${second.id}`,
+    (signal) => compareExchanges(source, first, second, signal)
+  )
+  if (error !== null) {
+    return (
+      <ErrorState
+        title={t("inspector.failedTitle")}
+        reason={error}
+        code="traffic.compare"
+        isDataSafe
+        onRetry={retry}
+      />
+    )
+  }
+  if (!value) return <LoadingState name={t("traffic.requests")} />
+  return (
+    <div className="size-full overflow-auto" tabIndex={0}>
+      <Differences comparison={value} />
+    </div>
   )
 }
 

@@ -2,7 +2,12 @@ import * as React from "react"
 
 import { hasAccepted, type WelcomeState } from "./state"
 import { webviewStore, type WelcomeStore } from "./store"
-import { type Destination, Welcome } from "./welcome"
+import type { Destination } from "./welcome"
+
+// Every later start goes on without it, so it stays out of what the window loads first.
+const Welcome = React.lazy(async () => ({
+  default: (await import("./welcome")).Welcome,
+}))
 
 /**
  * Shows the first start until it is finished, and the app afterwards. When the terms or the privacy
@@ -28,17 +33,19 @@ export function WelcomeGate({
 
   if (destination) return children(destination)
   return (
-    <Welcome
-      state={state}
-      hasSaveFailed={hasSaveFailed}
-      onChange={(next: WelcomeState) => {
-        setState(next)
-        store.save(next).then(
-          () => setHasSaveFailed(false),
-          () => setHasSaveFailed(true)
-        )
-      }}
-      onDone={setDestination}
-    />
+    <React.Suspense fallback={null}>
+      <Welcome
+        state={state}
+        hasSaveFailed={hasSaveFailed}
+        onChange={(next: WelcomeState) => {
+          setState(next)
+          store.save(next).then(
+            () => setHasSaveFailed(false),
+            () => setHasSaveFailed(true)
+          )
+        }}
+        onDone={setDestination}
+      />
+    </React.Suspense>
   )
 }

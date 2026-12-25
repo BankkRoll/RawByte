@@ -1,3 +1,4 @@
+import type * as React from "react"
 import { cn } from "cn"
 
 import { CommandButton } from "@/actions/command-button"
@@ -14,8 +15,18 @@ const VISIBLE_FROM: Readonly<Record<Column["priority"], string>> = {
   4: "hidden @min-[960px]/pane:table-cell",
 }
 
-/** One pane with its title, its table header if it has one, and its empty state. */
-export function PaneView({ spec }: { spec: PaneSpec }) {
+/**
+ * One pane with its title, its table header if it has one, and its content.
+ *
+ * @param props.children Replaces the empty state.
+ */
+export function PaneView({
+  spec,
+  children,
+}: {
+  spec: PaneSpec
+  children?: React.ReactNode
+}) {
   const title = t(`pane.${spec.id}`)
   return (
     <section
@@ -28,15 +39,17 @@ export function PaneView({ spec }: { spec: PaneSpec }) {
       </h2>
       {spec.columns && <TableHeader columns={spec.columns} label={title} />}
       <div className="min-h-0 flex-1">
-        <EmptyState
-          title={spec.action ? t("state.empty") : title}
-          description={t(`empty.${spec.id}`)}
-          action={
-            spec.action && (
-              <CommandButton action={spec.action} variant="outline" />
-            )
-          }
-        />
+        {children ?? (
+          <EmptyState
+            title={spec.action ? t("state.empty") : title}
+            description={t(`empty.${spec.id}`)}
+            action={
+              spec.action && (
+                <CommandButton action={spec.action} variant="outline" />
+              )
+            }
+          />
+        )}
       </div>
     </section>
   )
