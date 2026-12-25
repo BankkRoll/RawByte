@@ -43,8 +43,8 @@ impl fmt::Display for SpecialRange {
 
 /// Finds the special range of an address, or `None` for an ordinary public address.
 ///
-/// IPv6 forms that carry an IPv4 address (mapped, compatible, NAT64 and 6to4) are judged by the
-/// IPv4 address inside, because that is where the traffic ends up.
+/// IPv6 forms that carry an IPv4 address are judged by the address inside, because that is where
+/// the traffic ends up. See [`carried_ipv4`].
 pub const fn special_range(address: IpAddr) -> Option<SpecialRange> {
     match address {
         IpAddr::V4(address) => special_v4(address),
@@ -74,13 +74,22 @@ const fn special_v4(address: Ipv4Addr) -> Option<SpecialRange> {
 }
 
 const fn special_v6(address: Ipv6Addr) -> Option<SpecialRange> {
-    match address.segments() {
-        [0, 0, 0, 0, 0, 0, 0, 1] => Some(SpecialRange::Loopback),
-        [0, 0, 0, 0, 0, 0 | 0xffff, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
-            special_v4(embedded(high, low))
+    let segments = address.segments();
+    if matches!(segments, [0, 0, 0, 0, 0, 0, 0, 1]) {
+        return Some(SpecialRange::Loopback);
+    }
+    if let Some(inside) = carried_ipv4(address) {
+        if let Some(range) = special_v4(inside) {
+            return Some(range);
         }
-        [0x2002, high, low, ..] => special_v4(embedded(high, low)),
-        [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254] => Some(SpecialRange::CloudMetadata),
+        if matches!(segments, [0, 0, 0, 0, 0, ..] | [0x64 | 0x2002, ..]) {
+            return None;
+        }
+    }
+    match segments {
+        [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254] | [0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254] => {
+            Some(SpecialRange::CloudMetadata)
+        }
         [0xfc00..=0xfdff, ..] => Some(SpecialRange::Private),
         [0xfe80..=0xfebf, ..] => Some(SpecialRange::LinkLocal),
         [0xff00..=0xffff, ..] => Some(SpecialRange::Multicast),
@@ -89,6 +98,21 @@ const fn special_v6(address: Ipv6Addr) -> Option<SpecialRange> {
         [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x3fff, 0..=0xfff, ..] => Some(SpecialRange::Reserved),
         [0x2000..=0x3fff, ..] => None,
         _ => Some(SpecialRange::Reserved),
+    }
+}
+
+/// The IPv4 address that an IPv6 address stands for, if it uses a known translation or tunnel
+/// form: mapped, compatible, translated, NAT64, 6to4 and ISATAP.
+///
+/// NOTE: a network may also use a private NAT64 prefix. It cannot be recognized from the address.
+pub const fn carried_ipv4(address: Ipv6Addr) -> Option<Ipv4Addr> {
+    match address.segments() {
+        [0, 0, 0, 0, 0, 0 | 0xffff, high, low]
+        | [0, 0, 0, 0, 0xffff, 0, high, low]
+        | [0x64, 0xff9b, 0, 0, 0, 0, high, low]
+        | [0x2002, high, low, ..]
+        | [_, _, _, _, 0 | 0x200, 0x5efe, high, low] => Some(embedded(high, low)),
+        _ => None,
     }
 }
 
@@ -120,6 +144,8 @@ mod tests {
             ("169.254.169.254", Some(R::CloudMetadata)),
             ("168.63.129.16", Some(R::CloudMetadata)),
             ("fd00:ec2::254", Some(R::CloudMetadata)),
+            ("fd20:ce::254", Some(R::CloudMetadata)),
+            ("fe80::5efe:8.8.8.8", Some(R::LinkLocal)),
             ("fd12::1", Some(R::Private)),
             ("fe80::1", Some(R::LinkLocal)),
             ("ff02::1", Some(R::Multicast)),
@@ -134,12 +160,50 @@ mod tests {
     }
 
     #[test]
+    fn covers_the_special_purpose_registries() {
+        for text in [
+            "192.0.0.8",
+            "192.0.0.192",
+            "192.0.2.1",
+            "192.88.99.1",
+            "198.19.255.255",
+            "198.51.100.1",
+            "203.0.113.1",
+            "240.0.0.1",
+            "64:ff9b:1::1",
+            "100::1",
+            "100:0:0:1::1",
+            "2001::1",
+            "2001:2::1",
+            "2001:20::1",
+            "2001:1ff::1",
+            "2001:db8::1",
+            "3fff:fff::1",
+            "5f00::1",
+            "fec0::1",
+            "::ffff:0:7f00:1",
+        ] {
+            assert!(special_range(text.parse().unwrap()).is_some(), "{text}");
+        }
+        for text in [
+            "2001:200::1",
+            "3fff:1000::1",
+            "2620:4f:8000::1",
+            "192.0.1.1",
+        ] {
+            assert_eq!(special_range(text.parse().unwrap()), None, "{text}");
+        }
+    }
+
+    #[test]
     fn looks_inside_addresses_that_carry_ipv4() {
         for text in [
             "::ffff:169.254.169.254",
             "::169.254.169.254",
             "64:ff9b::169.254.169.254",
             "2002:a9fe:a9fe::1",
+            "2a00:1:2:3:0:5efe:169.254.169.254",
+            "2a00:1:2:3:200:5efe:169.254.169.254",
         ] {
             assert_eq!(
                 special_range(text.parse().unwrap()),

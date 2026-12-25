@@ -12,16 +12,17 @@ use std::{
     io,
     net::IpAddr,
     sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
 
-use rawbyte_core::Timestamp;
+use rawbyte_core::{Actor, Timestamp, id::RunId};
 use rawbyte_gate::{
-    Block, ConnectionClass, Gate, GateError, Host, LimitError, Limits, Resolve, Scheme, Scope,
-    Target, connect::Lookup,
+    Block, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits, Lookup,
+    NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError, Scheme,
+    Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict, Window,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -32,6 +33,9 @@ use tokio::{
 const FAST: Limits = Limits {
     per_second: 1_000_000,
     at_once: 1000,
+    connections: 1000,
+    total_per_second: None,
+    total_at_once: None,
     budget: None,
 };
 const WAIT: Duration = Duration::from_secs(5);
@@ -63,9 +67,68 @@ fn scope(include: &[&str], exclude: &[&str]) -> Scope {
     Scope::new(rules(include), rules(exclude), None)
 }
 
+type Action = Box<dyn FnOnce() + Send>;
+
+/// Keeps the stopped state in memory, and can be told to fail.
+#[derive(Clone, Default)]
+struct Saved {
+    value: Arc<Mutex<Option<bool>>>,
+    fails: Arc<AtomicBool>,
+    during_save: Arc<Mutex<Option<Action>>>,
+}
+
+impl StopStore for Saved {
+    fn load(&self) -> io::Result<Option<bool>> {
+        if self.fails.load(Ordering::SeqCst) {
+            return Err(io::Error::other("damaged"));
+        }
+        Ok(*self.value.lock().unwrap())
+    }
+
+    fn save(&self, stopped: bool) -> io::Result<()> {
+        let action = self.during_save.lock().unwrap().take();
+        if let Some(action) = action {
+            action();
+        }
+        if self.fails.load(Ordering::SeqCst) {
+            return Err(io::Error::other("disk full"));
+        }
+        *self.value.lock().unwrap() = Some(stopped);
+        Ok(())
+    }
+}
+
+fn start(scope: Scope, limits: Limits, resolver: impl Resolve + 'static) -> (Gate, Control) {
+    start_with(scope, limits, resolver, Saved::default())
+}
+
+fn start_with(
+    scope: Scope,
+    limits: Limits,
+    resolver: impl Resolve + 'static,
+    store: Saved,
+) -> (Gate, Control) {
+    Gate::start(Setup {
+        scope,
+        limits,
+        resolver: Box::new(resolver),
+        store: Box::new(store),
+    })
+    .unwrap()
+}
+
+async fn open(gate: &Gate, target: &Target) -> Result<GateStream, GateError> {
+    gate.connect(target, TestKind::Manual).await
+}
+
+fn agent() -> Actor {
+    Actor::Agent { run: RunId::new() }
+}
+
+/// A raw connection. Most tests here are about connections, not about requests.
 fn target(host: &str, port: u16) -> Target {
     Target {
-        scheme: Scheme::Http,
+        scheme: Scheme::Tcp,
         host: Host::parse(host).unwrap(),
         port,
     }
@@ -85,11 +148,8 @@ async fn assert_no_connection(listener: &TcpListener) {
 #[tokio::test]
 async fn an_allowed_connection_carries_data() {
     let (listener, port) = server().await;
-    let gate = Gate::new(scope(&["127.0.0.1"], &[]), FAST, false, Never);
-    let mut client = gate
-        .connect(ConnectionClass::Target, &target("127.0.0.1", port))
-        .await
-        .unwrap();
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
     let (mut accepted, _) = listener.accept().await.unwrap();
     client.write_all(b"ping").await.unwrap();
     let mut buffer = [0; 4];
@@ -105,11 +165,8 @@ async fn an_allowed_connection_carries_data() {
 
 #[tokio::test]
 async fn out_of_scope_names_are_never_looked_up() {
-    let gate = Gate::new(scope(&["a.test"], &[]), FAST, false, Never);
-    let error = gate
-        .connect(ConnectionClass::Target, &target("b.test", 80))
-        .await
-        .unwrap_err();
+    let (gate, _control) = start(scope(&["a.test"], &[]), FAST, Never);
+    let error = open(&gate, &target("b.test", 80)).await.unwrap_err();
     assert!(matches!(error, GateError::Blocked(Block::NotIncluded)));
 }
 
@@ -126,11 +183,8 @@ async fn a_name_that_points_to_this_machine_is_blocked() {
             list: vec![answer],
             asked: Arc::default(),
         };
-        let gate = Gate::new(scope(&["a.test"], &[]), FAST, false, resolver);
-        let error = gate
-            .connect(ConnectionClass::Target, &target("a.test", port))
-            .await
-            .unwrap_err();
+        let (gate, _control) = start(scope(&["a.test"], &[]), FAST, resolver);
+        let error = open(&gate, &target("a.test", port)).await.unwrap_err();
         assert!(matches!(
             error,
             GateError::Blocked(Block::SpecialAddress { .. })
@@ -150,26 +204,18 @@ async fn a_changing_dns_answer_cannot_redirect_a_checked_connection() {
         ],
         asked: Arc::clone(&asked),
     };
-    let gate = Gate::new(scope(&["a.test", "127.0.0.1"], &[]), FAST, false, resolver);
-    let stream = gate
-        .connect(ConnectionClass::Target, &target("a.test", port))
-        .await
-        .unwrap();
+    let (gate, _control) = start(scope(&["a.test", "127.0.0.1"], &[]), FAST, resolver);
+    let stream = open(&gate, &target("a.test", port)).await.unwrap();
     assert_eq!(
         asked.load(Ordering::SeqCst),
         1,
         "the name was looked up again"
     );
-    assert_eq!(
-        stream.address().ip(),
-        "127.0.0.1".parse::<IpAddr>().unwrap()
-    );
+    assert_eq!(stream.address(), Some("127.0.0.1".parse().unwrap()));
     listener.accept().await.unwrap();
 
     // The next connection is a new decision, and the changed answer is refused.
-    let second = gate
-        .connect(ConnectionClass::Target, &target("a.test", port))
-        .await;
+    let second = open(&gate, &target("a.test", port)).await;
     assert!(matches!(
         second,
         Err(GateError::Blocked(Block::SpecialAddress { .. }))
@@ -179,18 +225,17 @@ async fn a_changing_dns_answer_cannot_redirect_a_checked_connection() {
 #[tokio::test]
 async fn stop_closes_open_sockets_and_wakes_readers() {
     let (listener, port) = server().await;
-    let gate = Gate::new(scope(&["127.0.0.1"], &[]), FAST, false, Never);
-    let mut client = gate
-        .connect(ConnectionClass::Target, &target("127.0.0.1", port))
-        .await
-        .unwrap();
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
     let (mut accepted, _) = listener.accept().await.unwrap();
     let reader = tokio::spawn(async move { client.read_u8().await });
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let started = Instant::now();
-    assert_eq!(gate.stop(), 1);
+    let stopped = gate.stop();
     let stopped_in = started.elapsed();
+    assert_eq!(stopped.closed, 1);
+    stopped.saved.unwrap();
 
     let error = timeout(WAIT, reader).await.unwrap().unwrap().unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
@@ -198,27 +243,18 @@ async fn stop_closes_open_sockets_and_wakes_readers() {
     assert!(seen.is_err(), "the server's side is still open");
     assert!(stopped_in < Duration::from_millis(100), "{stopped_in:?}");
 
-    let refused = gate
-        .connect(ConnectionClass::Target, &target("127.0.0.1", port))
-        .await;
+    let refused = open(&gate, &target("127.0.0.1", port)).await;
     assert!(matches!(refused, Err(GateError::Stopped)));
     assert_no_connection(&listener).await;
-    gate.resume();
-    assert!(
-        gate.connect(ConnectionClass::Target, &target("127.0.0.1", port))
-            .await
-            .is_ok()
-    );
+    control.resume(&Actor::User).unwrap();
+    assert!(open(&gate, &target("127.0.0.1", port)).await.is_ok());
 }
 
 #[tokio::test]
 async fn stop_discards_data_that_is_waiting_to_be_sent() {
     let (listener, port) = server().await;
-    let gate = Gate::new(scope(&["127.0.0.1"], &[]), FAST, false, Never);
-    let mut client = gate
-        .connect(ConnectionClass::Target, &target("127.0.0.1", port))
-        .await
-        .unwrap();
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
     let (mut accepted, _) = listener.accept().await.unwrap();
     // The server reads nothing yet, so the send buffers fill up.
     let chunk = vec![7; 64 * 1024];
@@ -226,7 +262,7 @@ async fn stop_discards_data_that_is_waiting_to_be_sent() {
     while let Ok(Ok(count)) = timeout(Duration::from_millis(100), client.write(&chunk)).await {
         queued += count;
     }
-    gate.stop();
+    assert!(gate.stop().saved.is_ok());
     let mut received = 0;
     let mut buffer = vec![0; 64 * 1024];
     while let Ok(count @ 1..) = timeout(WAIT, accepted.read(&mut buffer)).await.unwrap() {
@@ -241,60 +277,42 @@ async fn stop_discards_data_that_is_waiting_to_be_sent() {
 #[tokio::test]
 async fn narrowing_the_scope_closes_only_what_it_excludes() {
     let (listener, port) = server().await;
-    let gate = Gate::new(scope(&["127.0.0.0/8"], &[]), FAST, false, Never);
+    let (gate, control) = start(scope(&["127.0.0.0/8"], &[]), FAST, Never);
     let here = target("127.0.0.1", port);
-    let mut client = gate.connect(ConnectionClass::Target, &here).await.unwrap();
-    let mut browsing = gate
-        .connect(ConnectionClass::UserBrowsing, &here)
-        .await
-        .unwrap();
+    let mut client = open(&gate, &here).await.unwrap();
+    let mut browsing = control.browse(&here).await.unwrap();
     let _first = listener.accept().await.unwrap();
     let _second = listener.accept().await.unwrap();
 
-    assert_eq!(gate.set_scope(scope(&["127.0.0.0/8"], &["127.0.0.1"])), 1);
+    assert_eq!(
+        control.set_scope(&Actor::User, scope(&["127.0.0.0/8"], &["127.0.0.1"])),
+        Ok(1)
+    );
     let error = client.write_all(b"x").await.unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
     browsing.write_all(b"x").await.unwrap();
 }
 
 #[tokio::test]
-async fn an_expired_scope_closes_connections() {
-    let (listener, port) = server().await;
-    let soon = Timestamp::now().saturating_add(Duration::from_millis(400));
-    let scope = Scope::new(vec!["127.0.0.1".parse().unwrap()], vec![], Some(soon));
-    let gate = Gate::new(scope, FAST, false, Never);
-    let _client = gate
-        .connect(ConnectionClass::Target, &target("127.0.0.1", port))
-        .await
-        .unwrap();
-    let _accepted = listener.accept().await.unwrap();
-    assert_eq!(gate.enforce_expiry(), 0);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(gate.enforce_expiry(), 1);
-}
-
-#[tokio::test]
 async fn browsing_may_leave_scope_but_tools_may_not() {
     let (listener, port) = server().await;
-    let gate = Gate::new(Scope::default(), FAST, false, Never);
+    let (gate, control) = start(Scope::default(), FAST, Never);
     let here = target("127.0.0.1", port);
-    assert!(gate.connect(ConnectionClass::Target, &here).await.is_err());
+    assert!(open(&gate, &here).await.is_err());
     assert_no_connection(&listener).await;
-    assert!(
-        gate.connect(ConnectionClass::UserBrowsing, &here)
-            .await
-            .is_ok()
-    );
+    assert!(control.browse(&here).await.is_ok());
 }
 
 #[tokio::test]
 async fn own_listeners_are_never_a_target() {
     let (listener, port) = server().await;
-    let gate = Gate::new(scope(&["127.0.0.0/8", "[::]"], &[]), FAST, false, Never);
-    gate.protect_port(port);
-    for class in [ConnectionClass::Target, ConnectionClass::UserBrowsing] {
-        for host in ["127.0.0.1", "2130706433", "127.0.0.2", "[::]"] {
-            let result = gate.connect(class, &target(host, port)).await;
+    let (gate, control) = start(scope(&["127.0.0.0/8", "[::]"], &[]), FAST, Never);
+    control.protect_port(port);
+    for host in ["127.0.0.1", "2130706433", "127.0.0.2", "[::]"] {
+        for result in [
+            open(&gate, &target(host, port)).await,
+            control.browse(&target(host, port)).await,
+        ] {
             assert!(matches!(result, Err(GateError::OwnListener)), "{host}");
         }
     }
@@ -309,14 +327,1059 @@ async fn failed_connections_count_against_the_budget() {
         budget: Some(1),
         ..FAST
     };
-    let gate = Gate::new(scope(&["127.0.0.1"], &[]), limits, false, Never);
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
     let here = target("127.0.0.1", port);
     assert!(matches!(
-        gate.connect(ConnectionClass::Target, &here).await,
+        open(&gate, &here).await,
         Err(GateError::Connect(_))
     ));
     assert!(matches!(
-        gate.connect(ConnectionClass::Target, &here).await,
+        open(&gate, &here).await,
         Err(GateError::Limit(LimitError::Budget))
     ));
+}
+
+// -----------------------------------------------------------------------------
+// Attacks on the stop switch, expiry, limits and own listeners
+// -----------------------------------------------------------------------------
+
+struct Slow(Duration, Vec<IpAddr>);
+
+impl Resolve for Slow {
+    fn resolve<'a>(&'a self, _: &'a str) -> Lookup<'a> {
+        Box::pin(async move {
+            tokio::time::sleep(self.0).await;
+            Ok(self.1.clone())
+        })
+    }
+}
+
+#[tokio::test]
+async fn stop_wakes_a_reader_whose_other_half_writes() {
+    let (listener, port) = server().await;
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+    let (_accepted, _) = listener.accept().await.unwrap();
+    let (mut read, mut write) = tokio::io::split(client);
+    let reader = tokio::spawn(async move { read.read_u8().await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    write.write_all(b"x").await.unwrap();
+    assert!(gate.stop().saved.is_ok());
+    assert!(
+        timeout(Duration::from_secs(1), reader).await.is_ok(),
+        "the reader still waits"
+    );
+}
+
+#[tokio::test]
+async fn stop_ends_a_lookup_and_resume_does_not_revive_it() {
+    let (listener, port) = server().await;
+    let resolver = Slow(
+        Duration::from_millis(300),
+        vec!["127.0.0.1".parse().unwrap()],
+    );
+    let (gate, control) = start(scope(&["a.test", "127.0.0.1"], &[]), FAST, resolver);
+    let task = tokio::spawn({
+        let gate = gate.clone();
+        async move { open(&gate, &target("a.test", port)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let started = Instant::now();
+    assert!(gate.stop().saved.is_ok());
+    control.resume(&Actor::User).unwrap();
+    let result = timeout(WAIT, task).await.unwrap().unwrap();
+    assert!(matches!(result, Err(GateError::Stopped)), "{result:?}");
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert_no_connection(&listener).await;
+}
+
+#[tokio::test]
+async fn protecting_a_port_closes_connections_to_it() {
+    let (listener, port) = server().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+    let _accepted = listener.accept().await.unwrap();
+    control.protect_port(port);
+    assert!(client.write_all(b"x").await.is_err());
+}
+
+#[tokio::test]
+async fn every_address_that_is_tried_counts() {
+    let (listener, port) = server().await;
+    drop(listener);
+    let resolver = Answers {
+        list: vec![(1..=3).map(|n| [127, 0, 0, n].into()).collect()],
+        asked: Arc::default(),
+    };
+    let limits = Limits {
+        budget: Some(2),
+        ..FAST
+    };
+    let (gate, _control) = start(scope(&["a.test", "127.0.0.0/8"], &[]), limits, resolver);
+    let result = open(&gate, &target("a.test", port)).await;
+    assert!(
+        matches!(result, Err(GateError::Limit(LimitError::Budget))),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_expired_scope_closes_connections_without_help() {
+    let (listener, port) = server().await;
+    let soon = Timestamp::now().saturating_add(Duration::from_millis(200));
+    let scope = Scope::new(vec!["127.0.0.1".parse().unwrap()], vec![], Some(soon));
+    let (gate, _control) = start(scope, FAST, Never);
+    let _client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+    let (mut accepted, _) = listener.accept().await.unwrap();
+    // Nobody reads or writes on the client's side, so only the gate itself can act.
+    let read = timeout(Duration::from_secs(1), accepted.read_u8()).await;
+    assert!(read.is_ok(), "the connection is still open");
+}
+
+#[tokio::test]
+async fn own_listeners_on_a_network_address_see_no_connection() {
+    let Some(address) = lan_address() else { return };
+    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let text = address.to_string();
+    let (gate, control) = start(scope(&[&text], &[]), FAST, Never);
+    control.protect_port(port);
+    let result = open(&gate, &target(&text, port)).await;
+    assert!(matches!(result, Err(GateError::OwnListener)), "{result:?}");
+    assert_no_connection(&listener).await;
+}
+
+/// This machine's own address on its network. Connecting a UDP socket sends nothing.
+fn lan_address() -> Option<IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let address = socket.local_addr().ok()?.ip();
+    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+}
+
+#[tokio::test]
+async fn expiry_holds_even_when_no_timer_could_run() {
+    let (listener, port) = server().await;
+    let soon = Timestamp::now().saturating_add(Duration::from_millis(100));
+    let scope = Scope::new(vec!["127.0.0.1".parse().unwrap()], vec![], Some(soon));
+    let (gate, _control) = start(scope, FAST, Never);
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+    let _accepted = listener.accept().await.unwrap();
+    // This test has one thread, so blocking it keeps the background task from running.
+    std::thread::sleep(Duration::from_millis(150));
+    let error = client.write_all(b"late").await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+}
+
+#[tokio::test]
+async fn closed_testing_hours_block_connections() {
+    // January 1, 1970 was a Thursday. Only the day before yesterday is open, so the test also
+    // holds when midnight passes while it runs.
+    let days = usize::try_from(Timestamp::now().as_millis() / 86_400_000).unwrap();
+    let window = Window::new(Day::ALL[(days + 1) % 7], (0, 0), (24, 0)).unwrap();
+    let hours = TestingHours::new("UTC", vec![window]).unwrap();
+    let scope = scope(&["127.0.0.1"], &[]).with_hours(hours);
+    let (gate, _control) = start(scope, FAST, Never);
+    let result = open(&gate, &target("127.0.0.1", 9)).await;
+    assert!(matches!(
+        result,
+        Err(GateError::Blocked(Block::OutsideHours))
+    ));
+}
+
+#[tokio::test]
+async fn a_listener_that_starts_during_a_lookup_is_protected() {
+    // It listens on every address, so that 127.0.0.2 would reach it.
+    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let resolver = Slow(
+        Duration::from_millis(100),
+        vec!["127.0.0.2".parse().unwrap()],
+    );
+    let (gate, control) = start(scope(&["a.test", "127.0.0.0/8"], &[]), FAST, resolver);
+    let there = target("a.test", port);
+    let attempt = open(&gate, &there);
+    let protect = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        control.protect_port(port);
+    };
+    let (result, ()) = tokio::join!(attempt, protect);
+    assert!(matches!(result, Err(GateError::OwnListener)));
+    assert_no_connection(&listener).await;
+    control.release_port(port);
+    assert!(open(&gate, &there).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_scope_that_narrows_during_a_lookup_blocks_the_connection() {
+    let (listener, port) = server().await;
+    let resolver = Slow(
+        Duration::from_millis(100),
+        vec!["127.0.0.1".parse().unwrap()],
+    );
+    let (gate, control) = start(scope(&["a.test", "127.0.0.1"], &[]), FAST, resolver);
+    let there = target("a.test", port);
+    let narrow = async {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        control
+            .set_scope(&Actor::User, scope(&["127.0.0.1"], &[]))
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(open(&gate, &there), narrow);
+    assert!(matches!(
+        result,
+        Err(GateError::Blocked(Block::NotIncluded))
+    ));
+    assert_no_connection(&listener).await;
+}
+
+/// Polls once and expects the future to wait.
+async fn poll_once<F: Future>(mut future: std::pin::Pin<&mut F>) {
+    std::future::poll_fn(|cx| {
+        assert!(future.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_answer_that_arrives_together_with_stop_is_not_used() {
+    struct Channel(Mutex<Option<tokio::sync::oneshot::Receiver<IpAddr>>>);
+    impl Resolve for Channel {
+        fn resolve<'a>(&'a self, _: &'a str) -> Lookup<'a> {
+            let receiver = self.0.lock().unwrap().take().unwrap();
+            Box::pin(async move { Ok(vec![receiver.await.unwrap()]) })
+        }
+    }
+    let (listener, port) = server().await;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let resolver = Channel(Mutex::new(Some(receiver)));
+    let (gate, control) = start(scope(&["a.test", "127.0.0.1"], &[]), FAST, resolver);
+    let there = target("a.test", port);
+    let mut attempt = std::pin::pin!(open(&gate, &there));
+    poll_once(attempt.as_mut()).await;
+    // Everything below happens before the attempt runs again.
+    sender.send("127.0.0.1".parse().unwrap()).unwrap();
+    gate.stop().saved.unwrap();
+    control.resume(&Actor::User).unwrap();
+    assert!(matches!(attempt.await, Err(GateError::Stopped)));
+    assert_no_connection(&listener).await;
+}
+
+#[tokio::test]
+async fn a_connection_that_completes_together_with_stop_is_not_used() {
+    let (listener, port) = server().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let here = target("127.0.0.1", port);
+    let mut attempt = std::pin::pin!(open(&gate, &here));
+    poll_once(attempt.as_mut()).await;
+    // The connection completes, but the attempt has not noticed.
+    let _accepted = listener.accept().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gate.stop().saved.unwrap();
+    control.resume(&Actor::User).unwrap();
+    assert!(matches!(attempt.await, Err(GateError::Stopped)));
+    assert_eq!(gate.open_connections(), 0);
+}
+
+/// Changes the rules while a connection completes, and returns what the attempt reports.
+async fn change_while_connecting(change: impl FnOnce(&Control, u16)) -> GateError {
+    let (listener, port) = server().await;
+    let resolver = Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let (gate, control) = start(scope(&["a.test", "127.0.0.1"], &[]), FAST, resolver);
+    let there = target("a.test", port);
+    let mut attempt = std::pin::pin!(open(&gate, &there));
+    poll_once(attempt.as_mut()).await;
+    let _accepted = listener.accept().await.unwrap();
+    change(&control, port);
+    let error = attempt.await.unwrap_err();
+    assert_eq!(gate.open_connections(), 0);
+    error
+}
+
+#[tokio::test]
+async fn rules_that_change_while_connecting_apply() {
+    let banned = change_while_connecting(|control, _| {
+        let rules = scope(&["a.test", "127.0.0.1"], &[]).with_banned([TestKind::Manual]);
+        control.set_scope(&Actor::User, rules).unwrap();
+    });
+    assert!(matches!(
+        banned.await,
+        GateError::Blocked(Block::BannedKind { .. })
+    ));
+    let excluded = change_while_connecting(|control, _| {
+        let rules = scope(&["a.test", "127.0.0.1"], &["127.0.0.1"]);
+        control.set_scope(&Actor::User, rules).unwrap();
+    });
+    assert!(matches!(
+        excluded.await,
+        GateError::Blocked(Block::Excluded { .. })
+    ));
+    let protected = change_while_connecting(|control, port| {
+        control.protect_port(port);
+    });
+    assert!(matches!(protected.await, GateError::OwnListener));
+    let rerouted = change_while_connecting(|control, _| {
+        control.set_upstream(&Actor::User, Some(proxy(9))).unwrap();
+    });
+    assert!(matches!(rerouted.await, GateError::UpstreamChanged));
+}
+
+/// Presses stop at many moments of an attempt. Whatever the moment, nothing may arrive after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_wins_every_race_with_a_connection() {
+    let (listener, port) = server().await;
+    let received = Arc::new(AtomicUsize::new(0));
+    let server = tokio::spawn({
+        let received = Arc::clone(&received);
+        async move {
+            while let Ok((mut accepted, _)) = listener.accept().await {
+                let received = Arc::clone(&received);
+                tokio::spawn(async move {
+                    let mut buffer = [0; 1024];
+                    while let Ok(count @ 1..) = accepted.read(&mut buffer).await {
+                        received.fetch_add(count, Ordering::SeqCst);
+                    }
+                });
+            }
+        }
+    });
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    for round in 0..200_u64 {
+        let writers: Vec<_> = (0..4)
+            .map(|_| {
+                let gate = gate.clone();
+                tokio::spawn(async move {
+                    let Ok(mut client) = open(&gate, &target("127.0.0.1", port)).await else {
+                        return;
+                    };
+                    while client.write_all(b"data").await.is_ok() {}
+                })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_micros(round * 10)).await;
+        assert!(gate.stop().saved.is_ok());
+        assert_eq!(gate.open_connections(), 0);
+        for writer in writers {
+            timeout(WAIT, writer).await.unwrap().unwrap();
+        }
+        control.resume(&Actor::User).unwrap();
+    }
+    let _ = gate.stop();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let settled = received.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(received.load(Ordering::SeqCst), settled);
+    server.abort();
+}
+
+/// Prints the time from pressing stop to the last byte a server receives. Run it with
+/// `--nocapture` to see the numbers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_byte_arrives_soon_after_stop() {
+    const CONNECTIONS: usize = 50;
+    let (listener, port) = server().await;
+    let begin = Instant::now();
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let mut delays = Vec::new();
+    for _ in 0..10 {
+        let last = Arc::new(Mutex::new(Duration::ZERO));
+        let mut servers = Vec::new();
+        for _ in 0..CONNECTIONS {
+            let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+            let (mut accepted, _) = listener.accept().await.unwrap();
+            let last = Arc::clone(&last);
+            tokio::spawn(async move { while client.write_all(&[1; 16 * 1024]).await.is_ok() {} });
+            servers.push(tokio::spawn(async move {
+                let mut buffer = vec![0; 64 * 1024];
+                while let Ok(1..) = accepted.read(&mut buffer).await {
+                    let now = begin.elapsed();
+                    let mut last = last.lock().unwrap();
+                    *last = now.max(*last);
+                }
+            }));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let pressed = begin.elapsed();
+        let stopped = gate.stop();
+        let closed_in = begin.elapsed().saturating_sub(pressed);
+        assert_eq!(stopped.closed, CONNECTIONS);
+        for server in servers {
+            timeout(WAIT, server).await.unwrap().unwrap();
+        }
+        delays.push((last.lock().unwrap().saturating_sub(pressed), closed_in));
+        control.resume(&Actor::User).unwrap();
+    }
+    delays.sort_unstable();
+    let (median, worst) = (delays[delays.len() / 2].0, delays[delays.len() - 1].0);
+    let closed_in = delays.iter().map(|delay| delay.1).max().unwrap();
+    println!("last byte after stop: median {median:?}, worst {worst:?}; closed in {closed_in:?}");
+    assert!(worst < Duration::from_millis(500), "{worst:?}");
+}
+
+// -----------------------------------------------------------------------------
+// The stopped state across a restart
+// -----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_restart_stays_stopped_until_a_person_resumes() {
+    let (listener, port) = server().await;
+    let here = target("127.0.0.1", port);
+    let saved = Saved::default();
+    let restart = || start_with(scope(&["127.0.0.1"], &[]), FAST, Never, saved.clone());
+
+    let (gate, control) = restart();
+    assert!(matches!(control.start_state(), StartState::Running));
+    gate.stop().saved.unwrap();
+
+    let (gate, control) = restart();
+    assert!(matches!(control.start_state(), StartState::Stopped));
+    assert!(matches!(open(&gate, &here).await, Err(GateError::Stopped)));
+    assert!(matches!(
+        control.browse(&here).await,
+        Err(GateError::Stopped)
+    ));
+    assert!(matches!(
+        control.resume(&agent()),
+        Err(ResumeError::NotAPerson(NotAPerson))
+    ));
+    assert!(gate.is_stopped());
+    assert_no_connection(&listener).await;
+    control.resume(&Actor::User).unwrap();
+    assert!(open(&gate, &here).await.is_ok());
+
+    let (_gate, control) = restart();
+    assert!(control.start_state().is_running());
+}
+
+#[tokio::test]
+async fn an_unreadable_state_starts_stopped() {
+    let saved = Saved::default();
+    saved.fails.store(true, Ordering::SeqCst);
+    let (gate, control) = start_with(scope(&["127.0.0.1"], &[]), FAST, Never, saved.clone());
+    assert!(matches!(control.start_state(), StartState::Unreadable(_)));
+    assert!(gate.is_stopped());
+    // Resuming without being able to save would come back stopped or worse after a crash.
+    assert!(matches!(
+        control.resume(&Actor::User),
+        Err(ResumeError::NotSaved(_))
+    ));
+    assert!(gate.is_stopped());
+    saved.fails.store(false, Ordering::SeqCst);
+    control.resume(&Actor::User).unwrap();
+    assert!(!gate.is_stopped());
+}
+
+#[tokio::test]
+async fn a_failed_save_still_stops_and_is_reported() {
+    let (listener, port) = server().await;
+    let saved = Saved::default();
+    let (gate, _control) = start_with(scope(&["127.0.0.1"], &[]), FAST, Never, saved.clone());
+    let mut client = open(&gate, &target("127.0.0.1", port)).await.unwrap();
+    let _accepted = listener.accept().await.unwrap();
+    saved.fails.store(true, Ordering::SeqCst);
+    let stopped = gate.stop();
+    assert_eq!(stopped.closed, 1);
+    assert!(stopped.saved.is_err());
+    assert!(client.write_all(b"x").await.is_err());
+}
+
+#[tokio::test]
+async fn stop_during_a_resume_wins() {
+    let saved = Saved::default();
+    let (gate, control) = start_with(scope(&["127.0.0.1"], &[]), FAST, Never, saved.clone());
+    gate.stop().saved.unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let second = gate.clone();
+    *saved.during_save.lock().unwrap() = Some(Box::new(move || {
+        let stopping = std::thread::spawn(move || second.stop().saved.is_ok());
+        // Long enough for the other thread to press stop and wait for the save.
+        std::thread::sleep(Duration::from_millis(100));
+        sender.send(stopping).unwrap();
+    }));
+    assert!(matches!(
+        control.resume(&Actor::User),
+        Err(ResumeError::StoppedAgain)
+    ));
+    assert!(receiver.recv().unwrap().join().unwrap());
+    assert!(gate.is_stopped());
+    assert_eq!(*saved.value.lock().unwrap(), Some(true));
+}
+
+#[tokio::test]
+async fn only_a_person_changes_the_rules() {
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let wide = scope(&["0.0.0.0/0"], &[]);
+    assert_eq!(control.set_scope(&agent(), wide), Err(NotAPerson));
+    assert_eq!(control.set_limits(&agent(), FAST), Err(NotAPerson));
+    assert_eq!(control.set_upstream(&agent(), None), Err(NotAPerson));
+    let result = open(&gate, &target("127.0.0.9", 9)).await;
+    assert!(matches!(
+        result,
+        Err(GateError::Blocked(Block::NotIncluded))
+    ));
+}
+
+#[test]
+fn the_gate_refuses_to_start_where_it_could_not_enforce_time() {
+    let result = Gate::start(Setup {
+        scope: Scope::default(),
+        limits: FAST,
+        resolver: Box::new(Never),
+        store: Box::new(Saved::default()),
+    });
+    assert!(result.is_err());
+}
+
+// -----------------------------------------------------------------------------
+// Requests on an open connection
+// -----------------------------------------------------------------------------
+
+fn http(host: &str, port: u16) -> Target {
+    Target {
+        scheme: Scheme::Http,
+        ..target(host, port)
+    }
+}
+
+/// Opens an HTTP connection and keeps the server's side, so that it stays open.
+async fn http_connection(
+    gate: &Gate,
+    listener: &TcpListener,
+    target: &Target,
+) -> (GateStream, tokio::net::TcpStream) {
+    let client = open(gate, target).await.unwrap();
+    let (accepted, _) = listener.accept().await.unwrap();
+    (client, accepted)
+}
+
+#[tokio::test]
+async fn every_request_on_one_connection_is_counted() {
+    let (listener, port) = server().await;
+    let here = http("127.0.0.1", port);
+    let limits = Limits {
+        budget: Some(3),
+        ..FAST
+    };
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
+    let (client, _accepted) = http_connection(&gate, &listener, &here).await;
+    let requests = client.requests();
+    for _ in 0..3 {
+        drop(requests.begin(&here, "/", &mut vec![]).unwrap());
+    }
+    assert_eq!(gate.used_requests(), 3);
+    let fourth = requests.begin(&here, "/", &mut vec![]);
+    assert!(matches!(fourth, Err(GateError::Limit(LimitError::Budget))));
+}
+
+#[tokio::test]
+async fn the_rate_holds_across_requests_retries_and_redirects() {
+    let (listener, port) = server().await;
+    let here = http("127.0.0.1", port);
+    let limits = Limits {
+        per_second: 10,
+        ..FAST
+    };
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
+    let started = Instant::now();
+    let (client, _accepted) = http_connection(&gate, &listener, &here).await;
+    let requests = client.requests();
+    let mut sent = 0;
+    while started.elapsed() < Duration::from_millis(950) {
+        // A retry and a redirect on the same connection look exactly like this to the gate.
+        if requests.begin(&here, "/", &mut vec![]).is_ok() {
+            sent += 1;
+        }
+        // New connections share the same counter.
+        let _ = open(&gate, &here).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let most = 1 + started.elapsed().as_millis() / 100;
+    let used = u128::from(gate.used_requests());
+    assert!(used <= most, "{used} requests, but {most} are allowed");
+    assert!(sent >= 1);
+}
+
+#[tokio::test]
+async fn an_idle_connection_does_not_use_a_request_slot() {
+    let (listener, port) = server().await;
+    let here = http("127.0.0.1", port);
+    let limits = Limits {
+        at_once: 1,
+        connections: 2,
+        ..FAST
+    };
+    let (gate, _control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
+    let (client, _accepted) = http_connection(&gate, &listener, &here).await;
+    let running = client.requests().begin(&here, "/", &mut vec![]).unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert!(matches!(
+        client.requests().begin(&here, "/", &mut vec![]),
+        Err(GateError::Limit(LimitError::Concurrency))
+    ));
+    drop(running);
+    let (_second, _accepted) = http_connection(&gate, &listener, &here).await;
+    assert!(matches!(
+        open(&gate, &here).await,
+        Err(GateError::Limit(LimitError::Connections))
+    ));
+}
+
+#[tokio::test]
+async fn a_reused_connection_checks_every_host_scheme_port_and_path() {
+    let (listener, port) = server().await;
+    let resolver = Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let rules = scope(
+        &["a.test/api", "b.test", "127.0.0.1"],
+        &["a.test/api/admin", "c.test"],
+    );
+    let (gate, control) = start(rules, FAST, resolver);
+    let a = http("a.test", port);
+    let (mut client, _accepted) = http_connection(&gate, &listener, &a).await;
+    let requests = client.requests();
+    let begin = |target: &Target, path: &str| requests.begin(target, path, &mut vec![]);
+
+    assert!(begin(&a, "/api/users").is_ok());
+    for (target, path) in [
+        (a.clone(), "/other"),
+        (a.clone(), "/api/admin"),
+        (a.clone(), "/api/..%2fother"),
+        (http("c.test", port), "/"),
+        (http("other.test", port), "/"),
+    ] {
+        assert!(
+            matches!(begin(&target, path), Err(GateError::Blocked(_))),
+            "{target} {path}"
+        );
+    }
+    let mut other_scheme = http("b.test", port);
+    other_scheme.scheme = Scheme::Https;
+    for target in [other_scheme, http("b.test", port ^ 1)] {
+        assert!(matches!(
+            begin(&target, "/"),
+            Err(GateError::WrongConnection)
+        ));
+    }
+
+    // Excluding a host closes the connection that still carries a request for it.
+    let shared = begin(&http("b.test", port), "/").unwrap();
+    let narrowed = scope(&["a.test/api", "127.0.0.1"], &[]);
+    assert_eq!(control.set_scope(&Actor::User, narrowed), Ok(1));
+    assert!(client.write_all(b"x").await.is_err());
+    drop(shared);
+    assert!(matches!(begin(&a, "/api/users"), Err(GateError::Closed)));
+}
+
+#[tokio::test]
+async fn a_shared_connection_does_not_reach_an_address_its_host_may_not_use() {
+    let (listener, port) = server().await;
+    let rules = scope(&["a.test", "b.test", "127.0.0.1"], &["127.0.0.1/secret"]);
+    let resolver = Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let (gate, _control) = start(rules, FAST, resolver);
+    let a = http("a.test", port);
+    let (client, _accepted) = http_connection(&gate, &listener, &a).await;
+    let result = client
+        .requests()
+        .begin(&http("b.test", port), "/secret", &mut vec![]);
+    assert!(matches!(
+        result,
+        Err(GateError::Blocked(Block::Excluded { .. }))
+    ));
+}
+
+#[tokio::test]
+async fn invented_host_names_do_not_multiply_the_rate() {
+    let (listener, port) = server().await;
+    let limits = Limits {
+        per_second: 1,
+        ..FAST
+    };
+    let resolver = Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let (gate, _control) = start(scope(&["*.a.test", "127.0.0.1"], &[]), limits, resolver);
+    let (client, _accepted) = http_connection(&gate, &listener, &http("x.a.test", port)).await;
+    let allowed = (0..20)
+        .filter(|n| {
+            let target = http(&format!("h{n}.a.test"), port);
+            client.requests().begin(&target, "/", &mut vec![]).is_ok()
+        })
+        .count();
+    assert_eq!(
+        allowed, 0,
+        "opening the connection used this second's request"
+    );
+}
+
+#[tokio::test]
+async fn an_unannounced_http_request_cannot_be_written() {
+    let (listener, port) = server().await;
+    let here = http("127.0.0.1", port);
+    let (gate, _control) = start(scope(&["127.0.0.1/api"], &[]), FAST, Never);
+    let (mut client, mut accepted) = http_connection(&gate, &listener, &here).await;
+    let error = client.write_all(b"GET /other").await.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+
+    let permit = client.requests().begin(&here, "/api", &mut vec![]).unwrap();
+    client.write_all(b"GET /api").await.unwrap();
+    drop(permit);
+    assert!(client.write_all(b"GET /other").await.is_err());
+    drop(client);
+    let mut received = Vec::new();
+    accepted.read_to_end(&mut received).await.unwrap();
+    assert_eq!(received, b"GET /api");
+}
+
+#[tokio::test]
+async fn required_headers_are_added_in_scope_only() {
+    let (listener, port) = server().await;
+    let required = RequiredHeader::new("X-Program", "alex").unwrap();
+    let rules = scope(&["127.0.0.1"], &[]).with_headers([required.clone()]);
+    let (gate, control) = start(rules, FAST, Never);
+    let here = http("127.0.0.1", port);
+    let (client, _accepted) = http_connection(&gate, &listener, &here).await;
+    let wrong = Header {
+        name: b"x-program".to_vec(),
+        value: b"other".to_vec(),
+    };
+    let mut headers = vec![wrong.clone()];
+    let _permit = client.requests().begin(&here, "/", &mut headers).unwrap();
+    assert_eq!(headers.len(), 1);
+    assert_eq!(headers[0].value, b"alex");
+
+    // The person's own browsing outside the scope must not carry the program's header.
+    let browsing = control.browse(&http("127.0.0.1", port)).await.unwrap();
+    let mut headers = vec![];
+    let _permit = browsing.requests().begin(&here, "/", &mut headers).unwrap();
+    assert_eq!(headers.len(), 1);
+    let elsewhere = scope(&["a.test"], &[]).with_headers([required]);
+    control.set_scope(&Actor::User, elsewhere).unwrap();
+    let mut headers = vec![];
+    let _permit = browsing.requests().begin(&here, "/", &mut headers).unwrap();
+    assert!(headers.is_empty());
+}
+
+#[tokio::test]
+async fn a_banned_kind_is_blocked_and_closed() {
+    let (listener, port) = server().await;
+    let here = target("127.0.0.1", port);
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let _scan = gate.connect(&here, TestKind::Scan).await.unwrap();
+    let _manual = open(&gate, &here).await.unwrap();
+    let banned = scope(&["127.0.0.1"], &[]).with_banned([TestKind::Scan]);
+    assert_eq!(control.set_scope(&Actor::User, banned), Ok(1));
+    assert!(matches!(
+        gate.connect(&here, TestKind::Scan).await,
+        Err(GateError::Blocked(Block::BannedKind { .. }))
+    ));
+    assert!(open(&gate, &here).await.is_ok());
+    drop(listener);
+}
+
+#[tokio::test]
+async fn a_redirect_is_a_new_decision() {
+    let (listener, port) = server().await;
+    let resolver = Answers {
+        list: vec![
+            vec!["127.0.0.1".parse().unwrap()],
+            vec!["10.0.0.1".parse().unwrap()],
+        ],
+        asked: Arc::default(),
+    };
+    let rules = scope(&[&format!("http://*.a.test:{port}"), "127.0.0.1"], &[]);
+    let (gate, _control) = start(rules, FAST, resolver);
+    let first = http("x.a.test", port);
+    let _open = http_connection(&gate, &listener, &first).await;
+    let mut other_scheme = first.clone();
+    other_scheme.scheme = Scheme::Https;
+    for redirected in [
+        http("other.test", port),
+        http("x.a.test", port ^ 1),
+        other_scheme,
+    ] {
+        assert!(matches!(
+            open(&gate, &redirected).await,
+            Err(GateError::Blocked(Block::NotIncluded))
+        ));
+    }
+    // The name is in scope, but now leads to a private address.
+    assert!(matches!(
+        open(&gate, &http("y.a.test", port)).await,
+        Err(GateError::Blocked(Block::SpecialAddress { .. }))
+    ));
+}
+
+// -----------------------------------------------------------------------------
+// Upstream proxies
+// -----------------------------------------------------------------------------
+
+/// A proxy that accepts everything, reports what it was asked for and then echoes one byte.
+async fn http_proxy() -> (u16, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    let (listener, port) = server().await;
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut accepted, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let Ok(byte) = accepted.read_u8().await else {
+                    return;
+                };
+                request.push(byte);
+            }
+            let text = String::from_utf8(request).unwrap();
+            let _ = sender.send(text.lines().next().unwrap().to_owned());
+            accepted
+                .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
+                .await
+                .unwrap();
+            tokio::spawn(async move {
+                while let Ok(byte) = accepted.read_u8().await {
+                    if accepted.write_u8(byte).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, receiver)
+}
+
+fn proxy(port: u16) -> Upstream {
+    Upstream::new(ProxyProtocol::Http, Host::parse("127.0.0.1").unwrap(), port)
+}
+
+#[tokio::test]
+async fn an_upstream_proxy_receives_only_the_checked_address() {
+    let (port, mut asked) = http_proxy().await;
+    let resolver = Answers {
+        list: vec![
+            vec!["93.184.216.34".parse().unwrap()],
+            vec!["10.0.0.1".parse().unwrap()],
+        ],
+        asked: Arc::default(),
+    };
+    let (gate, control) = start(scope(&["a.test"], &[]), FAST, resolver);
+    control
+        .set_upstream(&Actor::User, Some(proxy(port)))
+        .unwrap();
+    assert!(!gate.has_reduced_checks());
+    let mut client = open(&gate, &target("a.test", 443)).await.unwrap();
+    client.write_u8(7).await.unwrap();
+    assert_eq!(client.read_u8().await.unwrap(), 7);
+    assert_eq!(
+        asked.recv().await.unwrap(),
+        "CONNECT 93.184.216.34:443 HTTP/1.1"
+    );
+
+    // The proxy hears nothing about an address or a name that fails a check.
+    assert!(open(&gate, &target("a.test", 443)).await.is_err());
+    assert!(open(&gate, &target("other.test", 443)).await.is_err());
+    assert!(asked.try_recv().is_err());
+
+    gate.stop().saved.unwrap();
+    assert!(client.write_u8(7).await.is_err());
+}
+
+#[tokio::test]
+async fn reduced_checks_send_names_and_are_visible() {
+    let (port, mut asked) = http_proxy().await;
+    let (gate, control) = start(scope(&["*.corp.test"], &["x.corp.test"]), FAST, Never);
+    let accepted = ReducedChecks::accept(&Actor::User).unwrap();
+    let upstream = proxy(port).with_reduced_checks(accepted);
+    control.set_upstream(&Actor::User, Some(upstream)).unwrap();
+    assert!(gate.has_reduced_checks());
+    let client = open(&gate, &http("a.corp.test", 80)).await.unwrap();
+    assert_eq!(client.address(), None);
+    assert_eq!(
+        asked.recv().await.unwrap(),
+        "CONNECT a.corp.test:80 HTTP/1.1"
+    );
+    let other = client
+        .requests()
+        .begin(&http("b.corp.test", 80), "/", &mut vec![]);
+    assert!(matches!(other, Err(GateError::WrongConnection)));
+
+    // Names, addresses and own ports are still checked.
+    control.protect_port(8080);
+    for blocked in [
+        http("x.corp.test", 80),
+        http("127.0.0.1", 80),
+        http("a.corp.test", 8080),
+    ] {
+        assert!(open(&gate, &blocked).await.is_err(), "{blocked}");
+    }
+    assert!(asked.try_recv().is_err());
+
+    // Leaving the reduced state closes what was opened in it.
+    assert_eq!(control.set_upstream(&Actor::User, None), Ok(1));
+    assert!(!gate.has_reduced_checks());
+}
+
+#[tokio::test]
+async fn an_own_listener_cannot_be_reached_through_a_proxy() {
+    let (port, mut asked) = http_proxy().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    control
+        .set_upstream(&Actor::User, Some(proxy(port)))
+        .unwrap();
+    control.protect_port(4321);
+    let through = open(&gate, &target("127.0.0.1", 4321)).await;
+    assert!(matches!(through, Err(GateError::OwnListener)));
+    // A loop through Rawbyte's own capture listener.
+    control.protect_port(port);
+    let looped = open(&gate, &target("127.0.0.1", 9)).await;
+    assert!(matches!(looped, Err(GateError::OwnListener)));
+    assert!(asked.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_proxy_that_becomes_an_own_listener_is_refused() {
+    let (listener, port) = server().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    control
+        .set_upstream(&Actor::User, Some(proxy(port)))
+        .unwrap();
+    let here = target("127.0.0.1", 9);
+    let play_proxy = async {
+        let (mut accepted, _) = listener.accept().await.unwrap();
+        control.protect_port(port);
+        accepted
+            .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
+            .await
+            .unwrap();
+        accepted
+    };
+    let (result, _accepted) = tokio::join!(open(&gate, &here), play_proxy);
+    assert!(matches!(result, Err(GateError::OwnListener)));
+}
+
+#[tokio::test]
+async fn stop_ends_a_proxy_that_never_answers() {
+    let (listener, port) = server().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    control
+        .set_upstream(&Actor::User, Some(proxy(port)))
+        .unwrap();
+    let task = tokio::spawn({
+        let gate = gate.clone();
+        async move { open(&gate, &target("127.0.0.1", 9)).await }
+    });
+    let (mut accepted, _) = listener.accept().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gate.stop().saved.unwrap();
+    let result = timeout(Duration::from_secs(1), task).await.unwrap();
+    assert!(matches!(result.unwrap(), Err(GateError::Stopped)));
+    let mut received = Vec::new();
+    let end = timeout(WAIT, accepted.read_to_end(&mut received)).await;
+    assert!(end.is_ok(), "the socket to the proxy is still open");
+}
+
+// -----------------------------------------------------------------------------
+// Explanations
+// -----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_explanation_agrees_with_the_gate() {
+    let (listener, port) = server().await;
+    let resolver = || Answers {
+        list: vec![vec!["127.0.0.1".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let (gate, control) = start(
+        scope(
+            &["a.test", "127.0.0.0/24", "8.8.8.0/24"],
+            &["x.a.test", "127.0.0.7"],
+        )
+        .with_banned([TestKind::Load]),
+        FAST,
+        resolver(),
+    );
+    control.protect_port(9);
+    let mut allowed = 0;
+    for host in [
+        "a.test",
+        "x.a.test",
+        "b.test",
+        "127.0.0.1",
+        "127.0.0.7",
+        "127.0.1.1",
+    ] {
+        for port in [port, 9] {
+            for kind in [TestKind::Manual, TestKind::Load] {
+                let query = Query {
+                    target: target(host, port),
+                    path: None,
+                    kind,
+                    lookup: true,
+                };
+                let explained = gate.explain(&query).await;
+                let real = gate.connect(&query.target, kind).await;
+                assert_eq!(
+                    explained.verdict == Verdict::Allowed,
+                    real.is_ok(),
+                    "{explained:?} but {real:?}"
+                );
+                allowed += usize::from(real.is_ok());
+            }
+        }
+    }
+    assert_eq!(allowed, 2);
+    let used = gate.used_requests();
+    let query = Query {
+        target: target("a.test", port),
+        path: Some("/".into()),
+        kind: TestKind::Manual,
+        lookup: false,
+    };
+    assert_eq!(gate.explain(&query).await.verdict, Verdict::Unknown);
+    assert_eq!(gate.used_requests(), used, "explaining is free");
+    gate.stop().saved.unwrap();
+    assert_eq!(gate.explain(&query).await.verdict, Verdict::Blocked);
+    drop(listener);
+}
+
+#[tokio::test]
+async fn an_explanation_lists_every_check_and_names_the_rule() {
+    let (gate, _control) = start(scope(&["*.a.test"], &["x.a.test/admin"]), FAST, Never);
+    // `Never` also proves that a blocked name is not looked up.
+    let explained = gate
+        .explain(&Query {
+            target: http("x.a.test", 80),
+            path: Some("/%61dmin".into()),
+            kind: TestKind::Manual,
+            lookup: true,
+        })
+        .await;
+    assert_eq!(
+        serde_json::to_value(&explained).unwrap(),
+        serde_json::json!({
+            "target": "http://x.a.test:80",
+            "verdict": "blocked",
+            "reduced_checks": false,
+            "checks": [
+                {"step": "stop_switch", "outcome": "passed", "rule": null, "address": null, "reason": null},
+                {"step": "expiry", "outcome": "passed", "rule": null, "address": null, "reason": null},
+                {"step": "testing_hours", "outcome": "passed", "rule": null, "address": null, "reason": null},
+                {"step": "exclusions", "outcome": "blocked", "rule": "x.a.test/admin", "address": null,
+                 "reason": "excluded by the rule `x.a.test/admin`"},
+                {"step": "inclusions", "outcome": "passed", "rule": "*.a.test", "address": null, "reason": null},
+                {"step": "test_kind", "outcome": "passed", "rule": null, "address": null, "reason": null},
+                {"step": "limits", "outcome": "passed", "rule": null, "address": null, "reason": null},
+                {"step": "lookup", "outcome": "not_checked", "rule": null, "address": null,
+                 "reason": "an earlier check blocks this target"},
+                {"step": "address", "outcome": "not_checked", "rule": null, "address": null,
+                 "reason": "an earlier check blocks this target"},
+            ]
+        })
+    );
 }

@@ -7,57 +7,16 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::{
-    address::{SpecialRange, special_range},
+    address::{SpecialRange, carried_ipv4, special_range},
     host::{Host, HostError},
+    hours::TestingHours,
     path::PathPrefix,
+    policy::{RequiredHeader, TestKind},
+    target::{Scheme, Target, parse_port},
 };
 
 /// Longest accepted rule text.
 const MAX_RULE: usize = 2048;
-
-/// How a target is contacted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Scheme {
-    /// Plain HTTP, including WebSocket upgrades.
-    Http,
-    /// HTTP over TLS, including secure WebSocket upgrades.
-    Https,
-    /// Any other TCP protocol.
-    Tcp,
-}
-
-impl Scheme {
-    const fn default_port(self) -> Option<u16> {
-        match self {
-            Self::Http => Some(80),
-            Self::Https => Some(443),
-            Self::Tcp => None,
-        }
-    }
-}
-
-/// Where a connection wants to go, already normalized.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-pub struct Target {
-    /// How it is contacted.
-    pub scheme: Scheme,
-    /// Normalized host.
-    pub host: Host,
-    /// Port.
-    pub port: u16,
-}
-
-impl fmt::Display for Target {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let scheme = match self.scheme {
-            Scheme::Http => "http",
-            Scheme::Https => "https",
-            Scheme::Tcp => "tcp",
-        };
-        write!(f, "{scheme}://{}:{}", self.host, self.port)
-    }
-}
 
 /// Why a scope rule was refused. Unclear rules are never guessed at.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -104,12 +63,12 @@ enum HostPattern {
 
 impl HostPattern {
     fn matches(&self, host: &Host) -> bool {
-        match (self, host) {
-            (Self::Exact(name), Host::Domain(domain)) => name == domain,
-            (Self::Below(name), Host::Domain(domain)) => domain
+        match (self, host.name(), host.ip()) {
+            (Self::Exact(name), Some(domain), _) => name == domain,
+            (Self::Below(name), Some(domain), _) => domain
                 .strip_suffix(name.as_str())
                 .is_some_and(|rest| rest.len() > 1 && rest.ends_with('.')),
-            (Self::Range { .. }, Host::Ip(address)) => self.contains(*address),
+            (Self::Range { .. }, _, Some(address)) => self.contains(address),
             _ => false,
         }
     }
@@ -165,19 +124,72 @@ impl Rule {
         &self.text
     }
 
-    fn covers_port(&self, scheme: Scheme, port: u16) -> bool {
-        self.scheme.is_none_or(|expected| expected == scheme)
-            && self
-                .ports
-                .is_none_or(|(first, last)| (first..=last).contains(&port))
+    fn covers_port(&self, port: u16) -> bool {
+        self.ports
+            .is_none_or(|(first, last)| (first..=last).contains(&port))
     }
 
-    fn covers_target(&self, target: &Target) -> bool {
-        self.host.matches(&target.host) && self.covers_port(target.scheme, target.port)
+    fn covers_protocol(&self, target: &Target) -> bool {
+        self.scheme.is_none_or(|expected| expected == target.scheme)
+            && self.covers_port(target.port)
     }
 
-    fn covers_address(&self, target: &Target, address: IpAddr) -> bool {
-        self.host.contains(address) && self.covers_port(target.scheme, target.port)
+    /// Whether this inclusion covers a target. Without a request path, a path rule is accepted for
+    /// HTTP, because each request is checked later. It never covers a raw connection, whose
+    /// requests the gate cannot see.
+    fn includes(&self, target: &Target, path: Option<&str>) -> bool {
+        self.host.matches(&target.host)
+            && self.covers_protocol(target)
+            && match (&self.path, path) {
+                (Some(_), _) if target.scheme == Scheme::Tcp => false,
+                (Some(prefix), Some(path)) => prefix.includes(path),
+                _ => true,
+            }
+    }
+
+    /// Whether this exclusion covers a target, or an address its name resolved to.
+    ///
+    /// SECURITY: the scheme is ignored. It is only what the caller says it will speak, and a tool
+    /// could open a raw connection to an excluded HTTPS port. For the same reason a path exclusion
+    /// covers raw connections as a whole.
+    fn excludes(&self, target: &Target, address: Option<IpAddr>, path: Option<&str>) -> bool {
+        let host = match address {
+            None => {
+                self.host.matches(&target.host)
+                    || target.host.ip().is_some_and(|ip| self.reaches(ip))
+            }
+            Some(address) => self.reaches(address),
+        };
+        host && self.covers_port(target.port)
+            && match (&self.path, path) {
+                (None, _) => true,
+                (Some(_), _) if target.scheme == Scheme::Tcp => true,
+                (Some(prefix), Some(path)) => prefix.excludes(path),
+                (Some(_), None) => false,
+            }
+    }
+
+    /// Whether the address, or the IPv4 address it stands for, is in this rule's range.
+    fn reaches(&self, address: IpAddr) -> bool {
+        self.host.contains(address)
+            || match address {
+                IpAddr::V6(address) => {
+                    carried_ipv4(address).is_some_and(|inside| self.host.contains(inside.into()))
+                }
+                IpAddr::V4(_) => false,
+            }
+    }
+
+    /// Whether this rule names a special address on purpose: its whole range is of that kind.
+    /// `0.0.0.0/0` contains this machine but does not name it.
+    fn names_special(&self, target: &Target, address: IpAddr, range: SpecialRange) -> bool {
+        let HostPattern::Range { first, last } = self.host else {
+            return false;
+        };
+        self.host.contains(address)
+            && self.covers_protocol(target)
+            && special_range(first) == Some(range)
+            && special_range(last) == Some(range)
     }
 }
 
@@ -205,7 +217,7 @@ impl FromStr for Rule {
             return Err(RuleError::Character);
         }
         let (scheme, rest) = match text.split_once("://") {
-            Some((scheme, rest)) => (Some(parse_scheme(scheme)?), rest),
+            Some((scheme, rest)) => (Some(Scheme::parse(scheme).ok_or(RuleError::Scheme)?), rest),
             None => (None, text),
         };
         let (host, rest) = parse_host(rest)?;
@@ -225,15 +237,6 @@ impl FromStr for Rule {
     }
 }
 
-fn parse_scheme(text: &str) -> Result<Scheme, RuleError> {
-    match text.to_ascii_lowercase().as_str() {
-        "http" | "ws" => Ok(Scheme::Http),
-        "https" | "wss" => Ok(Scheme::Https),
-        "tcp" => Ok(Scheme::Tcp),
-        _ => Err(RuleError::Scheme),
-    }
-}
-
 fn parse_host(text: &str) -> Result<(HostPattern, &str), RuleError> {
     let end = if text.starts_with('[') {
         text.find(']').ok_or(HostError::Invalid)?.saturating_add(1)
@@ -247,27 +250,26 @@ fn parse_host(text: &str) -> Result<(HostPattern, &str), RuleError> {
         if base.contains('*') {
             return Err(RuleError::Wildcard);
         }
-        return match Host::parse(base)? {
-            // A single label would open a whole top-level domain.
-            Host::Domain(name) if name.contains('.') => Ok((HostPattern::Below(name), rest)),
+        // A single label would open a whole top-level domain.
+        return match Host::parse(base)?.name() {
+            Some(name) if name.contains('.') => Ok((HostPattern::Below(name.to_owned()), rest)),
             _ => Err(RuleError::Wildcard),
         };
     }
-    match Host::parse(host)? {
-        Host::Domain(name) => Ok((HostPattern::Exact(name), rest)),
-        Host::Ip(address) => {
-            // After an address, `/24` is a range and not a path.
-            let (prefix, rest) = match rest.strip_prefix('/') {
-                Some(after) if after.starts_with(|c: char| c.is_ascii_digit()) => {
-                    let end = after.find([':', '/']).unwrap_or(after.len());
-                    let (bits, rest) = after.split_at_checked(end).ok_or(RuleError::Range)?;
-                    (Some(bits.parse().map_err(|_| RuleError::Range)?), rest)
-                }
-                _ => (None, rest),
-            };
-            Ok((address_range(address, prefix)?, rest))
+    let host = Host::parse(host)?;
+    let Some(address) = host.ip() else {
+        return Ok((HostPattern::Exact(host.to_string()), rest));
+    };
+    // After an address, `/24` is a range and not a path.
+    let (prefix, rest) = match rest.strip_prefix('/') {
+        Some(after) if after.starts_with(|c: char| c.is_ascii_digit()) => {
+            let end = after.find([':', '/']).unwrap_or(after.len());
+            let (bits, rest) = after.split_at_checked(end).ok_or(RuleError::Range)?;
+            (Some(bits.parse().map_err(|_| RuleError::Range)?), rest)
         }
-    }
+        _ => (None, rest),
+    };
+    Ok((address_range(address, prefix)?, rest))
 }
 
 fn address_range(address: IpAddr, prefix: Option<u32>) -> Result<HostPattern, RuleError> {
@@ -305,10 +307,7 @@ fn parse_ports(text: &str) -> Result<(Ports, &str), RuleError> {
     };
     let end = text.find('/').unwrap_or(text.len());
     let (ports, rest) = text.split_at_checked(end).ok_or(RuleError::Port)?;
-    let port = |text: &str| match text.parse::<u16>() {
-        Ok(port) if port > 0 && text.bytes().all(|b| b.is_ascii_digit()) => Ok(port),
-        _ => Err(RuleError::Port),
-    };
+    let port = |text: &str| parse_port(text).ok_or(RuleError::Port);
     let (first, last) = match ports.split_once('-') {
         Some((first, last)) => (port(first)?, port(last)?),
         None => (port(ports)?, port(ports)?),
@@ -335,6 +334,15 @@ pub enum Block {
     /// The scope has passed its end date.
     #[error("the scope has expired")]
     Expired,
+    /// The program does not allow testing at this time.
+    #[error("the program does not allow testing at this time")]
+    OutsideHours,
+    /// The program bans this kind of test.
+    #[error("the program bans {kind}")]
+    BannedKind {
+        /// What the tool was doing.
+        kind: TestKind,
+    },
     /// The address is special and no rule names it.
     #[error("{address} is a {range} address, which needs its own scope rule")]
     SpecialAddress {
@@ -374,6 +382,9 @@ pub struct Scope {
     include: Vec<Rule>,
     exclude: Vec<Rule>,
     expires: Option<Timestamp>,
+    hours: Option<TestingHours>,
+    banned: Vec<TestKind>,
+    headers: Vec<RequiredHeader>,
 }
 
 impl Scope {
@@ -383,7 +394,35 @@ impl Scope {
             include,
             exclude,
             expires,
+            hours: None,
+            banned: Vec::new(),
+            headers: Vec::new(),
         }
+    }
+
+    /// Allows testing only during these hours.
+    #[must_use]
+    pub fn with_hours(mut self, hours: TestingHours) -> Self {
+        self.hours = Some(hours);
+        self
+    }
+
+    /// Bans these kinds of test.
+    #[must_use]
+    pub fn with_banned(mut self, kinds: impl IntoIterator<Item = TestKind>) -> Self {
+        self.banned.extend(kinds);
+        self
+    }
+
+    /// Adds these headers to every request in scope.
+    #[must_use]
+    pub fn with_headers(mut self, headers: impl IntoIterator<Item = RequiredHeader>) -> Self {
+        self.headers.extend(headers);
+        self
+    }
+
+    pub(crate) fn headers(&self) -> &[RequiredHeader] {
+        &self.headers
     }
 
     /// Checks whether a connection may be opened.
@@ -405,22 +444,23 @@ impl Scope {
     /// An excluded address is blocked even when its name is included. A special address needs a
     /// rule that names the address, so a domain rule can never open the user's own network.
     pub fn check_address(&self, target: &Target, address: IpAddr) -> Result<(), Block> {
+        self.check_address_for(target, address, None)
+    }
+
+    pub(crate) fn check_address_for(
+        &self,
+        target: &Target,
+        address: IpAddr,
+        path: Option<&str>,
+    ) -> Result<(), Block> {
         let address = address.to_canonical();
-        if let Some(rule) = self
-            .exclude
-            .iter()
-            .find(|rule| rule.path.is_none() && rule.covers_address(target, address))
-        {
-            return Err(Block::Excluded {
-                rule: rule.text.clone(),
-            });
-        }
+        self.check_exclusions(target, Some(address), path)?;
         match special_range(address) {
             Some(range)
                 if !self
                     .include
                     .iter()
-                    .any(|rule| rule.covers_address(target, address)) =>
+                    .any(|rule| rule.names_special(target, address, range)) =>
             {
                 Err(Block::SpecialAddress { address, range })
             }
@@ -428,35 +468,94 @@ impl Scope {
         }
     }
 
-    fn decide(&self, target: &Target, path: Option<&str>, now: Timestamp) -> Decision {
-        if self.expires.is_some_and(|expires| now >= expires) {
-            return Decision::Blocked(Block::Expired);
+    /// Checks the end date. A clock that cannot be read counts as expired.
+    pub(crate) fn check_expiry(&self, now: Timestamp) -> Result<(), Block> {
+        let unknown = now.as_millis() <= 0;
+        if self
+            .expires
+            .is_some_and(|expires| unknown || now >= expires)
+        {
+            return Err(Block::Expired);
         }
-        let excluded = self.exclude.iter().find(|rule| {
-            rule.covers_target(target)
-                && match (&rule.path, path) {
-                    (None, _) => true,
-                    (Some(prefix), Some(path)) => prefix.excludes(path),
-                    (Some(_), None) => false,
-                }
-        });
-        if let Some(rule) = excluded {
-            return Decision::Blocked(Block::Excluded {
-                rule: rule.text.clone(),
-            });
+        Ok(())
+    }
+
+    pub(crate) fn check_hours(&self, now: Timestamp) -> Result<(), Block> {
+        let closed = |hours: &TestingHours| now.as_millis() <= 0 || !hours.is_open(now);
+        if self.hours.as_ref().is_some_and(closed) {
+            return Err(Block::OutsideHours);
         }
-        let included = self.include.iter().find(|rule| {
-            rule.covers_target(target)
-                && match (&rule.path, path) {
-                    (Some(prefix), Some(path)) => prefix.includes(path),
-                    _ => true,
-                }
-        });
-        included.map_or(Decision::Blocked(Block::NotIncluded), |rule| {
-            Decision::Allowed {
+        Ok(())
+    }
+
+    pub(crate) fn check_exclusions(
+        &self,
+        target: &Target,
+        address: Option<IpAddr>,
+        path: Option<&str>,
+    ) -> Result<(), Block> {
+        let rule = self
+            .exclude
+            .iter()
+            .find(|rule| rule.excludes(target, address, path));
+        rule.map_or(Ok(()), |rule| {
+            Err(Block::Excluded {
                 rule: rule.text.clone(),
-            }
+            })
         })
+    }
+
+    /// Returns the text of the rule that includes the target.
+    pub(crate) fn check_inclusions(
+        &self,
+        target: &Target,
+        path: Option<&str>,
+    ) -> Result<&str, Block> {
+        self.include
+            .iter()
+            .find(|rule| rule.includes(target, path))
+            .map(Rule::text)
+            .ok_or(Block::NotIncluded)
+    }
+
+    pub(crate) fn check_kind(&self, kind: TestKind) -> Result<(), Block> {
+        if self.banned.contains(&kind) {
+            return Err(Block::BannedKind { kind });
+        }
+        Ok(())
+    }
+
+    /// Runs every check that needs no name lookup.
+    pub(crate) fn check(
+        &self,
+        target: &Target,
+        path: Option<&str>,
+        kind: TestKind,
+        now: Timestamp,
+    ) -> Result<(), Block> {
+        self.decide(target, path, now).into_result()?;
+        self.check_kind(kind)
+    }
+
+    /// The earliest time at which something allowed now could become blocked without a new scope.
+    pub(crate) fn next_check(&self, now: Timestamp) -> Option<Timestamp> {
+        let expires = self.expires.filter(|&expires| expires > now);
+        let hours = self.hours.is_some().then(|| TestingHours::next_check(now));
+        expires.into_iter().chain(hours).min()
+    }
+
+    fn decide(&self, target: &Target, path: Option<&str>, now: Timestamp) -> Decision {
+        let checked = self
+            .check_expiry(now)
+            .and_then(|()| self.check_hours(now))
+            .and_then(|()| self.check_exclusions(target, None, path))
+            .and_then(|()| self.check_inclusions(target, path));
+        match checked {
+            Ok(rule) => Decision::Allowed {
+                rule: rule.to_owned(),
+            },
+            Err(block) => Decision::Blocked(block),
+        }
     }
 }
 
@@ -466,7 +565,7 @@ mod tests {
     use rawbyte_core::Timestamp;
 
     use super::{Block, Decision, Rule, RuleError, Scheme, Scope, Target};
-    use crate::{Host, address::SpecialRange};
+    use crate::{Day, Host, TestKind, TestingHours, Window, address::SpecialRange};
 
     const NOW: Timestamp = Timestamp::from_millis(1_000);
 
@@ -570,6 +669,62 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_range_does_not_name_the_special_addresses_inside_it() {
+        let wide = scope(&["0.0.0.0/0", "[::]/0", "169.254.0.0/16"], &[]);
+        let target = https("a.test");
+        for address in ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "fd00::1"] {
+            assert!(
+                wide.check_address(&target, address.parse().unwrap())
+                    .is_err(),
+                "{address}"
+            );
+        }
+        let named = scope(&["169.254.169.254", "10.0.0.0/8"], &[]);
+        for address in ["169.254.169.254", "10.9.9.9"] {
+            assert_eq!(
+                named.check_address(&target, address.parse().unwrap()),
+                Ok(())
+            );
+        }
+    }
+
+    #[test]
+    fn an_excluded_address_is_blocked_inside_ipv6() {
+        let scope = scope(&["a.test", "[64:ff9b::]/96"], &["8.8.8.8"]);
+        for address in ["64:ff9b::8.8.8.8", "2002:808:808::1", "::ffff:8.8.8.8"] {
+            assert!(
+                scope
+                    .check_address(&https("a.test"), address.parse().unwrap())
+                    .is_err(),
+                "{address}"
+            );
+        }
+        assert!(!allows(&scope, &https("[64:ff9b::8.8.8.8]")));
+        assert!(allows(&scope, &https("[64:ff9b::8.8.4.4]")));
+    }
+
+    #[test]
+    fn naming_another_protocol_does_not_avoid_an_exclusion() {
+        let scope = scope(
+            &["a.test", "b.test/api"],
+            &["https://a.test", "a.test:81/x"],
+        );
+        let target = |scheme, host, port| Target {
+            scheme,
+            host: Host::parse(host).unwrap(),
+            port,
+        };
+        for scheme in [Scheme::Http, Scheme::Https, Scheme::Tcp] {
+            assert!(!allows(&scope, &target(scheme, "a.test", 443)));
+        }
+        assert!(allows(&scope, &target(Scheme::Tcp, "a.test", 22)));
+        // The gate cannot see paths inside a raw connection, so a path rule cannot be kept.
+        assert!(!allows(&scope, &target(Scheme::Tcp, "a.test", 81)));
+        assert!(!allows(&scope, &target(Scheme::Tcp, "b.test", 80)));
+        assert!(allows(&scope, &target(Scheme::Http, "a.test", 81)));
+    }
+
+    #[test]
     fn an_expired_scope_allows_nothing() {
         let rule = "a.test".parse().unwrap();
         let scope = Scope::new(vec![rule], vec![], Some(NOW));
@@ -581,6 +736,49 @@ mod tests {
             scope.check_connection(&https("a.test"), Timestamp::from_millis(999)),
             Decision::Allowed { .. }
         ));
+    }
+
+    #[test]
+    fn a_clock_that_cannot_be_read_counts_as_expired() {
+        let rule = "a.test".parse().unwrap();
+        let scope = Scope::new(vec![rule], vec![], Some(NOW));
+        assert_eq!(
+            scope.check_connection(&https("a.test"), Timestamp::from_millis(0)),
+            Decision::Blocked(Block::Expired)
+        );
+    }
+
+    #[test]
+    fn hours_and_banned_kinds_block() {
+        let window = Window::new(Day::Friday, (9, 0), (17, 0)).unwrap();
+        let hours = TestingHours::new("UTC", vec![window]).unwrap();
+        let scope = scope(&["a.test"], &[])
+            .with_hours(hours)
+            .with_banned([TestKind::Load, TestKind::BruteForce]);
+        // January 2, 1970 was a Friday.
+        let hour = |hour: i64| Timestamp::from_millis((24 + hour) * 3_600_000);
+        let check = |kind, hour| scope.check(&https("a.test"), None, kind, hour);
+        assert_eq!(check(TestKind::Scan, hour(10)), Ok(()));
+        assert_eq!(check(TestKind::Scan, hour(18)), Err(Block::OutsideHours));
+        assert_eq!(
+            check(TestKind::Load, hour(10)),
+            Err(Block::BannedKind {
+                kind: TestKind::Load
+            })
+        );
+        assert_eq!(
+            scope.next_check(hour(10)),
+            Some(hour(10).saturating_add(std::time::Duration::from_secs(60)))
+        );
+    }
+
+    #[test]
+    fn a_path_rule_on_an_address_also_covers_names_that_resolve_to_it() {
+        let scope = scope(&["a.test"], &["8.8.8.8/admin"]);
+        let check =
+            |path| scope.check_address_for(&https("a.test"), [8, 8, 8, 8].into(), Some(path));
+        assert!(check("/admin").is_err());
+        assert_eq!(check("/public"), Ok(()));
     }
 
     #[test]

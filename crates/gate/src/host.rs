@@ -30,13 +30,33 @@ pub enum HostError {
 /// Two spellings that reach the same place compare as equal: letter case, a trailing dot, percent
 /// encoding, international names, number forms of IPv4 and IPv4 inside IPv6 are all resolved here,
 /// once, so that no later check has to think about them.
+///
+/// SECURITY: the content is private and stored text is parsed again, so a host that skipped
+/// normalization, and would miss an exclusion, cannot exist.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Host {
+#[serde(try_from = "String", into = "String")]
+pub struct Host(Kind);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Kind {
     /// A lowercase ASCII name without a trailing dot.
     Domain(String),
     /// An address. IPv4-mapped IPv6 is stored as IPv4.
     Ip(IpAddr),
+}
+
+impl TryFrom<String> for Host {
+    type Error = HostError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::parse(&text)
+    }
+}
+
+impl From<Host> for String {
+    fn from(host: Host) -> Self {
+        host.to_string()
+    }
 }
 
 impl Host {
@@ -62,11 +82,12 @@ impl Host {
             return Self::parse_v6(text);
         }
         let name = text.strip_suffix('.').unwrap_or(text);
-        if name.is_empty() {
+        // `url` drops one more dot after a number form, so `127.0.0.1..` would pass.
+        if name.is_empty() || name.ends_with('.') || name.to_ascii_lowercase().ends_with("%2e") {
             return Err(HostError::Empty);
         }
         match url::Host::parse(name).map_err(|_| HostError::Invalid)? {
-            url::Host::Ipv4(address) => Ok(Self::Ip(IpAddr::V4(address))),
+            url::Host::Ipv4(address) => Ok(Self::from_ip(IpAddr::V4(address))),
             url::Host::Ipv6(address) => Ok(Self::from_ip(IpAddr::V6(address))),
             url::Host::Domain(domain) => Self::check_domain(domain),
         }
@@ -74,7 +95,23 @@ impl Host {
 
     /// Normalizes an address, turning IPv4-mapped IPv6 into IPv4.
     pub const fn from_ip(address: IpAddr) -> Self {
-        Self::Ip(address.to_canonical())
+        Self(Kind::Ip(address.to_canonical()))
+    }
+
+    /// The name, or `None` for an address.
+    pub const fn name(&self) -> Option<&str> {
+        match &self.0 {
+            Kind::Domain(name) => Some(name.as_str()),
+            Kind::Ip(_) => None,
+        }
+    }
+
+    /// The address, or `None` for a name.
+    pub const fn ip(&self) -> Option<IpAddr> {
+        match &self.0 {
+            Kind::Domain(_) => None,
+            Kind::Ip(address) => Some(*address),
+        }
     }
 
     fn parse_v6(text: &str) -> Result<Self, HostError> {
@@ -102,16 +139,16 @@ impl Host {
                 return Err(HostError::Invalid);
             }
         }
-        Ok(Self::Domain(domain))
+        Ok(Self(Kind::Domain(domain)))
     }
 }
 
 impl fmt::Display for Host {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Domain(name) => f.write_str(name),
-            Self::Ip(IpAddr::V4(address)) => write!(f, "{address}"),
-            Self::Ip(IpAddr::V6(address)) => write!(f, "[{address}]"),
+        match &self.0 {
+            Kind::Domain(name) => f.write_str(name),
+            Kind::Ip(IpAddr::V4(address)) => write!(f, "{address}"),
+            Kind::Ip(IpAddr::V6(address)) => write!(f, "[{address}]"),
         }
     }
 }
@@ -135,7 +172,7 @@ mod tests {
             "ex%61mple.com",
             "ｅxample.com",
         ] {
-            assert_eq!(host(text), Host::Domain("example.com".into()), "{text}");
+            assert_eq!(host(text).name(), Some("example.com"), "{text}");
         }
         assert_eq!(host("bücher.example"), host("xn--bcher-kva.example"));
     }
@@ -153,7 +190,7 @@ mod tests {
             "[::ffff:127.0.0.1]",
             "::ffff:7f00:1",
         ] {
-            assert_eq!(host(text), Host::Ip([127, 0, 0, 1].into()), "{text}");
+            assert_eq!(host(text).ip(), Some([127, 0, 0, 1].into()), "{text}");
         }
     }
 
@@ -174,6 +211,8 @@ mod tests {
             "example.com\r\n",
             "*.example.com",
             "1.2.3.4.5",
+            "127.0.0.1..",
+            "127.0.0.1.%2e",
             "256.1.1.1",
             "[::1",
             "::1]",
@@ -186,6 +225,19 @@ mod tests {
         }
         assert_eq!(Host::parse("[fe80::1%eth0]"), Err(HostError::Zone));
         assert_eq!(Host::parse(&"a".repeat(64)), Err(HostError::TooLong));
+    }
+
+    #[test]
+    fn stored_hosts_are_normalized_again() {
+        for (json, name) in [
+            (r#""EXAMPLE.com.""#, "example.com"),
+            (r#""0x7f.1""#, "127.0.0.1"),
+            (r#""::ffff:127.0.0.1""#, "127.0.0.1"),
+        ] {
+            assert_eq!(serde_json::from_str::<Host>(json).unwrap(), host(name));
+        }
+        assert!(serde_json::from_str::<Host>(r#""a..b""#).is_err());
+        assert_eq!(serde_json::to_string(&host("[::1]")).unwrap(), r#""[::1]""#);
     }
 
     proptest! {
