@@ -9,3 +9,4 @@
 Cargo.lock linguist-generated
 pnpm-lock.yaml linguist-generated
 packages/protocol/src/generated/** linguist-generated
+*.db binary

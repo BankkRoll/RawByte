@@ -1,0 +1,631 @@
+use std::{cmp::Ordering, time::Duration};
+
+use proptest::prelude::*;
+use rawbyte_core::{Timestamp, id::ExchangeId};
+use rawbyte_query::{Area, Evaluator, parse};
+use rusqlite::Connection;
+
+use super::{USER, project};
+use crate::{
+    Cancel, Context, Cursor, LabelKind, NewExchange, Project, Reader, SearchOptions, StoreError,
+    exchange, record::StoredRecord, testing::message,
+};
+
+fn ids(reader: &Reader, query: &str, page_size: u32) -> Vec<ExchangeId> {
+    let query = parse(query, Area::Traffic).unwrap();
+    let mut options = SearchOptions {
+        page_size,
+        ..SearchOptions::default()
+    };
+    let mut found = Vec::new();
+    loop {
+        let page = reader.search(&query, &options).unwrap();
+        assert!(page.exchanges.len() <= page_size as usize);
+        assert!(page.unreadable.is_empty());
+        found.extend(page.exchanges.iter().map(|exchange| exchange.id));
+        match page.next {
+            // The text form is what a client sends back.
+            Some(next) => options.cursor = Some(next.to_string().parse().unwrap()),
+            None => return found,
+        }
+    }
+}
+
+/// What the query language itself says about every stored exchange.
+fn expected(reader: &Reader, query: &str) -> Vec<ExchangeId> {
+    let query = parse(query, Area::Traffic).unwrap();
+    let evaluator = Evaluator::new(&query, Timestamp::now()).unwrap();
+    let mut all = load_all(&reader.connection);
+    all.sort_by_key(|(seq, exchange)| std::cmp::Reverse((exchange.started, *seq)));
+    let records: Vec<_> = all
+        .iter()
+        .map(|(seq, exchange)| {
+            StoredRecord::new(&reader.connection, &reader.bodies, *seq, exchange)
+        })
+        .collect();
+    let mut found: Vec<usize> = (0..records.len())
+        .filter(|&number| evaluator.matches(&records[number]))
+        .collect();
+    found.sort_by(
+        |&left, &right| match evaluator.compare(&records[left], &records[right]) {
+            Ordering::Equal => left.cmp(&right),
+            other => other,
+        },
+    );
+    let limit = query
+        .limit
+        .as_ref()
+        .map_or(usize::MAX, |limit| limit.value as usize);
+    found
+        .iter()
+        .take(limit)
+        .map(|&number| all[number].1.id)
+        .collect()
+}
+
+fn load_all(connection: &Connection) -> Vec<(i64, crate::Exchange)> {
+    let mut statement = connection.prepare("SELECT seq FROM exchanges").unwrap();
+    let seqs: Vec<i64> = statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    seqs.into_iter()
+        .map(|seq| (seq, exchange::load(connection, seq).unwrap()))
+        .collect()
+}
+
+#[derive(Debug)]
+struct Sample {
+    request: String,
+    response: Option<String>,
+    context: Context,
+    started: i64,
+    duration: Option<u64>,
+    labels: Vec<(LabelKind, String)>,
+}
+
+fn store(project: &mut Project, sample: &Sample) -> ExchangeId {
+    let bodies = project.bodies();
+    let new = NewExchange {
+        started: Timestamp::from_millis(sample.started),
+        duration: sample.duration.map(Duration::from_millis),
+        context: sample.context.clone(),
+        request: message(&bodies, sample.request.as_bytes()),
+        response: sample
+            .response
+            .as_ref()
+            .map(|response| message(&bodies, response.as_bytes())),
+    };
+    let id = project.add_exchange(&new, USER).unwrap();
+    for (kind, value) in &sample.labels {
+        project.add_label(id, *kind, value, USER).unwrap();
+    }
+    id
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one table of queries and results")]
+fn finds_what_a_person_expects() {
+    let (_parent, mut project) = project();
+    let login = store(
+        &mut project,
+        &Sample {
+            request: "POST /api/Login?next=%2Fadmin HTTP/1.1\r\nHost: a\r\nCookie: sid=abc\r\n\
+                      Content-Type: application/x-www-form-urlencoded\r\n\r\nuser=root&pass=hunter%32"
+                .into(),
+            response: Some(
+                "HTTP/1.1 302 Found\r\nLocation: /home\r\nSet-Cookie: sid=NEW; HttpOnly\r\n\r\n".into(),
+            ),
+            context: Context {
+                host: Some("App.Example".into()),
+                ip: Some("10.1.2.3".parse().unwrap()),
+                in_scope: Some(true),
+                ..Context::default()
+            },
+            started: 1_000,
+            duration: Some(250),
+            labels: vec![(LabelKind::Tag, "Entry".into())],
+        },
+    );
+    let page = store(
+        &mut project,
+        &Sample {
+            request: "GET /home HTTP/1.1\r\nHost: a\r\n\r\n".into(),
+            response: Some(
+                "HTTP/1.1 500 Oops\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+                 <title>Größe &amp; more</title>Traceback: password reset failed"
+                    .into(),
+            ),
+            context: Context {
+                host: Some("app.example".into()),
+                ip: Some("fd00::1".parse().unwrap()),
+                in_scope: Some(false),
+                ..Context::default()
+            },
+            started: 2_000,
+            duration: None,
+            labels: vec![],
+        },
+    );
+    let query = store(
+        &mut project,
+        &Sample {
+            request: "POST /graphql HTTP/1.1\r\nContent-Type: application/json\r\n\r\n\
+                      {\"query\":\"query GetUser { me }\",\"operationName\":\"GetUser\"}"
+                .into(),
+            response: None,
+            context: Context::default(),
+            started: 3_000,
+            duration: None,
+            labels: vec![],
+        },
+    );
+    let reader = project.reader().unwrap();
+    for state in ["queued", "indexed", "rebuilt"] {
+        for (text, found) in [
+            ("host:app.example", vec![page, login]),
+            ("cs:host:app.example", vec![page]),
+            ("path~LOGIN", vec![login]),
+            ("method:(put,post) path~api", vec![login]),
+            ("param:\"pass=hunter2\"", vec![login]),
+            ("param:next", vec![login]),
+            ("cookie:sid", vec![login]),
+            ("cookie~sid=new", vec![login]),
+            ("has:auth", vec![login]),
+            ("header:location", vec![login]),
+            ("response.header~\"httponly\"", vec![login]),
+            ("status:5xx body~traceback", vec![page]),
+            ("body=/pass(word)? reset/", vec![page]),
+            ("title~größe", vec![page]),
+            ("title~GRÖSSE", vec![]),
+            ("title~GRÖßE", vec![page]),
+            ("type:html", vec![page]),
+            ("-type:html", vec![query, login]),
+            ("ip:10.0.0.0/8", vec![login]),
+            ("ip:fd00::/16", vec![page]),
+            ("scope:in", vec![login]),
+            ("duration>200ms", vec![login]),
+            ("tag:entry", vec![login]),
+            ("-tag:entry", vec![query, page]),
+            ("graphql.operation:getuser", vec![query]),
+            ("password reset", vec![page]),
+            ("\"password reset\"", vec![page]),
+            ("asswor", vec![page]),
+            ("\"reset password\"", vec![]),
+            ("response.size > request.size", vec![page]),
+            ("has:response.body", vec![page]),
+            ("sort:time limit:2", vec![login, page]),
+            ("sort:-host", vec![page, login, query]),
+            ("redirect:/home or path:/home", vec![page, login]),
+            ("ws.direction:sent", vec![]),
+            ("-ws.direction:sent", vec![query, page, login]),
+        ] {
+            assert_eq!(ids(&reader, text, 2), found, "{text}, {state}");
+        }
+        if state == "queued" {
+            assert!(project.index_some(100).unwrap().is_current());
+            assert_eq!(
+                reader.exchange(page).unwrap().title.as_deref(),
+                Some("Größe & more")
+            );
+        } else {
+            assert_eq!(project.rebuild_index().unwrap().waiting, 3);
+            assert!(project.index_some(100).unwrap().is_current());
+        }
+    }
+}
+
+#[test]
+fn values_never_become_sql() {
+    let (_parent, mut project) = project();
+    let odd = r#"');DROP TABLE exchanges;--" OR 1=1 {search}: NEAR( * ^ " x"#;
+    let id = store(
+        &mut project,
+        &Sample {
+            request: format!("GET /x HTTP/1.1\r\nX: {odd}\r\n\r\n{odd}"),
+            response: None,
+            context: Context {
+                identity: Some(odd.into()),
+                ..Context::default()
+            },
+            started: 1,
+            duration: None,
+            labels: vec![(LabelKind::Tag, odd.into())],
+        },
+    );
+    project.index_some(10).unwrap();
+    let reader = project.reader().unwrap();
+    let quoted = format!("\"{}\"", odd.replace('\\', "\\\\").replace('"', "\\\""));
+    for field in [
+        "identity:",
+        "identity~",
+        "tag:",
+        "tag~",
+        "body~",
+        "header~",
+        "",
+    ] {
+        let text = format!("{field}{quoted}");
+        assert_eq!(ids(&reader, &text, 10), [id], "{text}");
+        let parsed = parse(&text, Area::Traffic).unwrap();
+        let filter = &parsed.filter.as_ref().unwrap().value;
+        let compiled = crate::compile::filter(filter, Timestamp::now());
+        assert!(!compiled.sql.contains("DROP"), "{}", compiled.sql);
+        assert!(!compiled.parameters.is_empty());
+    }
+}
+
+#[test]
+fn new_traffic_does_not_shift_pages() {
+    let (_parent, mut project) = project();
+    let at = |started| Sample {
+        request: format!("GET /{started} HTTP/1.1\r\n\r\n"),
+        response: None,
+        context: Context::default(),
+        started,
+        duration: None,
+        labels: vec![],
+    };
+    let old: Vec<_> = (0..10).map(|n| store(&mut project, &at(n / 3))).collect();
+    let reader = project.reader().unwrap();
+    let query = parse("", Area::Traffic).unwrap();
+    let mut options = SearchOptions {
+        page_size: 3,
+        ..SearchOptions::default()
+    };
+    let mut seen = Vec::new();
+    loop {
+        let page = reader.search(&query, &options).unwrap();
+        seen.extend(page.exchanges.iter().map(|exchange| exchange.id));
+        store(&mut project, &at(100));
+        match page.next {
+            Some(next) => options.cursor = Some(next),
+            None => break,
+        }
+    }
+    let newest_first: Vec<_> = old.into_iter().rev().collect();
+    assert_eq!(seen, newest_first);
+}
+
+#[test]
+fn a_foreign_cursor_is_refused() {
+    let (_parent, mut project) = project();
+    for started in 0..5 {
+        let sample = Sample {
+            request: "GET / HTTP/1.1\r\n\r\n".into(),
+            response: None,
+            context: Context::default(),
+            started,
+            duration: None,
+            labels: vec![],
+        };
+        store(&mut project, &sample);
+    }
+    let reader = project.reader().unwrap();
+    let query = |text| parse(text, Area::Traffic).unwrap();
+    let with = |cursor: Cursor| SearchOptions {
+        page_size: 1,
+        cursor: Some(cursor),
+        ..SearchOptions::default()
+    };
+    let first = SearchOptions {
+        page_size: 1,
+        ..SearchOptions::default()
+    };
+    let next = reader
+        .search(&query("path:/"), &first)
+        .unwrap()
+        .next
+        .unwrap();
+    for (text, cursor) in [
+        ("path:/x", next.to_string()),
+        ("path:/", String::new()),
+        ("path:/", "{}".into()),
+        (
+            "path:/",
+            next.to_string()
+                .replace("\"values\":[", "\"values\":[{\"Number\":1},"),
+        ),
+    ] {
+        let cursor = cursor.parse().unwrap();
+        assert!(matches!(
+            reader.search(&query(text), &with(cursor)),
+            Err(StoreError::InvalidCursor)
+        ));
+    }
+    let wrong_type = next
+        .to_string()
+        .replace("\"Number\"", "\"Text\"")
+        .replace("{\"Text\":", "{\"Text\":\"");
+    let _ = reader.search(&query("path:/"), &with(wrong_type.parse().unwrap()));
+}
+
+#[test]
+fn a_search_can_be_cancelled_or_paused() {
+    let (_parent, mut project) = project();
+    let bodies = project.bodies();
+    let many: Vec<_> = (0..3000)
+        .map(|n| {
+            crate::testing::exchange(
+                &bodies,
+                format!("GET /{n} HTTP/1.1\r\n\r\n").as_bytes(),
+                None,
+            )
+        })
+        .collect();
+    project.add_exchanges(&many, USER).unwrap();
+    let reader = project.reader().unwrap();
+    let query = parse("header=/nothing/", Area::Traffic).unwrap();
+
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let options = SearchOptions {
+        cancel,
+        ..SearchOptions::default()
+    };
+    assert!(matches!(
+        reader.search(&query, &options),
+        Err(StoreError::Interrupted)
+    ));
+    // Sorting happens inside the database, before the first row.
+    let sorted = parse("sort:path", Area::Traffic).unwrap();
+    assert!(matches!(
+        reader.search(&sorted, &options),
+        Err(StoreError::Interrupted)
+    ));
+    assert_eq!(
+        reader
+            .search(&sorted, &SearchOptions::default())
+            .unwrap()
+            .exchanges
+            .len(),
+        100
+    );
+
+    let mut options = SearchOptions {
+        budget: Some(Duration::ZERO),
+        ..SearchOptions::default()
+    };
+    let paused = reader.search(&query, &options).unwrap();
+    assert!(paused.exchanges.is_empty() && paused.next.is_some());
+    options.budget = None;
+    options.cursor = paused.next;
+    assert!(reader.search(&query, &options).unwrap().next.is_none());
+}
+
+#[test]
+fn an_unreadable_body_is_reported_by_the_search() {
+    let (_parent, mut project) = project();
+    let id = super::add(&mut project, b"GET / HTTP/1.1\r\n\r\nneedle", None);
+    let stored = project
+        .reader()
+        .unwrap()
+        .message(id, crate::Side::Request)
+        .unwrap()
+        .unwrap();
+    std::fs::remove_file(project.bodies().layout().body(&stored.body.unwrap().hash)).unwrap();
+    let query = parse("body~needle", Area::Traffic).unwrap();
+    let page = project
+        .reader()
+        .unwrap()
+        .search(&query, &SearchOptions::default())
+        .unwrap();
+    assert_eq!(page.unreadable, [id]);
+    assert!(page.exchanges.is_empty());
+}
+
+fn word() -> impl Strategy<Value = String> {
+    prop_oneof![
+        4 => prop::sample::select(vec![
+            "admin", "Admin", "api", "ap", "a", "token", "éclair", "ÉCLAIR", "K", "k", "\u{212a}elvin",
+            "x y", "%41dmin", "ad\u{0}min", "\"quo", "it's", "日本語", "日本",
+        ]).prop_map(str::to_owned),
+        1 => "[a-cA-C]{1,6}",
+    ]
+}
+
+prop_compose! {
+    fn sample()(
+        method in prop::sample::select(vec!["GET", "get", "POST", "PÖST"]),
+        path in word(),
+        parameter in word(),
+        header in word(),
+        body in prop::option::of(word()),
+        kind in prop::sample::select(vec!["text/html", "Application/JSON; a=b", "image/png", "application/x-www-form-urlencoded", ""]),
+        status in prop::option::of(prop::sample::select(vec!["200", "302", "404", "500", "abc"])),
+        answer in word(),
+        host in prop::option::of(prop::sample::select(vec!["a.example", "A.example", "b.example", "ü.example", "Ü.example"])),
+        ip in prop::option::of(prop::sample::select(vec!["10.0.0.1", "10.0.0.200", "10.9.0.1", "::1", "fd00::5"])),
+        port in prop::option::of(prop::sample::select(vec![80_u16, 443, 8080])),
+        (scope, started, duration, tag) in (any::<Option<bool>>(), 0_i64..6, prop::option::of(0_u64..4), prop::option::of(word())),
+    ) -> Sample {
+        let request = format!(
+            "{method} /{path}?q={parameter} HTTP/1.1\r\nX-One: {header}\r\nCookie: c={header}\r\nContent-Type: {kind}\r\n\r\n{}",
+            body.map_or_default(|body| format!("f={body}&g")),
+        );
+        let response = status.map(|status| format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nLocation: /{answer}\r\n\r\n<title>{answer}</title>{header}"
+        ));
+        Sample {
+            request,
+            response,
+            context: Context {
+                host: host.map(Into::into),
+                ip: ip.map(|ip| ip.parse().unwrap()),
+                port,
+                in_scope: scope,
+                identity: tag.clone(),
+                ..Context::default()
+            },
+            started,
+            duration,
+            labels: tag.map(|tag| (LabelKind::Tag, tag)).into_iter().collect(),
+        }
+    }
+}
+
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn term() -> impl Strategy<Value = String> {
+    let text_field = prop::sample::select(vec![
+        "method",
+        "host",
+        "path",
+        "query",
+        "param",
+        "header",
+        "cookie",
+        "body",
+        "type",
+        "request.header",
+        "request.body",
+        "request.type",
+        "response.header",
+        "response.body",
+        "response.type",
+        "title",
+        "redirect",
+        "identity",
+        "tag",
+        "comment",
+        "process",
+    ]);
+    let number = prop::sample::select(vec![
+        "status:200",
+        "status:4xx",
+        "status>=302",
+        "status<404",
+        "status:(200,500)",
+        "port:443",
+        "port:80..500",
+        "size>40",
+        "request.size:0",
+        "duration:2ms",
+        "duration>1ms",
+        "time>1970-01-01",
+        "count:1",
+        "count>1",
+        "response.size > request.size",
+        "request.size >= response.size",
+        "status > port",
+        "scope:in",
+        "scope:out",
+        "ip:10.0.0.0/24",
+        "ip:10.0.0.1",
+        "ip:::1",
+        "ip:fd00::/8",
+        "ip:(10.9.0.0/16,::1)",
+        "type:image",
+        "type:json",
+        "type:(html,json)",
+        "has:auth",
+        "ws.direction:sent",
+        "param:q",
+        "header:x-one",
+        "cookie:\"c=admin\"",
+        "header:\"x-one: api\"",
+        "host:(a.example,ü.example)",
+    ]);
+    let has = prop::sample::select(vec![
+        "body",
+        "request.body",
+        "response.body",
+        "status",
+        "host",
+        "ip",
+        "port",
+        "param",
+        "header",
+        "cookie",
+        "type",
+        "title",
+        "redirect",
+        "tag",
+        "scope",
+        "duration",
+        "graphql.operation",
+        "run",
+    ]);
+    prop_oneof![
+        4 => (text_field.clone(), word(), any::<bool>()).prop_map(|(field, word, sensitive)| {
+            format!("{}{field}~{}", if sensitive { "cs:" } else { "" }, quoted(&word))
+        }),
+        2 => (prop::sample::select(vec!["method", "host", "path", "tag", "identity", "title"]), word())
+            .prop_map(|(field, word)| format!("{field}:{}", quoted(&word))),
+        2 => word().prop_map(|word| quoted(&word)),
+        4 => number.prop_map(str::to_owned),
+        2 => has.prop_map(|field| format!("has:{field}")),
+        1 => (text_field, prop::sample::select(vec!["ad.in", "^/a", "[0-9]$"]))
+            .prop_map(|(field, pattern)| format!("{field}=/{}/i", pattern.replace('/', "\\/"))),
+    ]
+}
+
+fn condition() -> impl Strategy<Value = String> {
+    term().prop_recursive(3, 12, 3, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} or {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} {b})")),
+            inner.prop_map(|a| format!("-({a})")),
+        ]
+    })
+}
+
+fn ending() -> impl Strategy<Value = &'static str> {
+    prop::sample::select(vec![
+        "",
+        "",
+        " sort:time",
+        " sort:-status",
+        " sort:status sort:host",
+        " sort:-host",
+        " sort:ip",
+        " sort:-ip limit:3",
+        " sort:path",
+        " sort:-method sort:duration",
+        " limit:4",
+        " sort:scope",
+        " sort:count",
+        " sort:-size sort:-time",
+        " sort:response.type",
+    ])
+}
+
+fn is_accepted(query: &str) -> bool {
+    parse(query, Area::Traffic).is_ok()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(40))]
+
+    #[test]
+    fn sql_and_evaluator_agree(
+        samples in prop::collection::vec(sample(), 1..14),
+        queries in prop::collection::vec((condition(), ending()), 40),
+        indexed in 0_u32..14,
+        relabeled in any::<prop::sample::Index>(),
+        page_size in 1_u32..6,
+    ) {
+        let (_parent, mut project) = project();
+        let stored: Vec<_> = samples.iter().map(|sample| store(&mut project, sample)).collect();
+        project.index_some(indexed).unwrap();
+        // The index entry of this one is now out of date.
+        project.add_label(stored[relabeled.index(stored.len())], LabelKind::Comment, "admin api", USER).unwrap();
+        let reader = project.reader().unwrap();
+        let mut accepted = 0_usize;
+        for (condition, ending) in queries {
+            let query = format!("{condition}{ending}");
+            if !is_accepted(&query) {
+                continue;
+            }
+            accepted = accepted.saturating_add(1);
+            prop_assert_eq!(ids(&reader, &query, page_size), expected(&reader, &query), "{}", query);
+        }
+        prop_assert!(accepted > 20, "only {} queries were valid", accepted);
+        project.index_some(100).unwrap();
+        prop_assert_eq!(ids(&reader, "sort:title", page_size), expected(&reader, "sort:title"));
+        prop_assert_eq!(ids(&reader, "sort:-title", page_size), expected(&reader, "sort:-title"));
+    }
+}

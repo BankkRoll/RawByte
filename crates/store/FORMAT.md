@@ -1,0 +1,171 @@
+# Rawbyte project format 1
+
+A project is one folder. Everything in it can be read with common tools: SQLite 3.43 or later, zstd and BLAKE3.
+
+Format 1 is not final until the first release of Rawbyte. After that it never changes, and a new layout gets a new number.
+
+## The folder
+
+| Path | What it holds |
+| --- | --- |
+| `rawbyte.json` | The manifest: kind, format, identity and name |
+| `project.db` | The database. `project.db-wal` and `project.db-shm` beside it belong to it while the project is open |
+| `project.lock` | An empty file that an engine locks while it uses the project |
+| `bodies/` | One compressed file per distinct message body |
+| `temporary/` | Unfinished files. Emptied on every open |
+| `snapshots/` | Copies of the database from earlier moments |
+| `backups/` | Copies of the database made before a change of format |
+
+To copy a project with another program, close it first, then copy the whole folder. Copying `project.db` without `project.db-wal` can lose the latest changes.
+
+A project never contains links. An engine refuses to open one in which a file or folder above is a link.
+
+## The manifest
+
+UTF-8 JSON, at most 1 MiB:
+
+```json
+{
+  "kind": "rawbyte-project",
+  "format": 1,
+  "id": "prj_019b56cbd1c07d50a4a1f0b7f3f6a001",
+  "name": "Client A",
+  "created": 1766664000000,
+  "changed": 1766664000000
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | Always `rawbyte-project` |
+| `format` | Format version, from 1. `kind` and `format` keep their place and meaning in every version |
+| `id` | Stable identifier of the project |
+| `name` | Name shown to people, 1 to 200 characters. The folder name may differ |
+| `created`, `changed` | Times of creation and of the last change to the manifest |
+| `archived` | Optional time of archiving. An archived project must not be changed |
+| `migrating` | Optional name of a file in `backups/`. A format change was interrupted, and this copy must replace the database before anything else happens |
+
+Fields that a program does not know must be kept when it writes the manifest. The manifest is always replaced as a whole: write a new file in `temporary/`, flush it, then rename it.
+
+All times in the manifest and the database are milliseconds since 1970-01-01 UTC. Identifiers are a prefix, an underscore and 32 lowercase hexadecimal digits of a version 7 UUID.
+
+## Versions
+
+- A program that meets a higher `format` than it knows must not change anything in the folder.
+- `project.db` repeats the format in `PRAGMA user_version`. `PRAGMA application_id` is `0x52425954`.
+- The manifest is raised before the database changes, so its format is never lower than that of the database.
+- A program checks that the tables, indexes and triggers are exactly those of the format. A project with an extra trigger or view, or without one of its own, is refused.
+
+## Locking
+
+One engine may use a project at a time. It opens `project.lock` and takes an exclusive lock on the whole file (`flock` on Unix, `LockFileEx` on Windows) without waiting. The system releases the lock when the process ends, so a file that is merely there means nothing.
+
+## Bodies
+
+A body is stored as `bodies/<first two digits>/<hash>.zst`. The hash is BLAKE3 with 256 bits over the uncompressed content, in 64 lowercase hexadecimal digits. The file holds one or more zstd frames with a window of at most 8 MiB.
+
+- A file gets this name only after its content is complete and flushed. A name therefore promises complete content.
+- Equal bodies share one file. The files never change.
+- A reader must stop when the content grows past the size that the database records, and must compare the hash at the end.
+- An empty body has no file.
+- A file that nothing refers to is a leftover and can be removed while the project is closed, provided that no database in `snapshots/` refers to it either.
+
+## Messages
+
+A captured message is a sequence of bytes. It is split at one place only, and the two parts joined give back exactly what was captured.
+
+- **Head:** everything up to and including the first blank line. A blank line is a line feed that follows another line feed, with or without a carriage return between them. If none comes within the first 262,144 bytes, those bytes are the head. If the message ends earlier, all of it is the head.
+- **Body:** everything after the head, still with its transfer and content encoding.
+
+`completeness` says how much was stored:
+
+| Value | Meaning |
+| --- | --- |
+| 0 | Every byte |
+| 1 | A size limit was reached and later bytes were dropped |
+| 2 | The connection or the capture ended too early |
+
+`wire_size` counts the bytes that were seen, including dropped ones.
+
+Raw messages contain live sessions and passwords, because exact bytes are the purpose. Protect a project like a password store.
+
+## The database
+
+SQLite with write-ahead logging, foreign keys on and `synchronous = FULL`. The exact statements are in `src/schema.rs`. Except for the index tables and `activity`, every table has an identifier, `created`, `changed` and `actor`. `changed` grows with every change, even when the clock does not. `actor` is who made the last change: a JSON object with `kind` (`user`, `script`, `pack`, `agent` or `mcp_client`) and, where it applies, `name`, `run` or `client`. An actor read from a file is a claim, not a proof.
+
+### `exchanges`
+
+One row per request. `seq` gives the order of storage and is never used twice.
+
+| Columns | Source |
+| --- | --- |
+| `id`, `created`, `changed`, `actor` | Bookkeeping |
+| `started`, `duration_ms` | Time of the request, and time until the end of the response |
+| `scheme`, `host`, `port`, `protocol`, `tls`, `ip` | The connection as the engine opened it. A `Host` header may differ |
+| `process`, `device`, `source`, `identity`, `role`, `tenant`, `run`, `in_scope` | Who and what caused it |
+| `color` | Set by a person |
+| `method`, `path`, `query`, `request_type`, `request_size`, `auth`, `grpc_method` | Computed from the request |
+| `status`, `response_type`, `response_size`, `redirect` | Computed from the response |
+| `title` | Computed from an HTML response when the exchange is indexed |
+
+Computed columns never replace the exact bytes and can be computed again from them. Bytes that are not valid UTF-8 appear in them as U+FFFD.
+
+### `messages`
+
+The exact messages. `side` is 0 for the request and 1 for the response. `head` holds the head, and `body` the hash of the body file or NULL. `body_size` is the stored size. A trigger refuses every change of a row. Rows leave only together with their exchange.
+
+### `bodies`
+
+One row per body file that the project refers to, with its `hash` and uncompressed `size`.
+
+### `streams` and `stream_messages`
+
+A stream holds the ordered messages of one connection, such as a WebSocket. `position` counts from 1 without gaps. `direction` is 0 for sent and 1 for received. A message up to 16 KiB is stored in `content`, a longer one as a body file named in `body`. A trigger refuses every change of a message. A stream leaves with the exchange that opened it.
+
+### `labels`
+
+Any number of values per exchange. `field` is `tag`, `comment`, `collection`, `rule`, `check`, `finding` or `coverage`, or `graphql.operation`, which is computed.
+
+### `evidence`
+
+Pinned exchanges. The database refuses to delete an exchange while a row here refers to it. `content_hash` is a BLAKE3 hash over the request, then the response. A missing message adds one zero byte. A present one adds: a byte 1, the length of the head as 8 bytes, the head, then a byte 1 and the body hash or a zero byte, then `wire_size` as 8 bytes. Numbers are little-endian. A request that was pinned before its response arrived has the hash of a missing response.
+
+### `removed`
+
+One row per exchange that a cleanup removed, with the reason. Links to it can then explain what happened.
+
+### `activity`
+
+The record of actions. `body` is the full entry as text, `hash` covers it together with `previous`, and `previous` is the hash of the entry before it. `sequence` counts from 1 without gaps for each `project`. A duplicated project keeps the finished record of its original and starts one of its own.
+
+Triggers refuse every change, removal and gap. They stop mistakes and the program itself, not a person with a database editor. The chain of hashes reveals a changed entry, and only a copy of the last hash kept elsewhere reveals a removed end.
+
+### `index_queue` and `search`
+
+The search index. Both tables can be rebuilt from the rest at any time.
+
+`index_queue` lists exchanges that are new or have changed since they were indexed. `search` is an FTS5 table without content, with the trigram tokenizer. Its row number is `exchanges.seq`. The text is folded to lower case one character at a time, with invalid bytes as U+FFFD and zero characters as spaces:
+
+| Column | Text |
+| --- | --- |
+| `request_head`, `response_head` | The start line, then each header as `name: value` on its own line |
+| `request_body`, `response_body` | The first 1 MiB of the body after its encodings are removed. Empty for an image, audio, video or font type with a zero byte in its first 1024 bytes |
+| `parameters` | Query and form parameters after decoding, then cookies, each as `name=value` on its own line |
+| `notes` | Host, title and labels, each on its own line |
+
+The index only narrows a search. Every hit must be checked against the exchange, and every exchange in the queue must be checked too.
+
+## Snapshots
+
+`snapshots/<time>.db` is a complete copy of the database at one moment. `<time>.json` beside it holds the `label`, and the `actor` as text in the form that the database uses. Bodies are shared with the project, so a body file must stay as long as a snapshot refers to it.
+
+## Changing the format
+
+1. Copy the database into `backups/` and flush the copy.
+2. Write the new `format` and the name of the copy, as `migrating`, into the manifest.
+3. Change the database in one transaction. Before the commit, compare the layout with the new format and check every reference.
+4. Check the integrity of the file, then remove `migrating` from the manifest.
+
+When a step fails, or `migrating` is present on opening, the copy replaces the database, without its old `-wal` and `-shm` files.
+
+`samples/format-1` holds a small project of this format. Every later version must open it without losing anything.
