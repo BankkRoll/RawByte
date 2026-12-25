@@ -103,6 +103,8 @@ impl Command for Search {
             page_size: input.limit.unwrap_or(DEFAULT_ROWS).clamp(1, most),
             cursor,
             budget: Some(SEARCH_TIME),
+            sort: None,
+            skip: 0,
             cancel: Cancel::new(),
         };
         Ok((reading("Search the stored traffic."), (query, options)))

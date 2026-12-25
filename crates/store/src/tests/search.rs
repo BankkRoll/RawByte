@@ -5,7 +5,7 @@ use rawbyte_core::{
     Timestamp,
     id::{ExchangeId, StreamId},
 };
-use rawbyte_query::{Area, Evaluator, parse};
+use rawbyte_query::{Area, Evaluator, Field, SortKey, parse};
 use rusqlite::Connection;
 
 use super::{USER, project};
@@ -407,6 +407,202 @@ fn a_search_can_be_cancelled_or_paused() {
     options.budget = None;
     options.cursor = paused.next;
     assert!(reader.search(&query, &options).unwrap().next.is_none());
+}
+
+/// Skips and then takes one page, over as many pauses as the budget makes.
+fn after_skip(
+    reader: &Reader,
+    query: &str,
+    skip: u64,
+    page_size: u32,
+    budget: Option<Duration>,
+) -> Vec<ExchangeId> {
+    let query = parse(query, Area::Traffic).unwrap();
+    let mut options = SearchOptions {
+        page_size,
+        skip,
+        budget,
+        ..SearchOptions::default()
+    };
+    let mut found = Vec::new();
+    loop {
+        let page = reader.search(&query, &options).unwrap();
+        found.extend(page.exchanges.iter().map(|exchange| exchange.id));
+        let Some(next) = page.next.filter(|_| found.len() < page_size as usize) else {
+            found.truncate(page_size as usize);
+            return found;
+        };
+        options.skip = 0;
+        options.cursor = Some(next.to_string().parse().unwrap());
+    }
+}
+
+#[test]
+fn a_skip_can_pause_and_be_cancelled() {
+    let (_parent, mut project) = project();
+    let bodies = project.bodies();
+    let many: Vec<_> = (0..300)
+        .map(|n| {
+            crate::testing::exchange(
+                &bodies,
+                format!("GET /{n} HTTP/1.1\r\nX: {n}\r\n\r\n").as_bytes(),
+                None,
+            )
+        })
+        .collect();
+    project.add_exchanges(&many, USER).unwrap();
+    let reader = project.reader().unwrap();
+    // The first two are decided by the database, the third by the evaluator.
+    for text in ["", "method:GET limit:200", "header=/x: [0-9]/ sort:path"] {
+        let all = ids(&reader, text, 1000);
+        for skip in [0, 1, 150, 199, 200, 299, 300, u64::MAX] {
+            let start = usize::try_from(skip).unwrap_or(usize::MAX).min(all.len());
+            let end = start.saturating_add(3).min(all.len());
+            for budget in [None, Some(Duration::ZERO)] {
+                assert_eq!(
+                    after_skip(&reader, text, skip, 3, budget),
+                    all[start..end],
+                    "{text}, {skip}, {budget:?}"
+                );
+            }
+        }
+        let query = parse(text, Area::Traffic).unwrap();
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let options = SearchOptions {
+            skip: 100,
+            cancel,
+            ..SearchOptions::default()
+        };
+        assert!(matches!(
+            reader.search(&query, &options),
+            Err(StoreError::Interrupted)
+        ));
+    }
+}
+
+#[test]
+fn a_chosen_order_replaces_the_one_of_the_query() {
+    let (_parent, mut project) = project();
+    for path in ["b", "c", "a"] {
+        let request = format!("GET /{path} HTTP/1.1\r\n\r\n");
+        super::add(&mut project, request.as_bytes(), None);
+    }
+    let reader = project.reader().unwrap();
+    let query = parse("method:GET sort:time", Area::Traffic).unwrap();
+    let mut options = SearchOptions {
+        page_size: 2,
+        sort: Some(SortKey {
+            field: Field::Path,
+            descending: true,
+        }),
+        ..SearchOptions::default()
+    };
+    let page = reader.search(&query, &options).unwrap();
+    let paths: Vec<_> = page.exchanges.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(paths, ["/c", "/b"]);
+    options.cursor = page.next;
+    let rest = reader.search(&query, &options).unwrap().exchanges;
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].path, "/a");
+    assert!(rest[0].number > 0 && rest[0].number < 4);
+    options.sort = Some(SortKey {
+        field: Field::Path,
+        descending: false,
+    });
+    assert!(matches!(
+        reader.search(&query, &options),
+        Err(StoreError::InvalidCursor)
+    ));
+}
+
+#[test]
+fn a_cursor_with_a_skip_belongs_to_its_query() {
+    let (_parent, mut project) = project();
+    for _ in 0..5 {
+        super::add(&mut project, b"GET / HTTP/1.1\r\n\r\n", None);
+    }
+    let reader = project.reader().unwrap();
+    let query = |text| parse(text, Area::Traffic).unwrap();
+    let options = SearchOptions {
+        skip: 3,
+        budget: Some(Duration::ZERO),
+        ..SearchOptions::default()
+    };
+    let next = reader.search(&query(""), &options).unwrap().next.unwrap();
+    let text = next.to_string();
+    assert!(text.contains("\"skip\":2"), "{text}");
+    let with = |cursor: &str, skip| SearchOptions {
+        cursor: Some(cursor.parse().unwrap()),
+        skip,
+        ..SearchOptions::default()
+    };
+    assert!(matches!(
+        reader.search(&query("method:GET"), &with(&text, 0)),
+        Err(StoreError::InvalidCursor)
+    ));
+    let most = text.replace("\"skip\":2", &format!("\"skip\":{}", u64::MAX));
+    let page = reader.search(&query(""), &with(&most, u64::MAX)).unwrap();
+    assert!(page.exchanges.is_empty() && page.next.is_none());
+    for wrong in ["-1", "18446744073709551616", "null", "\"2\""] {
+        let wrong = text.replace("\"skip\":2", &format!("\"skip\":{wrong}"));
+        assert!(matches!(
+            reader.search(&query(""), &with(&wrong, 0)),
+            Err(StoreError::InvalidCursor)
+        ));
+    }
+}
+
+#[test]
+fn a_count_says_when_it_is_only_a_lower_bound() {
+    let (_parent, mut project) = project();
+    let bodies = project.bodies();
+    let many: Vec<_> = (0..3000)
+        .map(|_| crate::testing::exchange(&bodies, b"GET / HTTP/1.1\r\n\r\nneedle", None))
+        .collect();
+    project.add_exchanges(&many, USER).unwrap();
+    let damaged = super::add(&mut project, b"GET / HTTP/1.1\r\n\r\nneedle 2", None);
+    super::damage(&project, damaged, crate::Side::Request);
+    let reader = project.reader().unwrap();
+    let count = |text: &str, budget: Option<Duration>, cancel: &Cancel| {
+        reader.count(&parse(text, Area::Traffic).unwrap(), budget, cancel)
+    };
+    let free = Cancel::new();
+    for (text, found, is_exact) in [
+        ("", 3001, true),
+        ("limit:7", 7, true),
+        ("method:GET", 3001, true),
+        ("method:GET limit:7", 7, true),
+        ("method:POST", 0, true),
+        ("body~needle", 3000, false),
+        ("body~needle limit:7", 7, true),
+    ] {
+        let counted = count(text, None, &free).unwrap();
+        assert_eq!(
+            (counted.found, counted.is_exact),
+            (found, is_exact),
+            "{text}"
+        );
+    }
+    // The last one returns no row at all, so only the database itself can notice the time.
+    for text in [
+        "method:GET",
+        "body~needle",
+        "identity:(a,b,c,d,e,f,g,h,i,j)",
+    ] {
+        let counted = count(text, Some(Duration::ZERO), &free).unwrap();
+        assert!(!counted.is_exact && counted.found < 3000, "{text}");
+    }
+    let cancelled = Cancel::new();
+    cancelled.cancel();
+    for budget in [None, Some(Duration::ZERO)] {
+        assert!(matches!(
+            count("body~needle", budget, &cancelled),
+            Err(StoreError::Interrupted)
+        ));
+    }
+    // A limit of one call must not end the next.
+    assert_eq!(count("", None, &free).unwrap().found, 3001);
 }
 
 #[test]
@@ -980,6 +1176,7 @@ proptest! {
         queries in prop::collection::vec((condition(), ending()), 40),
         indexed in 0_u32..14,
         relabeled in any::<prop::sample::Index>(),
+        skip in 0_usize..16,
         page_size in 1_u32..6,
         look in prop::sample::select(vec![1_u32, 2, 5, 1000]),
     ) {
@@ -997,7 +1194,22 @@ proptest! {
                 continue;
             }
             accepted = accepted.saturating_add(1);
-            prop_assert_eq!(ids(&reader, &query, page_size), expected(&reader, &query), "{}", query);
+            let all = expected(&reader, &query);
+            prop_assert_eq!(&ids(&reader, &query, page_size), &all, "{}", query);
+            let start = skip.min(all.len());
+            let end = start.saturating_add(page_size as usize).min(all.len());
+            for budget in [None, Some(Duration::ZERO)] {
+                prop_assert_eq!(
+                    &after_skip(&reader, &query, skip as u64, page_size, budget)[..],
+                    &all[start..end],
+                    "{} after {}", query, skip
+                );
+            }
+            let counted = reader
+                .count(&parse(&query, Area::Traffic).unwrap(), None, &Cancel::new())
+                .unwrap();
+            prop_assert_eq!(counted.found, all.len() as u64, "{}", query);
+            prop_assert!(counted.is_exact);
         }
         prop_assert!(accepted > 20, "only {} queries were valid", accepted);
         project.index_some(100).unwrap();

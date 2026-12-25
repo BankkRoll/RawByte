@@ -85,6 +85,9 @@ pub struct RecordedActor {
 pub struct Exchange {
     /// Stable identifier.
     pub id: ExchangeId,
+    /// Its place in the order of capture. Later ones have a higher number. It is no count: a number
+    /// is never used twice, and a cleanup leaves gaps.
+    pub number: u64,
     /// When it was stored.
     pub created: Timestamp,
     /// When its response, streams, color or labels last changed.
@@ -490,6 +493,7 @@ pub(crate) fn from_row(row: &Row<'_>) -> Result<(i64, Exchange)> {
     let run: Option<String> = row.get(19)?;
     let exchange = Exchange {
         id: id.parse().map_err(|_| damaged("the identifier"))?,
+        number: to_u64(row.get(0)?),
         created: Timestamp::from_millis(row.get(2)?),
         changed: Timestamp::from_millis(row.get(3)?),
         actor: read_actor(&row.get::<_, String>(4)?)?,

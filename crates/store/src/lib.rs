@@ -84,7 +84,7 @@ pub use message::{
 };
 pub use project::{Project, Reader};
 pub use record::MAX_SEARCHED_BYTES;
-pub use search::{Cancel, Cursor, FoundMessage, MAX_PAGE, MessagePage, Page, SearchOptions};
+pub use search::{Cancel, Count, Cursor, FoundMessage, MAX_PAGE, MessagePage, Page, SearchOptions};
 pub use snapshot::{Snapshot, SnapshotId};
 pub use stream::{
     Direction, MAX_INLINE_BYTES, NewStream, NewStreamMessage, Stream, StreamContent, StreamMessage,

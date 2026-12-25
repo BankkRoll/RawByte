@@ -14,7 +14,7 @@ use rawbyte_core::{
     Timestamp,
     id::{ExchangeId, StreamId},
 };
-use rawbyte_query::{Evaluator, Query};
+use rawbyte_query::{Evaluator, Query, SortKey};
 use rusqlite::{Row, params_from_iter, types::Value as Parameter};
 use serde::{Deserialize, Serialize};
 
@@ -55,13 +55,20 @@ impl Cancel {
     }
 }
 
-/// Lets the database ask whether the current search was cancelled.
+/// What ends the statement that is running now.
+#[derive(Clone, Debug)]
+struct Limits {
+    cancel: Cancel,
+    deadline: Option<Instant>,
+}
+
+/// Lets the database ask whether the current search has to stop.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Current(Arc<Mutex<Option<Cancel>>>);
+pub(crate) struct Current(Arc<Mutex<Option<Limits>>>);
 
 impl Current {
-    fn set(&self, cancel: Option<Cancel>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = cancel;
+    fn set(&self, limits: Option<Limits>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = limits;
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -69,7 +76,10 @@ impl Current {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .is_some_and(Cancel::is_cancelled)
+            .is_some_and(|limits| {
+                limits.cancel.is_cancelled()
+                    || limits.deadline.is_some_and(|end| Instant::now() >= end)
+            })
     }
 }
 
@@ -80,6 +90,11 @@ pub struct SearchOptions {
     pub page_size: u32,
     /// Where the last page ended. Start with `None`.
     pub cursor: Option<Cursor>,
+    /// An order that replaces the one in the query. A cursor belongs to the order it came from.
+    pub sort: Option<SortKey>,
+    /// Matches to pass over after `cursor`. When the budget ends first, the page is empty and its
+    /// cursor remembers how many are left.
+    pub skip: u64,
     /// Return early after about this long, with what was found and a cursor to go on. It applies
     /// while candidates are checked one by one, which is the slow part of a search in bodies.
     pub budget: Option<Duration>,
@@ -92,6 +107,8 @@ impl Default for SearchOptions {
         Self {
             page_size: 100,
             cursor: None,
+            sort: None,
+            skip: 0,
             budget: None,
             cancel: Cancel::new(),
         }
@@ -113,6 +130,16 @@ pub struct Page {
     pub index: IndexStatus,
 }
 
+/// How many exchanges a query finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Count {
+    /// Matches that were counted.
+    pub found: u64,
+    /// Whether that is all of them. Otherwise there are at least `found`, because the time was
+    /// over or a body could not be read.
+    pub is_exact: bool,
+}
+
 /// Marks a place in the results of one query.
 ///
 /// It names the last exchange by its sort values, not by a count. New traffic therefore never
@@ -128,6 +155,8 @@ struct Position {
     now: Timestamp,
     /// Rows left under the query's own limit.
     left: Option<u32>,
+    /// Matches that still have to be passed over.
+    skip: u64,
     values: Vec<Key>,
 }
 
@@ -354,6 +383,8 @@ const FOUND_COLUMNS: &str = "m.id, m.position, m.time, m.direction, m.kind, m.co
 struct Collected<T: Hit> {
     found: Vec<T>,
     unreadable: Vec<T::Name>,
+    /// Matches that still have to be passed over before the first is kept.
+    skip: u64,
     /// Where to go on, unless everything was looked at.
     next: Option<Vec<Key>>,
 }
@@ -366,6 +397,20 @@ struct Run<'a> {
     wanted: usize,
     options: &'a SearchOptions,
     started: Instant,
+}
+
+/// Whether a row matches, or `None` when its content is missing or damaged.
+fn is_readable_match<T: Hit>(
+    hit: &T,
+    evaluator: &Evaluator,
+    reader: &Reader,
+    seq: i64,
+) -> Result<Option<bool>> {
+    match hit.is_match(evaluator, reader, seq) {
+        Ok(is_match) => Ok(Some(is_match)),
+        Err(StoreError::BodyMissing(_) | StoreError::BodyCorrupted(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// How reading a statement ended.
@@ -414,8 +459,17 @@ impl Reader {
         query: &Query,
         options: &SearchOptions,
     ) -> Result<(Collected<T>, Option<Cursor>, IndexStatus)> {
-        self.current.set(Some(options.cancel.clone()));
-        let result = self.run_search(query, options);
+        let limits = Limits {
+            cancel: options.cancel.clone(),
+            deadline: None,
+        };
+        self.within(limits, || self.run_search(query, options))
+    }
+
+    /// Runs statements that end with [`StoreError::Interrupted`] at a limit.
+    fn within<T>(&self, limits: Limits, run: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.current.set(Some(limits));
+        let result = run();
         self.current.set(None);
         match result {
             Err(StoreError::Database(error))
@@ -427,19 +481,108 @@ impl Reader {
         }
     }
 
+    /// Counts the exchanges that [`Reader::search`] finds, including the query's own limit.
+    ///
+    /// After about `budget` it stops, and the result is a lower bound.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Interrupted`] when `cancel` was used, and the errors of a search.
+    pub fn count(&self, query: &Query, budget: Option<Duration>, cancel: &Cancel) -> Result<Count> {
+        let deadline = budget.and_then(|budget| Instant::now().checked_add(budget));
+        let limits = Limits {
+            cancel: cancel.clone(),
+            deadline,
+        };
+        let mut count = Count {
+            found: 0,
+            is_exact: true,
+        };
+        match self.within(limits, || self.run_count(query, &mut count)) {
+            Err(StoreError::Interrupted) if !cancel.is_cancelled() => {
+                count.is_exact = false;
+                Ok(count)
+            }
+            Err(error) => Err(error),
+            Ok(()) => Ok(count),
+        }
+    }
+
+    fn run_count(&self, query: &Query, count: &mut Count) -> Result<()> {
+        let most = query
+            .limit
+            .as_ref()
+            .map_or(u64::MAX, |limit| u64::from(limit.value));
+        let Some(filter) = query.filter.as_ref().map(|filter| &filter.value) else {
+            let all: i64 =
+                self.connection
+                    .query_row("SELECT count(*) FROM exchanges", [], |row| row.get(0))?;
+            count.found = most.min(all.unsigned_abs());
+            return Ok(());
+        };
+        let now = Timestamp::now();
+        let evaluator = Evaluator::new(query, now)
+            .map_err(|error| StoreError::UnsupportedQuery(error.message))?;
+        // One read transaction, so the content types and the rows belong to the same moment.
+        let transaction = self.connection.unchecked_transaction()?;
+        let media = MediaTypes::load(&transaction)?;
+        let matching = Compiler {
+            target: Target::Exchange,
+            now,
+            is_narrowing: true,
+            media: &media,
+        }
+        .filter(filter);
+        let is_decided = matching.is_exact;
+        let mut statement = Condition::new("SELECT ");
+        statement.push(if is_decided { "1" } else { COLUMNS });
+        statement.push(" FROM exchanges e WHERE ");
+        statement.append(matching);
+        let mut prepared = transaction.prepare_cached(&statement.sql)?;
+        let mut rows = prepared.query(params_from_iter(statement.parameters))?;
+        while count.found < most
+            && let Some(row) = rows.next()?
+        {
+            // The database only asks after many steps, and a check can take long by itself.
+            if self.current.is_cancelled() {
+                return Err(StoreError::Interrupted);
+            }
+            let is_match = is_decided || {
+                let (seq, exchange) = from_row(row)?;
+                let checked = is_readable_match(&exchange, &evaluator, self, seq)?;
+                count.is_exact &= checked.is_some();
+                checked == Some(true)
+            };
+            count.found = count.found.saturating_add(u64::from(is_match));
+        }
+        if count.found >= most {
+            count.is_exact = true;
+        }
+        Ok(())
+    }
+
     fn run_search<T: Hit>(
         &self,
         query: &Query,
         options: &SearchOptions,
     ) -> Result<(Collected<T>, Option<Cursor>, IndexStatus)> {
         let started = Instant::now();
-        let query_hash = blake3::Hasher::new()
+        let sort: Vec<SortKey> = match options.sort {
+            Some(key) => vec![key],
+            None => query.sort.iter().map(|key| key.value).collect(),
+        };
+        let mut query_hash = blake3::Hasher::new();
+        query_hash
             .update(T::TABLE.as_bytes())
-            .update(query.to_string().as_bytes())
-            .finalize()
-            .to_string();
-        let order = compile::order(T::TARGET, query.sort.iter().map(|key| key.value));
-        let position = match &options.cursor {
+            .update(query.to_string().as_bytes());
+        if let Some(key) = options.sort {
+            query_hash
+                .update(&[0, u8::from(key.descending)])
+                .update(key.field.name().as_bytes());
+        }
+        let query_hash = query_hash.finalize().to_string();
+        let order = compile::order(T::TARGET, sort);
+        let mut position = match &options.cursor {
             Some(cursor) => {
                 let position = cursor.read(&query_hash)?;
                 if position.values.len() != order.len() {
@@ -451,14 +594,21 @@ impl Reader {
                 query: query_hash,
                 now: Timestamp::now(),
                 left: query.limit.as_ref().map(|limit| limit.value),
+                skip: 0,
                 values: Vec::new(),
             },
         };
         let evaluator = Evaluator::new(query, position.now)
             .map_err(|error| StoreError::UnsupportedQuery(error.message))?;
+        // The query's own limit also covers what is passed over. The cursor holds what is left
+        // after that, so only a new skip counts.
+        position.left = position
+            .left
+            .map(|left| left.saturating_sub(u32::try_from(options.skip).unwrap_or(u32::MAX)));
         let mut collected = Collected {
             found: Vec::new(),
             unreadable: Vec::new(),
+            skip: position.skip.saturating_add(options.skip),
             next: None,
         };
         // One read transaction, so the index status and the rows belong to the same moment.
@@ -488,6 +638,7 @@ impl Reader {
                 query: position.query,
                 now: position.now,
                 left,
+                skip: collected.skip,
                 values,
             })?),
             _ => None,
@@ -523,6 +674,18 @@ impl Run<'_> {
             })
         };
         let matching = compile(true);
+        let is_decided = matching.as_ref().is_none_or(|matching| matching.is_exact);
+        if collected.skip > 0 && is_decided {
+            let statement = self.places::<T>(compile(true), &after);
+            match self.pass_over(statement, &mut collected.skip)? {
+                Some(place) => after = place,
+                None => return Ok(()),
+            }
+            if collected.skip > 0 {
+                collected.next = Some(after);
+                return Ok(());
+            }
+        }
         if let Some(index) = compile::index_in_order(T::TARGET, &self.order) {
             let look = matching.as_ref().map(|matching| {
                 let first = self.reader.first_look;
@@ -547,15 +710,45 @@ impl Run<'_> {
                 End::TooRare => {}
             }
         }
-        let is_exact = matching.as_ref().is_none_or(|matching| matching.is_exact);
         let statement = self.select::<T>(matching, &after);
         if matches!(
-            self.read(statement, is_exact, None, &mut after, collected)?,
+            self.read(statement, is_decided, None, &mut after, collected)?,
             End::Page
         ) {
             collected.next = Some(after);
         }
         Ok(())
+    }
+
+    /// Passes over rows that match, until none are left to skip or the time is over.
+    ///
+    /// Returns the place of the last one, or `None` when there were no more rows.
+    fn pass_over(&self, statement: Condition, skip: &mut u64) -> Result<Option<Vec<Key>>> {
+        let mut prepared = self.reader.connection.prepare_cached(&statement.sql)?;
+        let mut rows = prepared.query(params_from_iter(statement.parameters))?;
+        while let Some(row) = rows.next()? {
+            if self.options.cancel.is_cancelled() {
+                return Err(StoreError::Interrupted);
+            }
+            *skip = skip.saturating_sub(1);
+            if *skip == 0 || self.is_late() {
+                return self.place(row, 0).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    fn is_late(&self) -> bool {
+        self.options
+            .budget
+            .is_some_and(|budget| self.started.elapsed() >= budget)
+    }
+
+    /// The sort values of a row, which start at column `first`.
+    fn place(&self, row: &Row<'_>, first: usize) -> Result<Vec<Key>> {
+        (first..first.saturating_add(self.order.len()))
+            .map(|number| Key::try_from(row.get::<_, Parameter>(number)?))
+            .collect()
     }
 
     /// Reads rows until the page is full. `after` becomes the place of the last row.
@@ -574,35 +767,30 @@ impl Run<'_> {
         let mut prepared = self.reader.connection.prepare_cached(&statement.sql)?;
         let mut rows = prepared.query(params_from_iter(statement.parameters))?;
         let mut looked_at = 0_u32;
+        let mut skipped = 0_usize;
         while let Some(row) = rows.next()? {
             if self.options.cancel.is_cancelled() {
                 return Err(StoreError::Interrupted);
             }
             looked_at = looked_at.saturating_add(1);
-            *after = (columns..test)
-                .map(|number| Key::try_from(row.get::<_, Parameter>(number)?))
-                .collect::<Result<_>>()?;
+            *after = self.place(row, columns)?;
             if row.get::<_, Option<bool>>(test)? == Some(true) {
                 let (seq, hit) = T::read(row)?;
                 let is_match = is_exact || {
-                    match hit.is_match(&self.evaluator, self.reader, seq) {
-                        Ok(is_match) => is_match,
-                        Err(StoreError::BodyMissing(_) | StoreError::BodyCorrupted(_)) => {
-                            collected.unreadable.push(hit.name());
-                            false
-                        }
-                        Err(error) => return Err(error),
+                    let checked = is_readable_match(&hit, &self.evaluator, self.reader, seq)?;
+                    if checked.is_none() {
+                        collected.unreadable.push(hit.name());
                     }
+                    checked == Some(true)
                 };
-                if is_match {
+                if is_match && collected.skip > 0 {
+                    collected.skip = collected.skip.saturating_sub(1);
+                    skipped = skipped.saturating_add(1);
+                } else if is_match {
                     collected.found.push(hit);
                 }
             }
-            let is_late = self
-                .options
-                .budget
-                .is_some_and(|budget| self.started.elapsed() >= budget);
-            if collected.found.len() >= self.wanted || is_late {
+            if collected.found.len() >= self.wanted || self.is_late() {
                 return Ok(End::Page);
             }
             if let Some(look) = look
@@ -610,7 +798,11 @@ impl Run<'_> {
                     || (look.ends_early
                         && looked_at >= 100
                         && looked_at.is_power_of_two()
-                        && self.is_too_rare(collected.found.len(), looked_at, look.most)))
+                        && self.is_too_rare(
+                            collected.found.len().saturating_add(skipped),
+                            looked_at,
+                            look.most,
+                        )))
             {
                 return Ok(End::TooRare);
             }
@@ -652,7 +844,18 @@ impl Run<'_> {
     /// Reads only rows that pass the test.
     fn select<T: Hit>(&self, test: Option<Condition>, after: &[Key]) -> Condition {
         let mut statement = self.columns::<T>();
-        statement.push(", 1 FROM ");
+        statement.push(", 1");
+        self.push_matching::<T>(&mut statement, test, after);
+        statement
+    }
+
+    fn push_matching<T: Hit>(
+        &self,
+        statement: &mut Condition,
+        test: Option<Condition>,
+        after: &[Key],
+    ) {
+        statement.push(" FROM ");
         statement.push(T::TABLE);
         statement.push(T::JOINED);
         statement.push(" WHERE 1");
@@ -660,7 +863,19 @@ impl Run<'_> {
             statement.push(" AND ");
             statement.append(test);
         }
-        self.push_place::<T>(&mut statement, after);
+        self.push_place::<T>(statement, after);
+    }
+
+    /// Reads only the places of rows that pass the test.
+    fn places<T: Hit>(&self, test: Option<Condition>, after: &[Key]) -> Condition {
+        let mut statement = Condition::new("SELECT ");
+        for (number, column) in self.order.iter().enumerate() {
+            if number > 0 {
+                statement.push(", ");
+            }
+            statement.push(column.value);
+        }
+        self.push_matching::<T>(&mut statement, test, after);
         statement
     }
 
