@@ -551,9 +551,13 @@ dependencies = [
 name = "rawbyte-query"
 version = "0.0.0"
 dependencies = [
+ "memchr",
  "proptest",
  "rawbyte-core",
+ "regex",
+ "regex-syntax",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -587,6 +591,29 @@ dependencies = [
  "rawbyte-core",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
 ]
 
 [[package]]
