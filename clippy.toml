@@ -1,0 +1,22 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+doc-valid-idents = ["Rawbyte", "SQLite", "GraphQL", "OpenAPI", "WebSocket", ".."]
+
+# Every outgoing connection belongs in crates/gate.
+# Exceptions are listed in xtask/src/network.rs and need two reviews.
+disallowed-types = [
+  { path = "std::net::TcpStream", reason = "connect through rawbyte-gate" },
+  { path = "std::net::TcpListener", reason = "listen through a reviewed module" },
+  { path = "std::net::UdpSocket", reason = "connect through rawbyte-gate" },
+  { path = "tokio::net::TcpStream", reason = "connect through rawbyte-gate", allow-invalid = true },
+  { path = "tokio::net::TcpListener", reason = "listen through a reviewed module", allow-invalid = true },
+  { path = "tokio::net::TcpSocket", reason = "connect through rawbyte-gate", allow-invalid = true },
+  { path = "tokio::net::UdpSocket", reason = "connect through rawbyte-gate", allow-invalid = true },
+]
+disallowed-methods = [
+  { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "resolve names through rawbyte-gate" },
+  { path = "tokio::net::lookup_host", reason = "resolve names through rawbyte-gate", allow-invalid = true },
+]
