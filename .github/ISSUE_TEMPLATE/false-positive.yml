@@ -1,0 +1,38 @@
+name: False positive
+description: A check reported something that is not a problem
+title: "false positive: "
+labels: ["type: false positive"]
+body:
+  - type: input
+    id: check
+    attributes:
+      label: Check ID
+      description: For example WEB-C01.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Smallest example
+      description: Replace hosts, tokens and personal data.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report contains no real targets, secrets or personal data, and is not a vulnerability in Rawbyte.
+          required: true

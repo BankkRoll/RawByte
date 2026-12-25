@@ -1,0 +1,23 @@
+name: Documentation
+description: Something is missing, wrong or unclear
+title: "docs: "
+labels: ["type: documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: Suggested text
+    validations:
+      required: false

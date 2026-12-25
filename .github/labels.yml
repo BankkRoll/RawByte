@@ -1,0 +1,61 @@
+# Source of truth for issue labels. A maintainer applies them on GitHub.
+- { name: "good first issue", color: "7ccf00", description: "Suitable for a first contribution" }
+- { name: "needs decision", color: "d4a72c", description: "Blocked until maintainers decide" }
+- { name: "needs-second-review", color: "d4a72c", description: "Merged with one review; needs another before 1.0" }
+- { name: "type: bug", color: "e7000b", description: "Something is broken" }
+- { name: "type: feature", color: "525252", description: "New behavior" }
+- { name: "type: check", color: "525252", description: "New or changed pack check" }
+- { name: "type: false positive", color: "525252", description: "A check fired wrongly" }
+- { name: "type: documentation", color: "525252", description: "Docs change" }
+- { name: "risk: security", color: "e7000b", description: "Touches a trust boundary" }
+- { name: "risk: data loss", color: "e7000b", description: "Could lose user data" }
+- { name: "platform: windows", color: "737373", description: "Specific to Windows" }
+- { name: "platform: macos", color: "737373", description: "Specific to macOS" }
+- { name: "platform: linux", color: "737373", description: "Specific to Linux" }
+- { name: "milestone: 1", color: "a1a1a1", description: "Foundation" }
+- { name: "milestone: 2", color: "a1a1a1", description: "Manual workbench" }
+- { name: "milestone: 3", color: "a1a1a1", description: "Access and evidence" }
+- { name: "milestone: 4", color: "a1a1a1", description: "Automation" }
+- { name: "milestone: 5", color: "a1a1a1", description: "AI" }
+- { name: "milestone: 6", color: "a1a1a1", description: "Packs" }
+- { name: "milestone: 7", color: "a1a1a1", description: "Finish" }
+- { name: "area: org", color: "d4d4d4", description: "Project setup" }
+- { name: "area: os", color: "d4d4d4", description: "Cross-platform support" }
+- { name: "area: cmd", color: "d4d4d4", description: "Command layer" }
+- { name: "area: gate", color: "d4d4d4", description: "Network gate and scope" }
+- { name: "area: store", color: "d4d4d4", description: "Projects and storage" }
+- { name: "area: proxy", color: "d4d4d4", description: "Proxy and intercept" }
+- { name: "area: cap", color: "d4d4d4", description: "Capture sources" }
+- { name: "area: hist", color: "d4d4d4", description: "Traffic history" }
+- { name: "area: insp", color: "d4d4d4", description: "Message inspector" }
+- { name: "area: rply", color: "d4d4d4", description: "Replay" }
+- { name: "area: iden", color: "d4d4d4", description: "Identities and access matrix" }
+- { name: "area: fuzz", color: "d4d4d4", description: "Fuzz" }
+- { name: "area: rule", color: "d4d4d4", description: "Traffic rules" }
+- { name: "area: scan", color: "d4d4d4", description: "Scanner and crawler" }
+- { name: "area: map", color: "d4d4d4", description: "Map" }
+- { name: "area: flow", color: "d4d4d4", description: "Flows" }
+- { name: "area: call", color: "d4d4d4", description: "Callbacks" }
+- { name: "area: brow", color: "d4d4d4", description: "Browser workspace" }
+- { name: "area: dec", color: "d4d4d4", description: "Decoder and token analysis" }
+- { name: "area: find", color: "d4d4d4", description: "Findings and reports" }
+- { name: "area: cov", color: "d4d4d4", description: "Coverage board" }
+- { name: "area: rem", color: "d4d4d4", description: "Remote engine" }
+- { name: "area: cli", color: "d4d4d4", description: "Command line and CI" }
+- { name: "area: ai", color: "d4d4d4", description: "AI providers" }
+- { name: "area: agt", color: "d4d4d4", description: "Built-in agent" }
+- { name: "area: meth", color: "d4d4d4", description: "Testing methods" }
+- { name: "area: mcp", color: "d4d4d4", description: "MCP server and client" }
+- { name: "area: web", color: "d4d4d4", description: "Web pack" }
+- { name: "area: api", color: "d4d4d4", description: "API pack" }
+- { name: "area: infra", color: "d4d4d4", description: "Infrastructure pack" }
+- { name: "area: waf", color: "d4d4d4", description: "WAF Lab" }
+- { name: "area: chain", color: "d4d4d4", description: "Chain pack" }
+- { name: "area: tool", color: "d4d4d4", description: "Tools and supply-chain pack" }
+- { name: "area: clnt", color: "d4d4d4", description: "Client pack" }
+- { name: "area: pack", color: "d4d4d4", description: "Pack system and SDK" }
+- { name: "area: ui", color: "d4d4d4", description: "Design and interface" }
+- { name: "area: sec", color: "d4d4d4", description: "App security" }
+- { name: "area: perf", color: "d4d4d4", description: "Speed and reliability" }
+- { name: "area: doc", color: "d4d4d4", description: "Documentation" }
+- { name: "area: rel", color: "d4d4d4", description: "Version 1.0 release" }

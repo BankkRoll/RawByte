@@ -1,0 +1,55 @@
+name: New check
+description: Propose a check for a pack
+title: "check: "
+labels: ["type: check"]
+body:
+  - type: dropdown
+    id: pack
+    attributes:
+      label: Pack
+      options:
+        - Web
+        - API
+        - Infra
+        - Chain
+        - Tools
+        - Client
+    validations:
+      required: true
+  - type: textarea
+    id: finds
+    attributes:
+      label: What it finds
+    validations:
+      required: true
+  - type: textarea
+    id: sends
+    attributes:
+      label: What it sends
+      description: Include the risk level.
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: Proof required
+    validations:
+      required: true
+  - type: textarea
+    id: false
+    attributes:
+      label: Known false positives
+    validations:
+      required: true
+  - type: textarea
+    id: labs
+    attributes:
+      label: Vulnerable and fixed lab cases
+    validations:
+      required: true
+  - type: textarea
+    id: refs
+    attributes:
+      label: References and licenses
+    validations:
+      required: false

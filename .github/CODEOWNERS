@@ -1,0 +1,10 @@
+* @BankkRoll
+
+/.github/ @BankkRoll
+/crates/commands/ @BankkRoll
+/crates/gate/ @BankkRoll
+/crates/sandbox/ @BankkRoll
+/crates/secrets/ @BankkRoll
+/xtask/ @BankkRoll
+/deny.toml @BankkRoll
+/pnpm-workspace.yaml @BankkRoll
