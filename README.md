@@ -2,7 +2,7 @@
 
 A free, open-source desktop workbench for authorized security testing. You and an AI agent work on the same traffic, with the same tools, inside the same scope. Nothing becomes a finding until it is reproduced.
 
-> **Status: early development.** There is no release yet, and most features are not built.
+[Download](https://github.com/BankkRoll/RawByte/releases/latest) | [Documentation](https://bankkroll.github.io/RawByte/docs/) | [Website](https://bankkroll.github.io/RawByte/)
 
 ## Use it only with permission
 
@@ -45,13 +45,13 @@ cargo xtask dev
 
 ## Always free and open
 
-- **Everything is public:** app, engine, packs, prompts, design files, build scripts and roadmap.
+- **Everything is public:** app, engine, packs, prompts, design files and build scripts.
 - **No paid tier:** no locked features, license keys, usage caps or trial.
 - **No account:** the app works offline. Logins exist only for AI providers you choose.
 - **No telemetry:** no analytics or automatic crash upload.
 - **No required server:** callback listeners are self-hosted.
 - **Open formats:** projects, findings, flows and packs export completely.
-- **Verifiable builds:** releases will be signed, with a bill of materials and build provenance.
+- **Verifiable builds:** every release is signed, with a bill of materials and build provenance.
 
 ## Contributing
 

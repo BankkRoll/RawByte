@@ -48,4 +48,4 @@ We will not take action against anyone who tests their own copy of Rawbyte in go
 
 ## Supported versions
 
-There is no release yet. Until version 1.0, only the latest commit on `main` is supported.
+The latest release receives security fixes. Update to it before you report a problem, if you can.

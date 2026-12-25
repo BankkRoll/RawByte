@@ -158,7 +158,7 @@ export const en = {
   "action.agent.ask": "Ask the agent",
 
   "unavailable.engine":
-    "Engine not connected. This action needs the engine, which this build does not include yet.",
+    "The engine is not connected. This action needs it.",
   "unavailable.noTabs": "No tab is open.",
   "unavailable.oneTab": "Only one tab is open here.",
   "unavailable.onePane": "Only one pane is open.",
