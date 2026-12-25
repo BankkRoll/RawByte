@@ -28,7 +28,11 @@ Usage: cargo xtask <task>
   setup            Check tools and install packages
   dev              Run the desktop app with live reload
   test             Run all tests
+  test rust        Run only the Rust tests
+  test interface   Run only the interface tests
   lint             Run formatting, lint, type and structure checks
+  style            Run the parts of lint that build no Rust code
+  clippy           Run only the Rust lints
   rules            Run only the quick structure checks from lint
   build            Build the release app
   commits <range>  Check commit messages, such as origin/main..HEAD
@@ -67,8 +71,12 @@ fn start(args: &[&str]) -> Result<(), Failure> {
     match args {
         ["setup"] => setup::setup(),
         ["dev"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "dev"]),
-        ["test"] => test(),
-        ["lint"] => lint(),
+        ["test"] => test_rust().and_then(|()| test_interface()),
+        ["test", "rust"] => test_rust(),
+        ["test", "interface"] => test_interface(),
+        ["lint"] => style().and_then(|()| lint_rust()),
+        ["style"] => style(),
+        ["clippy"] => lint_rust(),
         ["rules"] => rules(),
         ["build"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "build"]),
         ["commits", "--message", file] => commits::check_file(file),
@@ -94,14 +102,24 @@ fn build_interface() -> Result<(), Failure> {
     run("pnpm", &["-r", "--if-present", "build"])
 }
 
-fn test() -> Result<(), Failure> {
+fn test_rust() -> Result<(), Failure> {
     build_interface()?;
-    run("cargo", &["test", "--workspace", "--locked"])?;
+    run("cargo", &["test", "--workspace", "--locked"])
+}
+
+fn test_interface() -> Result<(), Failure> {
     run("pnpm", &["-r", "--if-present", "test"])
 }
 
-fn lint() -> Result<(), Failure> {
+fn style() -> Result<(), Failure> {
     run("cargo", &["fmt", "--all", "--check"])?;
+    rules()?;
+    run("pnpm", &["format:check"])?;
+    run("pnpm", &["-r", "--if-present", "typecheck"])?;
+    run("pnpm", &["-r", "--if-present", "lint"])
+}
+
+fn lint_rust() -> Result<(), Failure> {
     build_interface()?;
     run(
         "cargo",
@@ -115,11 +133,7 @@ fn lint() -> Result<(), Failure> {
             "-D",
             "warnings",
         ],
-    )?;
-    rules()?;
-    run("pnpm", &["format:check"])?;
-    run("pnpm", &["-r", "--if-present", "typecheck"])?;
-    run("pnpm", &["-r", "--if-present", "lint"])
+    )
 }
 
 /// Checks what no ordinary linter knows about this repository. Needs no build.

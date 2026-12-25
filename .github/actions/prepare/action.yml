@@ -1,13 +1,16 @@
 name: Prepare
-description: Installs the pinned Rust toolchain and, when asked, everything needed to build the app.
+description: Installs the pinned Rust toolchain and, when asked, what the packages and the app need.
 
 inputs:
+  packages:
+    description: Whether to install Node, pnpm and all packages.
+    default: "false"
   app:
-    description: Whether to install system libraries, Node, pnpm and all packages.
+    description: Whether to install everything needed to build the app. Includes the packages.
     default: "false"
   cache-key:
-    description: Separates caches of systems that report the same name.
-    default: ""
+    description: Separates caches of jobs that build different things.
+    default: tools
 
 runs:
   using: composite
@@ -17,10 +20,12 @@ runs:
       if: inputs.app == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install --yes --no-install-recommends \
-          build-essential curl file libayatana-appindicator3-dev librsvg2-dev libssl-dev \
-          libwebkit2gtk-4.1-dev libxdo-dev pkg-config wget
+        # Rebuilding the index of manual pages takes longer than the installation.
+        sudo rm -f /var/lib/man-db/auto-update
+        sudo apt-get update --quiet
+        sudo apt-get install --yes --quiet --no-install-recommends \
+          build-essential libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+          libwebkit2gtk-4.1-dev libxdo-dev pkg-config
 
     - name: Install Rust from rust-toolchain.toml
       shell: bash
@@ -31,11 +36,11 @@ runs:
     - name: Restore the build cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        key: ${{ inputs.cache-key }}
+        shared-key: ${{ inputs.cache-key }}
         save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
     - name: Install Node
-      if: inputs.app == 'true'
+      if: inputs.app == 'true' || inputs.packages == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "22"
@@ -43,11 +48,16 @@ runs:
 
     # Corepack installs the exact pnpm version from package.json and checks its signature.
     - name: Install pnpm
-      if: inputs.app == 'true'
+      if: inputs.app == 'true' || inputs.packages == 'true'
       shell: bash
       run: corepack enable pnpm
 
-    - name: Install packages from the lockfiles
+    - name: Install packages from the lockfile
+      if: inputs.app != 'true' && inputs.packages == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Check the tools and install everything from the lockfiles
       if: inputs.app == 'true'
       shell: bash
       run: cargo xtask setup

@@ -157,8 +157,7 @@ export const en = {
   "action.decoder.save": "Save chain",
   "action.agent.ask": "Ask the agent",
 
-  "unavailable.engine":
-    "The engine is not connected. This action needs it.",
+  "unavailable.engine": "The engine is not connected. This action needs it.",
   "unavailable.noTabs": "No tab is open.",
   "unavailable.oneTab": "Only one tab is open here.",
   "unavailable.onePane": "Only one pane is open.",

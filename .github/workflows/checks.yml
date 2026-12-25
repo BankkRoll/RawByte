@@ -4,73 +4,83 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
+# A newer version of a pull request replaces the running one. On main every commit finishes,
+# because each run looks only at what its own push changed.
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.sha }}
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Debug information doubles the size of the cache, and a failed test names its line without it.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
-  test:
-    name: Test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+  changes:
+    name: Find what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      contents: read # to read the code
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-22.04
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-          - ubuntu-26.04
-          - macos-15
-          - macos-15-intel
-          - windows-2025
-          - windows-11-arm
+      contents: read # to compare the commits
+    outputs:
+      rust: ${{ steps.areas.outputs.rust }}
+      interface: ${{ steps.areas.outputs.interface }}
+      dependencies: ${{ steps.areas.outputs.dependencies }}
+      workflows: ${{ steps.areas.outputs.workflows }}
+      systems: ${{ steps.areas.outputs.systems }}
     steps:
-      - name: Check out the code
+      - name: Check out every commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the jobs
+        id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/changed-areas.sh
+
+  style:
+    name: Style, types and rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # to read the code
+    steps:
+      - name: Check out every commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Prepare
         uses: $/.github/actions/prepare
         with:
-          app: "true"
-          cache-key: ${{ matrix.os }}
+          packages: "true"
 
-      - name: Lint
-        shell: bash
-        run: cargo xtask lint
+      - name: Check the style, types and rules
+        run: cargo xtask style
 
-      - name: Test
-        shell: bash
-        run: cargo xtask test 2>&1 | tee "$RUNNER_TEMP/test-results.txt"
+      - name: Check the commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: cargo xtask commits "$BASE..$HEAD"
 
-      # This image has Chrome installed. The suite never downloads a browser.
-      - name: Test in a browser
-        if: matrix.os == 'ubuntu-24.04'
-        run: pnpm test:browser
-
-      - name: Publish the test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-${{ matrix.os }}
-          path: ${{ runner.temp }}/test-results.txt
-          if-no-files-found: ignore
-          retention-days: 14
-
-  commits:
-    name: Commit messages
-    if: github.event_name == 'pull_request'
+  secrets:
+    name: Secrets
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
-      contents: read # to read the commits
+      contents: read # to read the whole history
     steps:
       - name: Check out every commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,26 +91,162 @@ jobs:
       - name: Prepare
         uses: $/.github/actions/prepare
 
-      - name: Check the messages
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: cargo xtask commits "$BASE..$HEAD"
+      - name: Install the scanner
+        run: bash .github/scripts/install-tools.sh gitleaks
 
-  # Branch protection needs one fixed name, whatever the matrix contains.
+      - name: Search the history
+        run: cargo xtask secrets
+
+  rust:
+    name: Rust on ${{ matrix.system }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    permissions:
+      contents: read # to read the code
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.changes.outputs.systems) }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+        with:
+          app: "true"
+          cache-key: app-${{ matrix.system }}
+
+      - name: Test
+        run: cargo xtask test rust
+
+      # Code for one system is checked only there. The processor makes no difference to it.
+      - name: Lint
+        if: ${{ !cancelled() && contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), matrix.system) }}
+        run: cargo xtask clippy
+
+  interface:
+    name: Interface
+    needs: changes
+    if: needs.changes.outputs.interface == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # to read the code
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+        with:
+          packages: "true"
+
+      - name: Test
+        run: cargo xtask test interface
+
+      # This image has Chrome installed. The suite never downloads a browser.
+      - name: Test in a browser
+        run: pnpm test:browser
+
+  dependencies:
+    name: Dependencies
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # to read the lockfiles
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+        with:
+          packages: "true"
+
+      - name: Install the scanners
+        run: bash .github/scripts/install-tools.sh cargo-deny syft
+
+      - name: Check advisories, licenses and sources
+        run: cargo xtask audit
+
+      - name: Report unsafe code
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cargo xtask unsafe-report | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the bill of materials
+        run: cargo xtask sbom
+
+      - name: Publish the bill of materials
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bill-of-materials
+          path: target/sbom/
+          if-no-files-found: error
+          retention-days: 90
+
+  workflows:
+    name: Workflows
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # to read the workflows
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+
+      - name: Install the scanners
+        run: bash .github/scripts/install-tools.sh actionlint zizmor
+
+      # A pull request can change the code that runs here, so it gets no token.
+      - name: Check the workflows
+        if: github.event_name == 'pull_request'
+        run: cargo xtask workflows
+
+      # With a token, zizmor also compares the pinned hashes with the real releases.
+      - name: Check the workflows and their pinned actions
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cargo xtask workflows
+
+  # Branch protection requires only this job. The others can be skipped, and a skipped job would
+  # count as passed even when it was skipped because an earlier one failed.
   passed:
     name: Checks passed
     if: always()
-    needs: [test, commits]
+    needs: [changes, style, secrets, rust, interface, dependencies, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every job
+      - name: Require every job that this change needs
         env:
-          TEST: ${{ needs.test.result }}
-          COMMITS: ${{ needs.commits.result }}
-          EVENT: ${{ github.event_name }}
+          JOBS: ${{ toJSON(needs) }}
         run: |
-          test "$TEST" = success
-          test "$COMMITS" = success || { test "$EVENT" = push && test "$COMMITS" = skipped; }
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          jq --exit-status '
+            .changes.outputs as $areas
+            | to_entries
+            | all(.value.result == "success"
+                or (.value.result == "skipped" and $areas[.key] == "false"))
+          ' <<< "$JOBS"
