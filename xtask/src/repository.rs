@@ -8,6 +8,8 @@ use crate::process::{Failure, capture, report};
 const LOCAL_FOLDER: &str = "docs";
 const MAY_NAME_LOCAL_FOLDER: &str = ".gitignore";
 const REPOSITORY: &str = "github.com/bankkroll/rawbyte";
+/// The public website, whose own pages live under a folder and address with the same name.
+const SITE: &str = "apps/site/";
 const HOOKS: &str = ".githooks/";
 
 /// Every published file: tracked, or new and not ignored. Paths use `/` and start at the root.
@@ -46,12 +48,14 @@ fn find_references(name: &str, text: &str) -> Vec<String> {
     if name == MAY_NAME_LOCAL_FOLDER {
         return Vec::new();
     }
+    let is_site = name.starts_with(SITE);
+    let is_reference = |word: &str| names_local_folder(word) && !(is_site && is_public_page(word));
     let mut problems = Vec::new();
-    if names_local_folder(name) {
+    if is_reference(name) {
         problems.push(format!("{name} is inside the local folder"));
     }
     for (index, line) in text.lines().enumerate() {
-        if line.split(ends_path).any(names_local_folder) {
+        if line.split(ends_path).any(is_reference) {
             problems.push(format!(
                 "{name}:{} refers to the local {LOCAL_FOLDER} folder, which is not published",
                 index.saturating_add(1)
@@ -78,6 +82,14 @@ fn names_local_folder(word: &str) -> bool {
         }
     }
     false
+}
+
+/// Whether the website means one of its own pages, by address, by built file or by source file.
+/// The local folder holds Markdown files, so any other Markdown path is still refused.
+fn is_public_page(word: &str) -> bool {
+    let sources = format!("src/content/{LOCAL_FOLDER}/");
+    !word.split('/').any(|part| part == "..")
+        && (word.contains(&sources) || word.contains('*') || !word.contains(".md"))
 }
 
 /// Git skips a hook without the executable bit on Linux and macOS, so the check would do nothing.
@@ -116,6 +128,33 @@ mod tests {
             find_references(&format!("{LOCAL_FOLDER}/x.md"), "").len(),
             1
         );
+    }
+
+    #[test]
+    fn the_website_may_name_its_own_pages_only() {
+        let page = format!("apps/site/src/content/{LOCAL_FOLDER}/start/status.md");
+        let found = |name: &str, text: &str| {
+            find_references(name, &text.replace("DIR", LOCAL_FOLDER)).len()
+        };
+        for text in [
+            "[scope](/DIR/concepts/scope/)",
+            "src/content/DIR/start/a.md",
+            "DIR/index.html",
+            "./DIR/**/*.md",
+        ] {
+            assert_eq!(found(&page, text), 0, "rejected {text}");
+            assert_eq!(found("README.md", text), 1, "accepted {text}");
+        }
+        for text in [
+            "DIR/todo.md",
+            "DIR/team/a.md#b",
+            "../DIR/x.md",
+            "../DIR/",
+            "../../DIR/x.md",
+            "/DIR/../DIR/x.md",
+        ] {
+            assert_eq!(found(&page, text), 1, "accepted {text}");
+        }
     }
 
     #[test]
