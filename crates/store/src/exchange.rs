@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::Deserialize;
 
 use crate::{
-    bodies::{BodyHash, BodyRef},
+    bodies::{BodyHash, BodyRef, StoredBody},
     derive::{RequestFields, ResponseFields, request_fields, response_fields},
     error::{Result, StoreError},
     message::{Completeness, Head, Message, StoredMessage},
@@ -248,6 +248,11 @@ fn body_wire_size(message: &StoredMessage) -> i64 {
     to_i64(message.wire_size.saturating_sub(head))
 }
 
+/// The form of a path that sorts as the query language defines.
+fn path_key(path: &str) -> String {
+    String::from_utf8_lossy(&rawbyte_query::matching::fold(path.as_bytes())).into_owned()
+}
+
 /// Adds an exchange and queues it for indexing. Returns its position.
 pub(crate) fn insert(
     transaction: &Transaction<'_>,
@@ -264,9 +269,9 @@ pub(crate) fn insert(
             "INSERT INTO exchanges (
                 id, created, changed, actor, started, duration_ms, scheme, host, port, protocol,
                 tls, ip, process, device, source, identity, role, tenant, run, in_scope,
-                method, path, query, request_type, request_size, auth, grpc_method
+                method, path, query, request_type, request_size, auth, grpc_method, path_key
              ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
         )?
         .execute(params![
             id.to_string(),
@@ -295,6 +300,7 @@ pub(crate) fn insert(
             body_wire_size(&exchange.request),
             request.has_credentials,
             request.grpc_method,
+            path_key(&request.path),
         ])?;
     let seq = transaction.last_insert_rowid();
     insert_message(
@@ -370,7 +376,7 @@ fn insert_message(
     actor: &str,
 ) -> Result<()> {
     let body = message.body();
-    insert_body(transaction, body, now, actor)?;
+    insert_body(transaction, message.body.as_ref(), now, actor)?;
     transaction
         .prepare_cached(
             "INSERT INTO messages (exchange, side, created, changed, actor, head, body, body_size,
@@ -390,20 +396,32 @@ fn insert_message(
     Ok(())
 }
 
-/// Records that the project refers to a body file.
+/// Records that the project refers to a body, along with its content when it is small.
 pub(crate) fn insert_body(
     transaction: &Transaction<'_>,
-    body: Option<BodyRef>,
+    stored: Option<&StoredBody>,
     now: i64,
     actor: &str,
 ) -> Result<()> {
-    if let Some(body) = body {
-        transaction
-            .prepare_cached(
-                "INSERT INTO bodies (hash, size, created, changed, actor)
-                 VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT (hash) DO NOTHING",
-            )?
-            .execute(params![body.hash.as_bytes(), to_i64(body.size), now, actor])?;
+    let Some(stored) = stored else {
+        return Ok(());
+    };
+    let small = stored.small();
+    let added = transaction
+        .prepare_cached(
+            "INSERT INTO bodies (hash, size, created, changed, actor, is_compressed, content)
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6) ON CONFLICT (hash) DO NOTHING",
+        )?
+        .execute(params![
+            stored.body.hash.as_bytes(),
+            to_i64(stored.body.size),
+            now,
+            actor,
+            small.is_none_or(|small| small.is_compressed),
+            small.map(|small| &small.content),
+        ])?;
+    if added == 0 {
+        stored.repair(transaction)?;
     }
     Ok(())
 }
@@ -442,7 +460,8 @@ pub(crate) fn find(connection: &Connection, id: ExchangeId) -> Result<i64> {
     }
 }
 
-fn missing(connection: &Connection, id: String) -> Result<StoreError> {
+/// Why an object is not there: it was cleaned up, or it never existed.
+pub(crate) fn missing(connection: &Connection, id: String) -> Result<StoreError> {
     let removed: Option<(i64, String)> = connection
         .prepare_cached("SELECT created, reason FROM removed WHERE id = ?1")?
         .query_row([&id], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -569,6 +588,9 @@ pub(crate) fn check_derived(connection: &Connection, seq: i64) -> Result<Option<
     let Some(request) = load_message(connection, seq, Side::Request)? else {
         return Ok(Some("has no request"));
     };
+    let has_right_key = connection
+        .prepare_cached("SELECT 1 FROM exchanges WHERE seq = ?1 AND path_key = ?2")?
+        .exists(params![seq, path_key(&exchange.path)])?;
     let response = load_message(connection, seq, Side::Response)?;
     let body_size = |message: &Message| {
         let head = u64::try_from(message.head.len()).unwrap_or(u64::MAX);
@@ -592,6 +614,7 @@ pub(crate) fn check_derived(connection: &Connection, seq: i64) -> Result<Option<
     };
     let is_same = request_fields(request.parsed()) == stored_request
         && answered == stored_response
-        && sizes == stored_sizes;
+        && sizes == stored_sizes
+        && has_right_key;
     Ok((!is_same).then_some("has parsed fields that differ from its exact bytes"))
 }

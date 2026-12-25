@@ -14,7 +14,8 @@ use crate::{
     error::{Result, StoreError},
     exchange::{self, GRAPHQL},
     message::Message,
-    record::StoredRecord,
+    record::{MAX_SEARCHED_BYTES, StoredRecord},
+    stream::{MESSAGE_COLUMNS, beginning, message_from_row},
 };
 
 /// How many exchanges are written to the index in one transaction.
@@ -27,12 +28,14 @@ pub struct IndexStatus {
     pub total: u64,
     /// Exchanges that are new or changed since they were indexed.
     pub waiting: u64,
+    /// Stream messages that are not indexed yet.
+    pub waiting_messages: u64,
 }
 
 impl IndexStatus {
     /// Whether the index holds everything.
     pub const fn is_current(&self) -> bool {
-        self.waiting == 0
+        self.waiting == 0 && self.waiting_messages == 0
     }
 }
 
@@ -46,6 +49,7 @@ pub(crate) fn status(connection: &Connection) -> Result<IndexStatus> {
     Ok(IndexStatus {
         total: count("SELECT count(*) FROM exchanges")?,
         waiting: count("SELECT count(*) FROM index_queue")?,
+        waiting_messages: count("SELECT count(*) FROM stream_queue")?,
     })
 }
 
@@ -60,7 +64,10 @@ pub(crate) fn clear(transaction: &Transaction<'_>) -> Result<()> {
     transaction.execute_batch(
         "INSERT INTO search (search) VALUES ('delete-all');
          DELETE FROM index_queue;
-         INSERT INTO index_queue (exchange) SELECT seq FROM exchanges;",
+         INSERT INTO index_queue (exchange) SELECT seq FROM exchanges;
+         INSERT INTO stream_search (stream_search) VALUES ('delete-all');
+         DELETE FROM stream_queue;
+         INSERT INTO stream_queue (message) SELECT id FROM stream_messages;",
     )?;
     Ok(())
 }
@@ -72,7 +79,7 @@ struct Entry {
     columns: [String; 6],
 }
 
-/// Indexes up to `limit` waiting exchanges, oldest first.
+/// Indexes up to `limit` waiting exchanges, and then stream messages, oldest first.
 pub(crate) fn run(connection: &mut Connection, bodies: &Bodies, limit: u32) -> Result<()> {
     let mut left = limit;
     while left > 0 {
@@ -95,9 +102,52 @@ pub(crate) fn run(connection: &mut Connection, bodies: &Bodies, limit: u32) -> R
             write(&transaction, entry)?;
         }
         transaction.commit()?;
-        left = left.saturating_sub(part);
+        left = left.saturating_sub(count(entries.len()));
+    }
+    while left > 0 {
+        let done = run_messages(connection, bodies, left.min(TOGETHER))?;
+        if done == 0 {
+            break;
+        }
+        left = left.saturating_sub(done);
     }
     Ok(())
+}
+
+fn run_messages(connection: &mut Connection, bodies: &Bodies, limit: u32) -> Result<u32> {
+    let mut texts = Vec::new();
+    {
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM stream_queue q JOIN stream_messages m ON m.id = q.message
+             ORDER BY q.message LIMIT ?1"
+        ))?;
+        let mut rows = statement.query([limit])?;
+        while let Some(row) = rows.next()? {
+            let (id, message) = message_from_row(row)?;
+            let text = match beginning(connection, bodies, &message.content, MAX_SEARCHED_BYTES) {
+                Ok(text) => searchable(&text),
+                // As above, a lost body must not stop everything behind it.
+                Err(StoreError::BodyMissing(_) | StoreError::BodyCorrupted(_)) => String::new(),
+                Err(error) => return Err(error),
+            };
+            texts.push((id, text));
+        }
+    }
+    let transaction = connection.transaction()?;
+    for (id, text) in &texts {
+        transaction
+            .prepare_cached("INSERT INTO stream_search (rowid, content) VALUES (?1, ?2)")?
+            .execute(params![id, text])?;
+        transaction
+            .prepare_cached("DELETE FROM stream_queue WHERE message = ?1")?
+            .execute([id])?;
+    }
+    transaction.commit()?;
+    Ok(count(texts.len()))
+}
+
+fn count(length: usize) -> u32 {
+    u32::try_from(length).unwrap_or(u32::MAX)
 }
 
 fn read(connection: &Connection, bodies: &Bodies, seq: i64) -> Result<Entry> {
@@ -194,11 +244,34 @@ pub(crate) fn forget(transaction: &Transaction<'_>, seq: i64) -> Result<()> {
     transaction
         .prepare_cached("DELETE FROM search WHERE rowid = ?1")?
         .execute([seq])?;
+    transaction
+        .prepare_cached(
+            "DELETE FROM stream_search WHERE rowid IN (
+                SELECT m.id FROM streams s JOIN stream_messages m ON m.stream = s.seq
+                WHERE s.exchange = ?1)",
+        )?
+        .execute([seq])?;
+    Ok(())
+}
+
+/// Removes the messages of a stream from the index before it is deleted.
+pub(crate) fn forget_stream(transaction: &Transaction<'_>, stream: i64) -> Result<()> {
+    transaction
+        .prepare_cached(
+            "DELETE FROM stream_search
+             WHERE rowid IN (SELECT id FROM stream_messages WHERE stream = ?1)",
+        )?
+        .execute([stream])?;
     Ok(())
 }
 
 /// Decodes the body of a message.
-pub(crate) fn decoded(bodies: &Bodies, message: &Message, limit: u64) -> Result<Decoded> {
+pub(crate) fn decoded(
+    connection: &Connection,
+    bodies: &Bodies,
+    message: &Message,
+    limit: u64,
+) -> Result<Decoded> {
     let Some(body) = message.body else {
         return Ok(Decoded {
             bytes: Vec::new(),
@@ -207,11 +280,11 @@ pub(crate) fn decoded(bodies: &Bodies, message: &Message, limit: u64) -> Result<
     };
     // Decoding reads only as far as it needs, which would miss damage further on.
     if body.size <= limit {
-        bodies.check(body)?;
+        bodies.check(connection, body)?;
     }
     decode(
         message.parsed(),
-        &|| Ok(Box::new(bodies.open(body)?) as Box<dyn Read>),
+        &|| Ok(Box::new(bodies.open_with(connection, body)?) as Box<dyn Read>),
         limit,
     )
 }

@@ -1,14 +1,22 @@
 use std::{cmp::Ordering, time::Duration};
 
 use proptest::prelude::*;
-use rawbyte_core::{Timestamp, id::ExchangeId};
+use rawbyte_core::{
+    Timestamp,
+    id::{ExchangeId, StreamId},
+};
 use rawbyte_query::{Area, Evaluator, parse};
 use rusqlite::Connection;
 
 use super::{USER, project};
 use crate::{
-    Cancel, Context, Cursor, LabelKind, NewExchange, Project, Reader, SearchOptions, StoreError,
-    exchange, record::StoredRecord, testing::message,
+    Cancel, Context, Cursor, Direction, LabelKind, NewExchange, NewStream, NewStreamMessage,
+    Project, Reader, SearchOptions, StoreError,
+    compile::{Compiler, MediaTypes, Target},
+    exchange,
+    record::{StoredRecord, StreamRecord},
+    search::FirstLook,
+    testing::message,
 };
 
 fn ids(reader: &Reader, query: &str, page_size: u32) -> Vec<ExchangeId> {
@@ -250,9 +258,16 @@ fn values_never_become_sql() {
         assert_eq!(ids(&reader, &text, 10), [id], "{text}");
         let parsed = parse(&text, Area::Traffic).unwrap();
         let filter = &parsed.filter.as_ref().unwrap().value;
-        let compiled = crate::compile::filter(filter, Timestamp::now());
-        assert!(!compiled.sql.contains("DROP"), "{}", compiled.sql);
-        assert!(!compiled.parameters.is_empty());
+        let media = MediaTypes::load(&reader.connection).unwrap();
+        let compiler = Compiler {
+            target: Target::Exchange,
+            now: Timestamp::now(),
+            is_narrowing: true,
+            media: &media,
+        };
+        let condition = compiler.filter(filter);
+        assert!(!condition.sql.contains("DROP"), "{}", condition.sql);
+        assert!(!condition.parameters.is_empty());
     }
 }
 
@@ -398,13 +413,7 @@ fn a_search_can_be_cancelled_or_paused() {
 fn an_unreadable_body_is_reported_by_the_search() {
     let (_parent, mut project) = project();
     let id = super::add(&mut project, b"GET / HTTP/1.1\r\n\r\nneedle", None);
-    let stored = project
-        .reader()
-        .unwrap()
-        .message(id, crate::Side::Request)
-        .unwrap()
-        .unwrap();
-    std::fs::remove_file(project.bodies().layout().body(&stored.body.unwrap().hash)).unwrap();
+    super::damage(&project, id, crate::Side::Request);
     let query = parse("body~needle", Area::Traffic).unwrap();
     let page = project
         .reader()
@@ -558,9 +567,30 @@ fn term() -> impl Strategy<Value = String> {
         2 => word().prop_map(|word| quoted(&word)),
         4 => number.prop_map(str::to_owned),
         2 => has.prop_map(|field| format!("has:{field}")),
-        1 => (text_field, prop::sample::select(vec!["ad.in", "^/a", "[0-9]$"]))
-            .prop_map(|(field, pattern)| format!("{field}=/{}/i", pattern.replace('/', "\\/"))),
+        3 => (text_field, expression(), any::<bool>()).prop_map(|(field, pattern, ignore_case)| {
+            let flags = if ignore_case { "i" } else { "" };
+            format!("{field}=/{}/{flags}", pattern.replace('/', "\\/"))
+        }),
     ]
+}
+
+/// Regular expressions that match some of the words above, in every form that matters for the index.
+fn expression() -> impl Strategy<Value = String> {
+    let part = prop_oneof![
+        6 => word().prop_map(|word| regex_syntax::escape(&word)),
+        2 => prop::sample::select(vec![
+            ".", ".*", "\\w+", "[ad]", "[^x]", "\\b", "^", "$", "[0-9]", "\\x{212a}", "(?-u:\\xc3)", "[kK]",
+        ]).prop_map(str::to_owned),
+    ];
+    part.prop_recursive(3, 10, 3, |inner| {
+        prop_oneof![
+            3 => (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("{a}{b}")),
+            2 => (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("(?:{a}|{b})")),
+            1 => (inner.clone(), prop::sample::select(vec!["?", "+", "*", "{2}", "{1,3}"]))
+                .prop_map(|(a, count)| format!("(?:{a}){count}")),
+            1 => inner.prop_map(|a| format!("(?i:{a})")),
+        ]
+    })
 }
 
 fn condition() -> impl Strategy<Value = String> {
@@ -597,6 +627,350 @@ fn is_accepted(query: &str) -> bool {
     parse(query, Area::Traffic).is_ok()
 }
 
+fn found_messages(reader: &Reader, query: &str, page_size: u32) -> Vec<(StreamId, u64)> {
+    let query = parse(query, Area::Traffic).unwrap();
+    let mut options = SearchOptions {
+        page_size,
+        ..SearchOptions::default()
+    };
+    let mut found = Vec::new();
+    loop {
+        let page = reader.search_messages(&query, &options).unwrap();
+        assert!(page.unreadable.is_empty());
+        found.extend(
+            page.messages
+                .iter()
+                .map(|hit| (hit.stream, hit.message.position)),
+        );
+        match page.next {
+            Some(next) => options.cursor = Some(next.to_string().parse().unwrap()),
+            None => return found,
+        }
+    }
+}
+
+#[test]
+fn stream_messages_are_found_by_what_they_say() {
+    let (_parent, mut project) = project();
+    let context = Context {
+        host: Some("chat.example".into()),
+        ..Context::default()
+    };
+    let opener = store(
+        &mut project,
+        &Sample {
+            request: "GET /socket HTTP/1.1\r\n\r\n".into(),
+            response: None,
+            context,
+            started: 1,
+            duration: None,
+            labels: vec![(LabelKind::Tag, "live".into())],
+        },
+    );
+    let mut stream = |exchange, protocol: &str| {
+        let new = NewStream {
+            exchange,
+            identity: Some("admin".into()),
+            protocol: protocol.into(),
+        };
+        project.add_stream(&new, USER).unwrap()
+    };
+    let socket = stream(Some(opener), "websocket");
+    let events = stream(None, "sse");
+    let large = format!("{} late needle", "x".repeat(30_000));
+    let mut say = |stream, time, direction, kind, text: &str| {
+        let message = NewStreamMessage {
+            time: Timestamp::from_millis(time),
+            direction,
+            kind,
+            bytes: text.as_bytes(),
+            limit: None,
+        };
+        let position = project.add_stream_message(stream, &message, USER).unwrap();
+        (stream, position)
+    };
+    let hello = say(socket, 1, Direction::Sent, "text", "Hello Server");
+    let reply = say(socket, 2, Direction::Received, "text", "hello client");
+    let long = say(socket, 3, Direction::Received, "binary", &large);
+    let price = say(events, 4, Direction::Received, "price", "{\"value\": 5}");
+    let empty = say(events, 5, Direction::Received, "ping", "");
+
+    for state in ["queued", "indexed", "rebuilt"] {
+        let reader = project.reader().unwrap();
+        for (text, expected) in [
+            ("", vec![empty, price, long, reply, hello]),
+            ("hello", vec![reply, hello]),
+            ("cs:body~Hello", vec![hello]),
+            ("hello ws.direction:sent", vec![hello]),
+            (
+                "ws.direction:received -event:text",
+                vec![empty, price, long],
+            ),
+            ("event:price", vec![price]),
+            ("\"late needle\"", vec![long]),
+            ("body=/v[a]lue/", vec![price]),
+            ("size>1000", vec![long]),
+            ("-has:body", vec![empty]),
+            ("host:chat.example tag:live size<13", vec![reply, hello]),
+            ("-host:chat.example", vec![empty, price]),
+            ("protocol:sse sort:time", vec![price, empty]),
+            ("sort:-size limit:2", vec![long, price]),
+            ("status:200", vec![]),
+            ("response.body~hello", vec![]),
+        ] {
+            assert_eq!(
+                found_messages(&reader, text, 2),
+                expected,
+                "{text}, {state}"
+            );
+        }
+        // A plain search finds exchanges, and a message is not a part of one.
+        assert!(ids(&reader, "hello", 10).is_empty());
+        if state == "queued" {
+            assert_eq!(reader.index_status().unwrap().waiting_messages, 5);
+            while !project.index_some(2).unwrap().is_current() {}
+        } else {
+            assert_eq!(project.rebuild_index().unwrap().waiting_messages, 5);
+            assert!(project.index_some(100).unwrap().is_current());
+        }
+    }
+
+    let reader = project.reader().unwrap();
+    let first = SearchOptions {
+        page_size: 1,
+        ..SearchOptions::default()
+    };
+    let query = parse("", Area::Traffic).unwrap();
+    let page = reader.search_messages(&query, &first).unwrap();
+    assert_eq!(page.messages[0].exchange, None);
+    let options = SearchOptions {
+        cursor: page.next,
+        ..SearchOptions::default()
+    };
+    assert!(
+        matches!(
+            reader.search(&query, &options),
+            Err(StoreError::InvalidCursor)
+        ),
+        "a cursor for messages says nothing about exchanges"
+    );
+}
+
+/// A server chooses its content types, so their list must not grow without a limit.
+#[test]
+fn many_or_long_content_types_change_no_result() {
+    for (count, length) in [(3, 10_000), (250, 5)] {
+        let (_parent, mut project) = project();
+        for number in 0..=count {
+            let media = match number {
+                0 => "application/json".to_owned(),
+                _ => format!("text/{number}{}", "x".repeat(length)),
+            };
+            store(
+                &mut project,
+                &Sample {
+                    request: "GET / HTTP/1.1\r\n\r\n".into(),
+                    response: Some(format!("HTTP/1.1 200 OK\r\nContent-Type: {media}\r\n\r\n")),
+                    context: Context::default(),
+                    started: 1,
+                    duration: None,
+                    labels: vec![],
+                },
+            );
+        }
+        let reader = project.reader().unwrap();
+        let media = MediaTypes::load(&reader.connection).unwrap();
+        assert!(media.request.is_some() && media.response.is_none());
+        assert_eq!(ids(&reader, "type:json", 100).len(), 1);
+        assert_eq!(ids(&reader, "-type:json", 100).len(), count);
+    }
+}
+
+/// The searches that must stay fast in a large project never sort or list all of it first.
+#[test]
+fn common_searches_read_an_index_in_order() {
+    let (_parent, project) = project();
+    let reader = project.reader().unwrap();
+    for (index, order) in [
+        ("exchanges_started", "e.started DESC, e.seq DESC"),
+        (
+            "exchanges_path",
+            "e.path_key ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_duration",
+            "e.duration_ms ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_duration",
+            "e.duration_ms DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_response_size",
+            "e.response_size DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_status",
+            "e.status ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+    ] {
+        let plan: Vec<String> = reader
+            .connection
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN SELECT * FROM exchanges e INDEXED BY {index}
+                 WHERE 1 ORDER BY {order} LIMIT 2000"
+            ))
+            .unwrap()
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let sorts = plan
+            .iter()
+            .any(|step| step == "USE TEMP B-TREE FOR ORDER BY");
+        assert!(!sorts, "{order}: {plan:?}");
+    }
+}
+
+prop_compose! {
+    fn said()(
+        text in word(),
+        repeat in prop::sample::select(vec![0_usize, 1, 2, 9000]),
+        time in 0_i64..5,
+        is_sent in any::<bool>(),
+        kind in prop::sample::select(vec!["text", "binary", "price"]),
+        stream in 0_usize..3,
+    ) -> (String, i64, bool, &'static str, usize) {
+        (text.repeat(repeat), time, is_sent, kind, stream)
+    }
+}
+
+/// What the query language says about every stored stream message.
+fn expected_messages(reader: &Reader, streams: &[StreamId], query: &str) -> Vec<(StreamId, u64)> {
+    let query = parse(query, Area::Traffic).unwrap();
+    let evaluator = Evaluator::new(&query, Timestamp::now()).unwrap();
+    let (connection, bodies) = (&reader.connection, &reader.bodies);
+    let mut all = Vec::new();
+    for id in streams {
+        let stream = reader.stream(*id).unwrap();
+        let opener = stream.exchange.map(|id| {
+            let seq = exchange::find(connection, id).unwrap();
+            (seq, exchange::load(connection, seq).unwrap())
+        });
+        for message in reader.stream_messages(*id, 0, 1000).unwrap() {
+            let row: i64 = connection
+                .query_row(
+                    "SELECT m.id FROM stream_messages m JOIN streams s ON s.seq = m.stream
+                     WHERE s.id = ?1 AND m.position = ?2",
+                    rusqlite::params![id.to_string(), message.position.cast_signed()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            all.push((row, *id, message, stream.clone(), opener.clone()));
+        }
+    }
+    all.sort_by_key(|(row, _, message, ..)| std::cmp::Reverse((message.time, *row)));
+    let records: Vec<_> = all
+        .iter()
+        .map(|(_, _, message, stream, opener)| {
+            let opener = opener
+                .as_ref()
+                .map(|(seq, exchange)| StoredRecord::new(connection, bodies, *seq, exchange));
+            StreamRecord::new(connection, bodies, message, stream, opener).unwrap()
+        })
+        .collect();
+    let mut found: Vec<usize> = (0..records.len())
+        .filter(|&number| evaluator.matches(&records[number]))
+        .collect();
+    // This sort is stable, so equal messages stay in the order from new to old.
+    found.sort_by(|&left, &right| evaluator.compare(&records[left], &records[right]));
+    let limit = query
+        .limit
+        .as_ref()
+        .map_or(usize::MAX, |limit| limit.value as usize);
+    found
+        .iter()
+        .take(limit)
+        .map(|&number| (all[number].1, all[number].2.position))
+        .collect()
+}
+
+fn message_condition() -> impl Strategy<Value = String> {
+    let own = prop::sample::select(vec![
+        "ws.direction:sent",
+        "ws.direction:received",
+        "event:price",
+        "event~e",
+        "size>10",
+        "size:0",
+        "has:body",
+        "has:event",
+        "time>1970-01-01",
+        "protocol:websocket",
+        "identity:admin",
+        "size < time",
+    ]);
+    let term = prop_oneof![3 => own.prop_map(str::to_owned), 4 => term()];
+    term.prop_recursive(2, 6, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} or {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("({a} {b})")),
+            inner.prop_map(|a| format!("-({a})")),
+        ]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(40))]
+
+    #[test]
+    fn message_search_and_evaluator_agree(
+        opener in sample(),
+        said in prop::collection::vec(said(), 1..12),
+        queries in prop::collection::vec((message_condition(), prop::sample::select(vec![
+            "", "", " sort:time", " sort:-size", " sort:event", " sort:ws.direction limit:3",
+            " sort:host", " sort:identity", " sort:protocol sort:-time", " sort:path", " sort:status",
+        ])), 40),
+        indexed in 0_u32..14,
+        page_size in 1_u32..6,
+        look in prop::sample::select(vec![1_u32, 2, 5, 1000]),
+    ) {
+        let (_parent, mut project) = project();
+        let opener = store(&mut project, &opener);
+        let streams: Vec<_> = [
+            (Some(opener), Some("admin"), "websocket"),
+            (None, None, "sse"),
+            (Some(opener), None, "SSE"),
+        ].map(|(exchange, identity, protocol)| {
+            let new = NewStream { exchange, identity: identity.map(Into::into), protocol: protocol.into() };
+            project.add_stream(&new, USER).unwrap()
+        }).into();
+        for (text, time, is_sent, kind, stream) in &said {
+            let message = NewStreamMessage {
+                time: Timestamp::from_millis(*time),
+                direction: if *is_sent { Direction::Sent } else { Direction::Received },
+                kind,
+                bytes: text.as_bytes(),
+                limit: None,
+            };
+            project.add_stream_message(streams[*stream], &message, USER).unwrap();
+        }
+        project.index_some(indexed).unwrap();
+        let mut reader = project.reader().unwrap();
+        reader.first_look = FirstLook { with_index: look, without_index: look };
+        for (condition, ending) in queries {
+            let query = format!("{condition}{ending}");
+            if is_accepted(&query) {
+                prop_assert_eq!(
+                    found_messages(&reader, &query, page_size),
+                    expected_messages(&reader, &streams, &query),
+                    "{}", query
+                );
+            }
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(40))]
 
@@ -607,13 +981,15 @@ proptest! {
         indexed in 0_u32..14,
         relabeled in any::<prop::sample::Index>(),
         page_size in 1_u32..6,
+        look in prop::sample::select(vec![1_u32, 2, 5, 1000]),
     ) {
         let (_parent, mut project) = project();
         let stored: Vec<_> = samples.iter().map(|sample| store(&mut project, sample)).collect();
         project.index_some(indexed).unwrap();
         // The index entry of this one is now out of date.
         project.add_label(stored[relabeled.index(stored.len())], LabelKind::Comment, "admin api", USER).unwrap();
-        let reader = project.reader().unwrap();
+        let mut reader = project.reader().unwrap();
+        reader.first_look = FirstLook { with_index: look, without_index: look };
         let mut accepted = 0_usize;
         for (condition, ending) in queries {
             let query = format!("{condition}{ending}");

@@ -5,6 +5,8 @@
 //! ```
 //!
 //! `RAWBYTE_SCALE_FOLDER` chooses the drive and `RAWBYTE_SCALE_COUNT` the number of exchanges.
+//! Responses have about 2.5 KB. With `RAWBYTE_SCALE_MIXED` they have up to 300 KB, 24 KB on
+//! average. The content follows from the number of the exchange, so every run is the same.
 
 #![expect(
     clippy::arithmetic_side_effects,
@@ -21,7 +23,7 @@ use rawbyte_core::Timestamp;
 use rawbyte_query::{Area, parse};
 
 use super::USER;
-use crate::{Context, NewExchange, Project, SearchOptions, testing::message};
+use crate::{Context, NewExchange, Project, Reader, SearchOptions, testing::message};
 
 const TOGETHER: u64 = 200;
 const ROUNDS: usize = 7;
@@ -50,6 +52,22 @@ fn words(seed: u64, count: usize) -> String {
             }
         })
         .collect()
+}
+
+/// Words in a response: many small ones, some pages and scripts, a few large ones.
+fn response_length(content: u64) -> usize {
+    if env::var_os("RAWBYTE_SCALE_MIXED").is_none() {
+        return 250;
+    }
+    let hash = blake3::hash(&content.to_le_bytes());
+    let [kind, size, ..] = *hash.as_bytes();
+    let size = usize::from(size);
+    match kind {
+        0..115 => 20 + size,
+        115..179 => 300 + size * 5,
+        179..230 => 1700 + size * 18,
+        _ => 6500 + size * 100,
+    }
 }
 
 fn sample(project: &Project, number: u64) -> NewExchange {
@@ -86,7 +104,7 @@ fn sample(project: &Project, number: u64) -> NewExchange {
          Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\n\
          X-Request-Id: {:x}\r\n\r\n{}{}",
         number * 7919,
-        words(content, 250),
+        words(content, response_length(content)),
         if number % 25_000 == 17 {
             "rareneedle"
         } else {
@@ -114,6 +132,60 @@ fn sample(project: &Project, number: u64) -> NewExchange {
 fn report(what: impl fmt::Display, count: u64, took: Duration) {
     let each = took.as_secs_f64() * 1e6 / count as f64;
     println!("{what}: {:.1} s, {each:.0} us each", took.as_secs_f64());
+}
+
+/// Queries that need different ways through the index.
+const SEARCHES: &[&str] = &[
+    "",
+    "status:500",
+    "host:host7.example",
+    "method:POST status>=400",
+    "host:host7.example status:404 scope:in",
+    "duration>890ms",
+    "path~admin/99",
+    "path~nothinghere",
+    "rareneedle",
+    "response.body~rareneedle",
+    "invoice",
+    "header:x-request-id",
+    "-type:json",
+    "sort:-duration",
+    "sort:duration",
+    "sort:path",
+    "sort:-size",
+    "path~admin sort:-path",
+    "status:500 sort:-duration",
+    "-invoice",
+    "-status:200",
+    "header:x-missing",
+    "type:html",
+    "invoice nothinghere",
+    "body=/rare[n]eedle/",
+    "body=/(?i)INVOICE_[0-9a-f]+/",
+    "body=/[g-z]{10}[0-9]{3}/",
+];
+
+fn measure_searches(reader: &Reader) {
+    for text in SEARCHES {
+        let query = parse(text, Area::Traffic).unwrap();
+        let mut times = Vec::new();
+        let mut found = 0;
+        for _ in 0..ROUNDS {
+            let start = Instant::now();
+            let page = reader.search(&query, &SearchOptions::default()).unwrap();
+            times.push(start.elapsed());
+            found = page.exchanges.len();
+            if times.iter().sum::<Duration>() > Duration::from_secs(20) {
+                break;
+            }
+        }
+        times.sort();
+        println!(
+            "search {text:?}: {found} rows, first page in {:.1} ms (median of {})",
+            times[times.len() / 2].as_secs_f64() * 1e3,
+            times.len()
+        );
+    }
 }
 
 #[test]
@@ -166,43 +238,7 @@ fn builds_a_large_project() {
         "reader opened: {:.1} ms",
         start.elapsed().as_secs_f64() * 1e3
     );
-    for text in [
-        "",
-        "status:500",
-        "host:host7.example",
-        "method:POST status>=400",
-        "host:host7.example status:404 scope:in",
-        "duration>890ms",
-        "path~admin/99",
-        "path~nothinghere",
-        "rareneedle",
-        "response.body~rareneedle",
-        "invoice",
-        "header:x-request-id",
-        "-type:json",
-        "sort:-duration",
-        "sort:path",
-        "body=/rare[n]eedle/",
-    ] {
-        let query = parse(text, Area::Traffic).unwrap();
-        let mut times = Vec::new();
-        let mut found = 0;
-        for _ in 0..ROUNDS {
-            let start = Instant::now();
-            let page = reader.search(&query, &SearchOptions::default()).unwrap();
-            times.push(start.elapsed());
-            found = page.exchanges.len();
-            if times.iter().sum::<Duration>() > Duration::from_secs(20) {
-                break;
-            }
-        }
-        times.sort();
-        println!(
-            "search {text:?}: {found} rows, first page in {:.1} ms (median of {})",
-            times[times.len() / 2].as_secs_f64() * 1e3,
-            times.len()
-        );
-    }
+    measure_searches(&reader);
 
     let start = Instant::now();
     project.snapshot("scale", USER).unwrap();

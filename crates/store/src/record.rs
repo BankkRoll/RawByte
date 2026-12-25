@@ -13,11 +13,13 @@ use rusqlite::Connection;
 
 use crate::{
     bodies::Bodies,
+    compile::belongs_to_opener,
     derive::{self, Pair},
     error::{Result, StoreError},
     exchange::{self, Exchange, GRAPHQL, LabelKind, Side},
     index,
     message::{Head, Message},
+    stream::{self, Direction, Stream, StreamMessage},
 };
 
 /// How much of each decoded body is searched.
@@ -113,7 +115,10 @@ impl<'a> StoredRecord<'a> {
                 return Vec::new();
             };
             let decoded = self
-                .keep(index::decoded(self.bodies, message, MAX_SEARCHED_BYTES).map(Some))
+                .keep(
+                    index::decoded(self.connection, self.bodies, message, MAX_SEARCHED_BYTES)
+                        .map(Some),
+                )
                 .map_or_else(Vec::new, |decoded| decoded.bytes);
             let media = message.parsed().media_type();
             let is_media = ["image/", "audio/", "video/", "font/"]
@@ -241,6 +246,70 @@ impl<'a> StoredRecord<'a> {
     }
 }
 
+/// One stored stream message as the query language sees it.
+pub(crate) struct StreamRecord<'a> {
+    message: &'a StreamMessage,
+    stream: &'a Stream,
+    /// The exchange that opened the stream.
+    opener: Option<StoredRecord<'a>>,
+    content: Vec<u8>,
+}
+
+impl<'a> StreamRecord<'a> {
+    pub(crate) fn new(
+        connection: &Connection,
+        bodies: &Bodies,
+        message: &'a StreamMessage,
+        stream: &'a Stream,
+        opener: Option<StoredRecord<'a>>,
+    ) -> Result<Self> {
+        Ok(Self {
+            message,
+            stream,
+            opener,
+            content: stream::beginning(connection, bodies, &message.content, MAX_SEARCHED_BYTES)?,
+        })
+    }
+
+    pub(crate) fn take_failure(&self) -> Option<StoreError> {
+        self.opener.as_ref()?.take_failure()
+    }
+}
+
+impl Record for StreamRecord<'_> {
+    fn values(&self, field: Field) -> Vec<FieldValue<'_>> {
+        match field {
+            Field::WsDirection => vec![FieldValue::text(match self.message.direction {
+                Direction::Sent => "sent",
+                Direction::Received => "received",
+            })],
+            Field::Event => vec![FieldValue::text(&self.message.kind)],
+            Field::Time => vec![FieldValue::Time(self.message.time)],
+            Field::Size => vec![FieldValue::Number(self.message.wire_size)],
+            Field::Body if self.content.is_empty() => Vec::new(),
+            Field::Body => vec![FieldValue::text(&self.content)],
+            Field::Protocol => vec![FieldValue::text(&self.stream.protocol)],
+            Field::Identity => self
+                .stream
+                .identity
+                .as_ref()
+                .map(FieldValue::text)
+                .into_iter()
+                .collect(),
+            Field::Count => vec![FieldValue::Number(1)],
+            field if belongs_to_opener(field) => self
+                .opener
+                .as_ref()
+                .map_or_default(|opener| opener.values(field)),
+            _ => Vec::new(),
+        }
+    }
+
+    fn indexed_text(&self) -> Vec<Cow<'_, [u8]>> {
+        vec![Cow::Borrowed(&self.content)]
+    }
+}
+
 /// Start line and headers with one spelling of spaces and line ends.
 fn head_text(head: Head<'_>) -> Vec<u8> {
     let mut text = head.start_line().to_vec();
@@ -345,7 +414,7 @@ impl Record for StoredRecord<'_> {
                 .map(FieldValue::text)
                 .collect(),
             Field::GrpcMethod => text(exchange.grpc_method.as_ref()),
-            // These belong to single stream messages, not to an exchange.
+            // These belong to single stream messages. `StreamRecord` has them.
             Field::WsDirection | Field::Event => Vec::new(),
             Field::Auth => exchange
                 .has_credentials

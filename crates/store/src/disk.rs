@@ -33,6 +33,8 @@ pub(crate) trait Disk: Send + Sync + fmt::Debug {
     /// Creates a file that must not exist yet.
     fn create(&self, path: &Path) -> io::Result<Box<dyn DiskFile>>;
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>>;
+    /// Forces a file that SQLite wrote to the device.
+    fn flush(&self, path: &Path) -> io::Result<()>;
     /// Moves a file or folder, replacing an existing file.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
@@ -63,6 +65,10 @@ impl Disk for SystemDisk {
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
         Ok(Box::new(File::open(path)?))
+    }
+
+    fn flush(&self, path: &Path) -> io::Result<()> {
+        OpenOptions::new().write(true).open(path)?.sync_all()
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -115,15 +121,6 @@ impl Disk for SystemDisk {
             .map(|entry| entry.map(|entry| entry.file_name()))
             .collect()
     }
-}
-
-/// Forces a file that SQLite wrote to the device.
-pub(crate) fn flush_file(path: &Path) -> Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .open(path)
-        .and_then(|file| file.sync_all())
-        .map_err(StoreError::io("flush", path))
 }
 
 /// Copies a file to a new name and forces it to the device.
@@ -249,7 +246,7 @@ pub(crate) fn replace(
     // COMPAT: see `SystemDisk::sync_folder`. No database commit may follow here, and flushing the
     // file under its new name writes the log that holds the rename.
     #[cfg(windows)]
-    flush_file(path)?;
+    disk.flush(path).map_err(StoreError::io("flush", path))?;
     Ok(())
 }
 
@@ -260,20 +257,31 @@ pub(crate) mod faults {
     use std::{
         ffi::OsString,
         io::{self, Read, Write},
-        path::Path,
+        path::{Path, PathBuf},
         sync::{
-            Arc,
+            Arc, Mutex,
             atomic::{AtomicU64, Ordering::SeqCst},
         },
     };
 
     use super::{Disk, DiskFile, Kind, SystemDisk};
 
+    /// One change to the disk, or one request to make changes durable.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) enum Step {
+        /// The content of a file was forced to the device.
+        Flush(PathBuf),
+        Rename(PathBuf, PathBuf),
+        CreateFolder(PathBuf),
+        SyncFolder(PathBuf),
+    }
+
     /// Stops writing after a number of bytes, as a full disk does, or fails the nth action.
     #[derive(Clone, Debug)]
     pub(crate) struct FaultyDisk {
         pub(crate) bytes_left: Arc<AtomicU64>,
         pub(crate) actions_left: Arc<AtomicU64>,
+        pub(crate) steps: Arc<Mutex<Vec<Step>>>,
     }
 
     impl FaultyDisk {
@@ -281,7 +289,12 @@ pub(crate) mod faults {
             Self {
                 bytes_left: Arc::new(AtomicU64::new(u64::MAX)),
                 actions_left: Arc::new(AtomicU64::new(u64::MAX)),
+                steps: Arc::default(),
             }
+        }
+
+        fn note(&self, step: Step) {
+            self.steps.lock().unwrap().push(step);
         }
 
         fn act(&self) -> io::Result<()> {
@@ -294,6 +307,7 @@ pub(crate) mod faults {
 
     struct FaultyFile {
         file: Box<dyn DiskFile>,
+        path: PathBuf,
         disk: FaultyDisk,
     }
 
@@ -317,6 +331,7 @@ pub(crate) mod faults {
     impl DiskFile for FaultyFile {
         fn sync(&mut self) -> io::Result<()> {
             self.disk.act()?;
+            self.disk.note(Step::Flush(self.path.clone()));
             self.file.sync()
         }
     }
@@ -326,6 +341,7 @@ pub(crate) mod faults {
             self.act()?;
             Ok(Box::new(FaultyFile {
                 file: SystemDisk.create(path)?,
+                path: path.to_owned(),
                 disk: self.clone(),
             }))
         }
@@ -335,8 +351,15 @@ pub(crate) mod faults {
             SystemDisk.open(path)
         }
 
+        fn flush(&self, path: &Path) -> io::Result<()> {
+            self.act()?;
+            self.note(Step::Flush(path.to_owned()));
+            SystemDisk.flush(path)
+        }
+
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
             self.act()?;
+            self.note(Step::Rename(from.to_owned(), to.to_owned()));
             SystemDisk.rename(from, to)
         }
 
@@ -352,11 +375,13 @@ pub(crate) mod faults {
 
         fn create_folder(&self, path: &Path) -> io::Result<()> {
             self.act()?;
+            self.note(Step::CreateFolder(path.to_owned()));
             SystemDisk.create_folder(path)
         }
 
         fn sync_folder(&self, path: &Path) -> io::Result<()> {
             self.act()?;
+            self.note(Step::SyncFolder(path.to_owned()));
             SystemDisk.sync_folder(path)
         }
 
@@ -374,8 +399,8 @@ pub(crate) mod faults {
 mod tests {
     use std::{fs, sync::atomic::Ordering::SeqCst};
 
-    use super::{Kind, SystemDisk, faults::FaultyDisk, read_small, replace};
-    use crate::{disk::Disk, error::StoreError};
+    use super::{SystemDisk, faults::FaultyDisk, read_small, replace};
+    use crate::error::StoreError;
 
     #[test]
     fn a_failed_replace_leaves_the_old_content() {
@@ -415,6 +440,8 @@ mod tests {
     fn waits_for_a_file_that_another_program_holds_briefly() {
         use std::os::windows::fs::OpenOptionsExt;
 
+        use super::{Disk, Kind, patiently};
+
         let folder = tempfile::tempdir().unwrap();
         let from = folder.path().join("from");
         let to = folder.path().join("to");
@@ -424,12 +451,17 @@ mod tests {
             .share_mode(0)
             .open(&from)
             .unwrap();
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(60));
-            drop(held);
-        });
-        SystemDisk.rename(&from, &to).unwrap();
-        release.join().unwrap();
+        let mut held = Some(held);
+        let mut attempts = 0;
+        patiently(|| {
+            attempts += 1;
+            if attempts == 3 {
+                held = None;
+            }
+            fs::rename(&from, &to)
+        })
+        .unwrap();
+        assert_eq!(attempts, 3);
         assert_eq!(SystemDisk.kind(&to).unwrap(), Some(Kind::File { size: 1 }));
     }
 }

@@ -93,7 +93,7 @@ impl Reader {
                 size: to_u64(row.get(1)?),
             };
             report.bodies = report.bodies.saturating_add(1);
-            match self.bodies.check(body) {
+            match self.bodies.check(&self.connection, body) {
                 Ok(()) => {}
                 Err(
                     error @ (StoreError::BodyMissing(_)

@@ -6,7 +6,7 @@ use std::{
 
 use rawbyte_core::id::ExchangeId;
 
-use super::{USER, add, capture::entry, project, raw};
+use super::{USER, add, capture::entry, project, raw, with_large_body};
 use crate::{
     LabelKind, NewStream, NewStreamMessage, Project, Side, StoreError, StreamContent,
     disk::{Disk, SystemDisk, faults::FaultyDisk},
@@ -200,14 +200,18 @@ fn the_sample_of_format_1_opens() {
     let project = Project::open(&folder).unwrap();
     assert_eq!(project.name(), "Sample of format 1");
     let reader = project.reader().unwrap();
-    let query =
-        rawbyte_query::parse("title:sample tag:kept", rawbyte_query::Area::Traffic).unwrap();
+    let query = rawbyte_query::parse("tag:kept sort:time", rawbyte_query::Area::Traffic).unwrap();
     let page = reader
         .search(&query, &crate::SearchOptions::default())
         .unwrap();
     let id = page.exchanges[0].id;
     assert_eq!(raw(&reader, id, Side::Request).unwrap(), REQUEST);
     assert_eq!(raw(&reader, id, Side::Response).unwrap(), RESPONSE);
+    let large = page.exchanges[1].id;
+    assert_eq!(
+        raw(&reader, large, Side::Request).unwrap(),
+        with_large_body("large ")
+    );
     assert_eq!(reader.evidence(id).unwrap()[0].note, "proof");
     let stream = reader.streams(id).unwrap()[0];
     let messages = reader.stream_messages(stream, 0, 10).unwrap();
@@ -230,6 +234,10 @@ fn write_the_sample() {
     let id = add(&mut project, REQUEST, Some(RESPONSE));
     project.add_label(id, LabelKind::Tag, "kept", USER).unwrap();
     project.pin_evidence(id, "proof", USER).unwrap();
+    let large = add(&mut project, &with_large_body("large "), None);
+    project
+        .add_label(large, LabelKind::Tag, "kept", USER)
+        .unwrap();
     let stream = NewStream {
         exchange: Some(id),
         identity: Some("admin".into()),

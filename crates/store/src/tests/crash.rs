@@ -6,8 +6,9 @@ use std::{
     env,
     io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Command, Stdio},
-    time::Duration,
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant},
 };
 
 use rawbyte_core::{Timestamp, id::ExchangeId};
@@ -18,7 +19,19 @@ use crate::{CleanupRule, Project, SearchOptions, Side, StoreError, testing::exch
 
 const FOLDER: &str = "RAWBYTE_CRASH_TEST_FOLDER";
 const SEED: &str = "RAWBYTE_CRASH_TEST_SEED";
-const KILLS: u64 = 40;
+const STAGE: &str = "RAWBYTE_CRASH_TEST_STAGE";
+const KILLS: usize = 35;
+
+/// What the writer does when it is killed. Each is the target of the same number of kills.
+const STAGES: [&str; 7] = [
+    "open", "body", "commit", "index", "cleanup", "snapshot", "activity",
+];
+
+/// Exchanges that each writer stores before it is killed, except when it dies while opening.
+const AT_LEAST: u64 = 4;
+
+/// Far more than a slow machine needs. It only ends a test that hangs.
+const TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// A small generator with a fixed result per seed, so both processes know the same content.
 struct Numbers(u64);
@@ -34,8 +47,8 @@ impl Numbers {
 fn message(seed: u64, side: Side) -> Vec<u8> {
     let mut random = Numbers(seed ^ side as u64);
     let length = match random.next() % 20 {
-        0 => 3_000_000,
-        1..=4 => 150_000,
+        0 => 300_000,
+        1..=4 => 30_000,
         5 => 0,
         _ => random.next() % 4000,
     };
@@ -60,6 +73,11 @@ fn say(line: &str) {
     output.flush().unwrap();
 }
 
+/// Announces a stage. The next line, whatever it is, tells that the stage is over.
+fn begin(stage: &str) {
+    say(&format!("begin {stage}"));
+}
+
 /// The process that is killed. It reports each change only after the project confirmed it.
 #[test]
 #[ignore = "started by survives_being_killed_at_any_moment"]
@@ -68,58 +86,74 @@ fn writer_process() {
         return;
     };
     let mut random = Numbers(env::var(SEED).unwrap().parse().unwrap());
+    let wanted = env::var(STAGE).unwrap();
+    begin("open");
     let mut project = Project::open(Path::new(&folder)).unwrap();
     say("open");
     loop {
+        store_one(&mut project, random.next());
         let seed = random.next();
-        match seed % 12 {
-            0 => {
-                project.index_some(5).unwrap();
+        // The wanted stage comes up often, and the others keep the project in varied states.
+        let stage = if seed.is_multiple_of(2) {
+            &wanted
+        } else {
+            STAGES[usize::try_from(seed / 2 % 7).unwrap()]
+        };
+        match stage {
+            "index" => {
+                begin(stage);
+                project.index_some(2).unwrap();
             }
-            1 => {
+            "activity" => {
                 let head = project
                     .reader()
                     .unwrap()
                     .activity_head(project.id())
                     .unwrap();
                 let next = entry(project.id(), head, &format!("{{\"n\":{seed}}}"));
+                begin(stage);
                 project.append_activity(&next).unwrap();
                 say(&format!("activity {}", next.sequence));
             }
-            2 => {
-                let keep = seed / 12 % 30;
+            "cleanup" => {
+                let keep = seed / 14 % 20;
                 let preview = project
                     .preview_cleanup(&CleanupRule::KeepNewest(keep))
                     .unwrap();
                 for id in preview.ids() {
                     say(&format!("removing {id}"));
                 }
+                begin(stage);
                 project.run_cleanup(&preview, "crash test", USER).unwrap();
             }
-            3 if seed.is_multiple_of(3) => {
+            "snapshot" => {
+                begin(stage);
                 let snapshot = project.snapshot("crash test", USER).unwrap();
                 project.remove_snapshot(snapshot.id).unwrap();
             }
-            4 => {
-                let request = message(seed, Side::Request);
-                let new = exchange(&project.bodies(), &request, None);
-                let id = project.add_exchange(&new, USER).unwrap();
-                say(&format!("request {id} {seed}"));
-                let response =
-                    crate::testing::message(&project.bodies(), &message(seed, Side::Response));
-                project.set_response(id, &response, None, USER).unwrap();
-                say(&format!("stored {id} {seed}"));
-            }
-            _ => {
-                let new = exchange(
-                    &project.bodies(),
-                    &message(seed, Side::Request),
-                    Some(&message(seed, Side::Response)),
-                );
-                let id = project.add_exchange(&new, USER).unwrap();
-                say(&format!("stored {id} {seed}"));
-            }
+            _ => {}
         }
+    }
+}
+
+fn store_one(project: &mut Project, seed: u64) {
+    let (request, response) = (message(seed, Side::Request), message(seed, Side::Response));
+    begin("body");
+    if seed.is_multiple_of(5) {
+        let new = exchange(&project.bodies(), &request, None);
+        begin("commit");
+        let id = project.add_exchange(&new, USER).unwrap();
+        say(&format!("request {id} {seed}"));
+        begin("body");
+        let response = crate::testing::message(&project.bodies(), &response);
+        begin("commit");
+        project.set_response(id, &response, None, USER).unwrap();
+        say(&format!("stored {id} {seed}"));
+    } else {
+        let new = exchange(&project.bodies(), &request, Some(&response));
+        begin("commit");
+        let id = project.add_exchange(&new, USER).unwrap();
+        say(&format!("stored {id} {seed}"));
     }
 }
 
@@ -147,7 +181,7 @@ impl Reported {
                 self.removing.insert(id.parse().unwrap());
             }
             ["activity", sequence] => self.activity = sequence.parse().unwrap(),
-            _ => assert_eq!(line, "open"),
+            _ => assert!(line == "open" || parts[0] == "begin", "{line}"),
         }
     }
 
@@ -181,6 +215,105 @@ impl Reported {
     }
 }
 
+/// A running writer, and what it said so far.
+struct Writer {
+    process: Child,
+    lines: mpsc::Receiver<(Instant, String)>,
+    said: Vec<String>,
+}
+
+impl Writer {
+    fn start(folder: &Path, seed: u64, stage: &str) -> Self {
+        let mut process = Command::new(env::current_exe().unwrap())
+            .args([
+                "tests::crash::writer_process",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(FOLDER, folder)
+            .env(SEED, seed.to_string())
+            .env(STAGE, stage)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(process.stdout.take().unwrap());
+        let (sender, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                if sender.send((Instant::now(), line)).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            process,
+            lines,
+            said: Vec::new(),
+        }
+    }
+
+    /// Waits for the wanted stage and kills the writer at a random point of it.
+    ///
+    /// `lengths` holds how long each stage took last time on this machine, so the point is inside
+    /// the stage on a slow machine too.
+    fn kill_in(
+        mut self,
+        stage: &str,
+        lengths: &mut HashMap<String, Duration>,
+        random: &mut Numbers,
+        deadline: Instant,
+    ) -> Vec<String> {
+        let at_least = if stage == "open" {
+            0
+        } else {
+            AT_LEAST.saturating_add(random.next() % 4)
+        };
+        let mut stored = 0_u64;
+        let mut running: Option<(String, Instant)> = None;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let (time, line) = self.lines.recv_timeout(left).unwrap_or_else(|error| {
+                panic!(
+                    "the writer did not reach `{stage}` in time or ended by itself: {error}, \
+                     {stored} exchanges stored, last line {:?}",
+                    self.said.last()
+                )
+            });
+            if let Some((_, text)) = line.split_once('@') {
+                if let Some((name, start)) = running.take() {
+                    lengths.insert(name, time.duration_since(start));
+                }
+                stored = stored.saturating_add(u64::from(text.starts_with("stored")));
+                if let Some(name) = text.strip_prefix("begin ") {
+                    running = Some((name.to_owned(), time));
+                }
+            }
+            self.said.push(line);
+            if stored >= at_least && running.as_ref().is_some_and(|(name, _)| name == stage) {
+                break;
+            }
+        }
+        let length = lengths.get(stage).copied().unwrap_or_default();
+        let limit = u64::try_from(length.as_micros()).unwrap().max(1);
+        std::thread::sleep(Duration::from_micros(
+            random.next().checked_rem(limit).unwrap(),
+        ));
+        self.process.kill().unwrap();
+        self.process.wait().unwrap();
+        let rest: Vec<_> = self.lines.iter().map(|(_, line)| line).collect();
+        self.said.extend(rest);
+        std::mem::take(&mut self.said)
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
 #[test]
 fn survives_being_killed_at_any_moment() {
     let parent = tempfile::tempdir().unwrap();
@@ -189,35 +322,21 @@ fn survives_being_killed_at_any_moment() {
     drop(project);
     let mut random = Numbers(u64::try_from(Timestamp::now().as_millis()).unwrap());
     let mut reported = Reported::default();
+    let mut lengths = HashMap::new();
+    let mut inside = 0;
     let mut stored = 0;
+    let deadline = Instant::now() + TIME_LIMIT;
     for kill in 0..KILLS {
+        let stage = STAGES[kill % STAGES.len()];
         let seed = random.next();
-        let mut writer = Command::new(env::current_exe().unwrap())
-            .args([
-                "tests::crash::writer_process",
-                "--exact",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env(FOLDER, &folder)
-            .env(SEED, seed.to_string())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut lines = BufReader::new(writer.stdout.take().unwrap()).lines();
-        // Every third time it dies while the project is still being opened.
-        if kill % 3 != 0 {
-            while !lines.next().unwrap().unwrap().contains("@open") {}
+        let writer = Writer::start(&folder, seed, stage);
+        let said = writer.kill_in(stage, &mut lengths, &mut random, deadline);
+        let last = said.iter().rev().find_map(|line| line.split_once('@'));
+        inside += usize::from(last.is_some_and(|(_, text)| text == format!("begin {stage}")));
+        for line in &said {
+            stored += usize::from(line.contains("@stored"));
+            reported.read(line);
         }
-        let reader = std::thread::spawn(move || lines.map_while(Result::ok).collect::<Vec<_>>());
-        std::thread::sleep(Duration::from_micros(random.next() % 400_000));
-        writer.kill().unwrap();
-        writer.wait().unwrap();
-        let before = reported.exchanges.len();
-        for line in reader.join().unwrap() {
-            reported.read(&line);
-        }
-        stored += reported.exchanges.len() - before;
 
         let mut project = Project::open(&folder)
             .unwrap_or_else(|error| panic!("kill {kill}, seed {seed}: {error}"));
@@ -246,4 +365,6 @@ fn survives_being_killed_at_any_moment() {
         stored > 100,
         "only {stored} exchanges were stored, so little was tested"
     );
+    println!("{inside} of {KILLS} kills hit the middle of their stage");
+    assert!(inside > 0, "every kill came between two stages");
 }

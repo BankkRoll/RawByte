@@ -6,7 +6,7 @@ use rawbyte_core::{Actor, Timestamp, id::ProjectId};
 use rusqlite::Connection;
 
 use crate::{
-    bodies::{Bodies, BodyHash, BodyRef},
+    bodies::{Bodies, BodyHash, BodyRef, MAX_SMALL_BODY},
     database::{self, Access},
     disk::{Disk, Kind, ProjectLock, SystemDisk},
     error::{Result, StoreError},
@@ -49,8 +49,7 @@ pub struct FoundProject {
 pub struct CopiedProject {
     /// Where the copy is.
     pub folder: PathBuf,
-    /// Bodies that are missing or corrupted in the original, so the copy does not have them
-    /// either. Tell the user when this is not empty.
+    /// Bodies that are missing or corrupted in the original, so they are in the copy too. Tell the user when this is not empty.
     pub unreadable: Vec<BodyHash>,
 }
 
@@ -287,6 +286,7 @@ impl Reader {
     }
 }
 
+/// Copies the body files. Small bodies came with the database and are only checked.
 fn copy_bodies(copied: &Connection, from: &Bodies, to: &Bodies) -> Result<Vec<BodyHash>> {
     let mut unreadable = Vec::new();
     let mut statement = copied.prepare("SELECT hash, size FROM bodies")?;
@@ -296,7 +296,12 @@ fn copy_bodies(copied: &Connection, from: &Bodies, to: &Bodies) -> Result<Vec<Bo
             hash: BodyHash::from_bytes(row.get(0)?),
             size: to_u64(row.get(1)?),
         };
-        match copy_body(body, from, to) {
+        let done = if body.size > MAX_SMALL_BODY {
+            copy_file(body, from, to)
+        } else {
+            to.check(copied, body)
+        };
+        match done {
             Err(StoreError::BodyMissing(hash) | StoreError::BodyCorrupted(hash)) => {
                 unreadable.push(hash);
             }
@@ -306,7 +311,7 @@ fn copy_bodies(copied: &Connection, from: &Bodies, to: &Bodies) -> Result<Vec<Bo
     Ok(unreadable)
 }
 
-fn copy_body(body: BodyRef, from: &Bodies, to: &Bodies) -> Result<()> {
+fn copy_file(body: BodyRef, from: &Bodies, to: &Bodies) -> Result<()> {
     use std::io::Read;
 
     let mut reader = from.open(body)?;

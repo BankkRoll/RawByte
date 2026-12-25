@@ -214,7 +214,8 @@ impl Project {
         }
         keep_activity(&self.connection, &mut restored)?;
         restored.close().map_err(|(_, error)| error)?;
-        disk::flush_file(&prepared)?;
+        disk.flush(&prepared)
+            .map_err(StoreError::io("flush", &prepared))?;
         self.swap_database(&prepared)
     }
 

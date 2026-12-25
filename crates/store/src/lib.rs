@@ -51,6 +51,7 @@ mod exchange;
 mod flag;
 mod index;
 pub mod library;
+mod literals;
 mod manifest;
 mod message;
 mod migrate;
@@ -68,7 +69,7 @@ mod tests;
 mod verify;
 
 pub use activity::ActivityEntry;
-pub use bodies::{Bodies, BodyHash, BodyReader, BodyRef, Removal};
+pub use bodies::{Bodies, BodyHash, BodyReader, BodyRef, MAX_SMALL_BODY, Removal};
 pub use cleanup::{CleanupPreview, CleanupResult, CleanupRule};
 pub use decode::Decoded;
 pub use error::{Result, StoreError};
@@ -83,7 +84,7 @@ pub use message::{
 };
 pub use project::{Project, Reader};
 pub use record::MAX_SEARCHED_BYTES;
-pub use search::{Cancel, Cursor, MAX_PAGE, Page, SearchOptions};
+pub use search::{Cancel, Cursor, FoundMessage, MAX_PAGE, MessagePage, Page, SearchOptions};
 pub use snapshot::{Snapshot, SnapshotId};
 pub use stream::{
     Direction, MAX_INLINE_BYTES, NewStream, NewStreamMessage, Stream, StreamContent, StreamMessage,

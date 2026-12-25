@@ -12,7 +12,7 @@ use std::path::Path;
 
 use rawbyte_core::{Actor, id::ExchangeId};
 
-use crate::{Project, Reader, Side, testing::exchange};
+use crate::{BodyHash, MAX_SMALL_BODY, Project, Reader, Side, testing::exchange};
 
 const USER: &Actor = &Actor::User;
 
@@ -26,6 +26,30 @@ fn project() -> (tempfile::TempDir, Project) {
 fn add(project: &mut Project, request: &[u8], response: Option<&[u8]>) -> ExchangeId {
     let exchange = exchange(&project.bodies(), request, response);
     project.add_exchange(&exchange, USER).unwrap()
+}
+
+/// A request whose body is stored in a file.
+fn with_large_body(text: &str) -> Vec<u8> {
+    format!("POST / HTTP/1.1\r\n\r\n{text}{}", ".".repeat(20_000)).into_bytes()
+}
+
+/// Damages a stored body behind the project's back.
+fn damage(project: &Project, id: ExchangeId, side: Side) -> BodyHash {
+    let message = project.reader().unwrap().message(id, side).unwrap();
+    let body = message.unwrap().body.unwrap();
+    if body.size > MAX_SMALL_BODY {
+        std::fs::write(project.bodies().layout().body(&body.hash), b"junk").unwrap();
+    } else {
+        let changed = project
+            .connection
+            .execute(
+                "UPDATE bodies SET content = x'00' WHERE hash = ?1",
+                [body.hash.as_bytes()],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+    }
+    body.hash
 }
 
 /// Joins the stored parts of a message.

@@ -2,7 +2,7 @@
 
 A project is one folder. Everything in it can be read with common tools: SQLite 3.43 or later, zstd and BLAKE3.
 
-Format 1 is not final until the first release of Rawbyte. After that it never changes, and a new layout gets a new number.
+Format 1 never changes. A new layout gets a new number.
 
 ## The folder
 
@@ -11,7 +11,7 @@ Format 1 is not final until the first release of Rawbyte. After that it never ch
 | `rawbyte.json` | The manifest: kind, format, identity and name |
 | `project.db` | The database. `project.db-wal` and `project.db-shm` beside it belong to it while the project is open |
 | `project.lock` | An empty file that an engine locks while it uses the project |
-| `bodies/` | One compressed file per distinct message body |
+| `bodies/` | One compressed file per distinct large message body. Small bodies are in the database |
 | `temporary/` | Unfinished files. Emptied on every open |
 | `snapshots/` | Copies of the database from earlier moments |
 | `backups/` | Copies of the database made before a change of format |
@@ -62,13 +62,20 @@ One engine may use a project at a time. It opens `project.lock` and takes an exc
 
 ## Bodies
 
-A body is stored as `bodies/<first two digits>/<hash>.zst`. The hash is BLAKE3 with 256 bits over the uncompressed content, in 64 lowercase hexadecimal digits. The file holds one or more zstd frames with a window of at most 8 MiB.
+Every distinct body is stored once and named by its hash: BLAKE3 with 256 bits over the uncompressed content. Its size decides where it is, so there is exactly one right place for each body:
 
+| Uncompressed size | Place |
+| --- | --- |
+| 0 | Nowhere. An empty body is a body reference of NULL |
+| 1 to 16,384 bytes | `content` in its row of the table `bodies` |
+| 16,385 bytes and more | `bodies/<first two digits>/<hash>.zst`, with the hash in 64 lowercase hexadecimal digits |
+
+`content` is one zstd frame when `is_compressed` is 1, and the plain content when it is 0. A file holds one or more zstd frames with a window of at most 8 MiB.
+
+- A reader must stop when the content grows past the size that the database records, and must compare the hash at the end. This holds for both places.
 - A file gets this name only after its content is complete and flushed. A name therefore promises complete content.
-- Equal bodies share one file. The files never change.
-- A reader must stop when the content grows past the size that the database records, and must compare the hash at the end.
-- An empty body has no file.
-- A file that nothing refers to is a leftover and can be removed while the project is closed, provided that no database in `snapshots/` refers to it either.
+- Files and rows never change, except that a damaged one is replaced when the same body is stored again.
+- A file or row that nothing refers to is a leftover and can be removed while the project is closed, provided that no database in `snapshots/` refers to it either.
 
 ## Messages
 
@@ -106,21 +113,22 @@ One row per request. `seq` gives the order of storage and is never used twice.
 | `color` | Set by a person |
 | `method`, `path`, `query`, `request_type`, `request_size`, `auth`, `grpc_method` | Computed from the request |
 | `status`, `response_type`, `response_size`, `redirect` | Computed from the response |
+| `path_key` | `path` after folding, as described under the search index. An empty text when there is no path. It exists for sorting |
 | `title` | Computed from an HTML response when the exchange is indexed |
 
 Computed columns never replace the exact bytes and can be computed again from them. Bytes that are not valid UTF-8 appear in them as U+FFFD.
 
 ### `messages`
 
-The exact messages. `side` is 0 for the request and 1 for the response. `head` holds the head, and `body` the hash of the body file or NULL. `body_size` is the stored size. A trigger refuses every change of a row. Rows leave only together with their exchange.
+The exact messages. `side` is 0 for the request and 1 for the response. `head` holds the head, and `body` the hash of the body or NULL. `body_size` is the stored size. A trigger refuses every change of a row. Rows leave only together with their exchange.
 
 ### `bodies`
 
-One row per body file that the project refers to, with its `hash` and uncompressed `size`.
+One row per body that the project refers to, with its `hash` and uncompressed `size`. `content` and `is_compressed` are described above. For a body in a file, `content` is NULL. The database refuses a row whose size and place do not fit.
 
 ### `streams` and `stream_messages`
 
-A stream holds the ordered messages of one connection, such as a WebSocket. `position` counts from 1 without gaps. `direction` is 0 for sent and 1 for received. A message up to 16 KiB is stored in `content`, a longer one as a body file named in `body`. A trigger refuses every change of a message. A stream leaves with the exchange that opened it.
+A stream holds the ordered messages of one connection, such as a WebSocket. `position` counts from 1 without gaps. `direction` is 0 for sent and 1 for received. A message up to 16 KiB is stored in `content`, a longer one as a body named in `body`. A trigger refuses every change of a message. A stream leaves with the exchange that opened it.
 
 ### `labels`
 
@@ -132,7 +140,7 @@ Pinned exchanges. The database refuses to delete an exchange while a row here re
 
 ### `removed`
 
-One row per exchange that a cleanup removed, with the reason. Links to it can then explain what happened.
+One row per exchange or stream that a cleanup removed, with the reason. Links to it can then explain what happened.
 
 ### `activity`
 
@@ -140,9 +148,9 @@ The record of actions. `body` is the full entry as text, `hash` covers it togeth
 
 Triggers refuse every change, removal and gap. They stop mistakes and the program itself, not a person with a database editor. The chain of hashes reveals a changed entry, and only a copy of the last hash kept elsewhere reveals a removed end.
 
-### `index_queue` and `search`
+### `index_queue`, `search`, `stream_queue` and `stream_search`
 
-The search index. Both tables can be rebuilt from the rest at any time.
+The search index. These tables can be rebuilt from the rest at any time.
 
 `index_queue` lists exchanges that are new or have changed since they were indexed. `search` is an FTS5 table without content, with the trigram tokenizer. Its row number is `exchanges.seq`. The text is folded to lower case one character at a time, with invalid bytes as U+FFFD and zero characters as spaces:
 
@@ -153,11 +161,13 @@ The search index. Both tables can be rebuilt from the rest at any time.
 | `parameters` | Query and form parameters after decoding, then cookies, each as `name=value` on its own line |
 | `notes` | Host, title and labels, each on its own line |
 
-The index only narrows a search. Every hit must be checked against the exchange, and every exchange in the queue must be checked too.
+`stream_queue` and `stream_search` do the same for stream messages. The row number is `stream_messages.id`, and the only column, `content`, holds the first 1 MiB of the message, folded in the same way. Messages never change, so each one is in the queue once. This table stores which rows hold a piece, but not where (`detail = none`).
+
+The index only narrows a search. Every hit must be checked against the exchange or message, and everything in the queue must be checked too.
 
 ## Snapshots
 
-`snapshots/<time>.db` is a complete copy of the database at one moment. `<time>.json` beside it holds the `label`, and the `actor` as text in the form that the database uses. Bodies are shared with the project, so a body file must stay as long as a snapshot refers to it.
+`snapshots/<time>.db` is a complete copy of the database at one moment. `<time>.json` beside it holds the `label`, and the `actor` as text in the form that the database uses. Small bodies are part of the copy. Body files are shared with the project, so a file must stay as long as a snapshot refers to it.
 
 ## Changing the format
 

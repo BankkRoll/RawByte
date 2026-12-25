@@ -193,7 +193,11 @@ pub(crate) fn create_free_folder(disk: &dyn Disk, parent: &Path, wanted: &str) -
     for name in numbered(wanted).filter(|name| !taken.contains(&name.to_lowercase())) {
         let path = parent.join(name);
         match disk.create_folder(&path) {
-            Ok(()) => return Ok(path),
+            Ok(()) => {
+                disk.sync_folder(parent)
+                    .map_err(StoreError::io("flush", parent))?;
+                return Ok(path);
+            }
             // The file system may treat more names as equal than the comparison above.
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(StoreError::io("create", path)(error)),

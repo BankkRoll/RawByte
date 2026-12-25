@@ -51,6 +51,7 @@ CREATE TABLE exchanges (
     color TEXT,
     method TEXT NOT NULL,
     path TEXT NOT NULL,
+    path_key TEXT NOT NULL,
     query TEXT,
     request_type TEXT,
     request_size INTEGER NOT NULL,
@@ -66,16 +67,27 @@ CREATE INDEX exchanges_started ON exchanges (started, seq);
 CREATE INDEX exchanges_host ON exchanges (host COLLATE NOCASE, started, seq);
 CREATE INDEX exchanges_status ON exchanges (status, started, seq);
 CREATE INDEX exchanges_method ON exchanges (method COLLATE NOCASE, started, seq);
+CREATE INDEX exchanges_path ON exchanges (path_key, started, seq);
+CREATE INDEX exchanges_duration ON exchanges (duration_ms, started, seq);
+CREATE INDEX exchanges_response_size ON exchanges (response_size, started, seq);
+CREATE INDEX exchanges_request_type ON exchanges (
+    substr(request_type, 1, instr(request_type || ';', ';') - 1), started, seq);
+CREATE INDEX exchanges_response_type ON exchanges (
+    substr(response_type, 1, instr(response_type || ';', ';') - 1), started, seq);
 CREATE INDEX exchanges_run ON exchanges (run, seq) WHERE run IS NOT NULL;
 CREATE INDEX exchanges_identity ON exchanges (identity COLLATE NOCASE, seq) WHERE identity IS NOT NULL;
 
 CREATE TABLE bodies (
-    hash BLOB PRIMARY KEY CHECK (length(hash) = 32),
+    id INTEGER PRIMARY KEY,
+    hash BLOB NOT NULL UNIQUE CHECK (length(hash) = 32),
     size INTEGER NOT NULL,
     created INTEGER NOT NULL,
     changed INTEGER NOT NULL,
-    actor TEXT NOT NULL
-) STRICT, WITHOUT ROWID;
+    actor TEXT NOT NULL,
+    is_compressed INTEGER NOT NULL CHECK (is_compressed IN (0, 1)),
+    content BLOB,
+    CHECK ((size <= 16384) = (content IS NOT NULL))
+) STRICT;
 
 CREATE TABLE messages (
     id INTEGER PRIMARY KEY,
@@ -126,6 +138,7 @@ CREATE TABLE stream_messages (
     UNIQUE (stream, position),
     CHECK (content IS NULL OR body IS NULL)
 ) STRICT;
+CREATE INDEX stream_messages_time ON stream_messages (time, id);
 CREATE INDEX stream_messages_body ON stream_messages (body) WHERE body IS NOT NULL;
 CREATE TRIGGER stream_messages_never_change BEFORE UPDATE ON stream_messages
 BEGIN SELECT RAISE(ABORT, 'stored messages never change'); END;
@@ -192,6 +205,16 @@ CREATE TABLE index_queue (
 CREATE VIRTUAL TABLE search USING fts5 (
     request_head, request_body, response_head, response_body, parameters, notes,
     content = '', contentless_delete = 1, detail = column,
+    tokenize = 'trigram case_sensitive 1'
+);
+
+CREATE TABLE stream_queue (
+    message INTEGER PRIMARY KEY REFERENCES stream_messages (id) ON DELETE CASCADE
+) STRICT;
+
+CREATE VIRTUAL TABLE stream_search USING fts5 (
+    content,
+    content = '', contentless_delete = 1, detail = none,
     tokenize = 'trigram case_sensitive 1'
 );
 ";

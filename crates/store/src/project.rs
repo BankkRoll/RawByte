@@ -15,16 +15,23 @@ use crate::{
     disk::{Disk, Kind, ProjectLock, SystemDisk},
     error::{Result, StoreError},
     evidence,
-    exchange::{self, Exchange, LabelKind, NewExchange, Side, actor_text, check_text},
+    exchange::{self, Exchange, LabelKind, NewExchange, Side, actor_text, check_text, to_u64},
     index::{self, IndexStatus},
     manifest::Manifest,
     message::{Message, StoredMessage},
     migrate,
     place::{Layout, check_name, create_free_folder, folder_name},
     schema::{self, MIGRATIONS, Migration},
-    search::Current,
+    search::{Current, FirstLook},
     stream::{self, MAX_INLINE_BYTES, NewStream, NewStreamMessage, Stream, StreamMessage},
 };
+
+/// How many rows one cleanup transaction removes before others may continue.
+const ROWS_TOGETHER: usize = 2000;
+
+/// Chooses bodies without a message.
+const UNUSED: &str = "NOT EXISTS (SELECT 1 FROM messages WHERE body = b.hash)
+    AND NOT EXISTS (SELECT 1 FROM stream_messages WHERE body = b.hash)";
 
 /// How many body files one cleanup step removes before others may continue.
 const REMOVED_TOGETHER: usize = 64;
@@ -171,11 +178,13 @@ impl Project {
             connection,
             bodies: self.bodies.clone(),
             current,
+            first_look: FirstLook::default(),
         })
     }
 
     /// Empties the write-ahead log and closes the project.
     pub fn close(self) -> Result<()> {
+        self.bodies.disconnect();
         self.connection.close().map_err(|(_, error)| error.into())
     }
 
@@ -263,10 +272,9 @@ impl Project {
         } else {
             None
         };
-        let body = stored.as_ref().map(|stored| stored.body);
         let actor = actor_text(actor)?;
         self.change(|transaction| {
-            stream::insert_message(transaction, stream, message, kept, body, &actor)
+            stream::insert_message(transaction, stream, message, kept, stored.as_ref(), &actor)
         })
     }
 
@@ -389,12 +397,45 @@ impl Project {
 
     // Body files
 
-    /// Removes body files that nothing refers to, and returns the space that was freed.
+    /// Removes bodies that nothing refers to, and returns the space that was freed.
     ///
     /// Bodies of a running capture are kept. Fails with [`StoreError::Busy`] while a snapshot or
     /// copy is being made.
     pub fn remove_unused_bodies(&mut self) -> Result<Removal> {
-        let mut candidates = self.unused_bodies()?;
+        let mut total = self.remove_small_bodies()?;
+        total.add(self.remove_unused_files()?);
+        Ok(total)
+    }
+
+    /// Removes small bodies that nothing refers to. A capture carries their content with it and a
+    /// snapshot has its own, so neither has to be asked.
+    pub(crate) fn remove_small_bodies(&mut self) -> Result<Removal> {
+        let unused: Vec<(i64, i64)> = self
+            .connection
+            .prepare(&format!(
+                "SELECT id, length(content) FROM bodies b WHERE content IS NOT NULL AND {UNUSED}"
+            ))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut total = Removal::default();
+        for part in unused.chunks(ROWS_TOGETHER) {
+            self.change(|transaction| {
+                let mut remove = transaction.prepare_cached("DELETE FROM bodies WHERE id = ?1")?;
+                for (id, size) in part {
+                    remove.execute([id])?;
+                    total.add(Removal {
+                        bodies: 1,
+                        bytes: to_u64(*size),
+                    });
+                }
+                Ok(())
+            })?;
+        }
+        Ok(total)
+    }
+
+    pub(crate) fn remove_unused_files(&mut self) -> Result<Removal> {
+        let mut candidates = self.unused_files()?;
         let known = {
             let mut statement = self
                 .connection
@@ -417,18 +458,15 @@ impl Project {
                 let snapshots = self.open_snapshots()?;
                 self.change(|transaction| forget_unused(transaction, &snapshots, free))
             })?;
-            total.files = total.files.saturating_add(removal.files);
-            total.bytes = total.bytes.saturating_add(removal.bytes);
+            total.add(removal);
         }
         Ok(total)
     }
 
-    fn unused_bodies(&self) -> Result<Vec<BodyHash>> {
-        let mut statement = self.connection.prepare(
-            "SELECT hash FROM bodies b
-             WHERE NOT EXISTS (SELECT 1 FROM messages WHERE body = b.hash)
-               AND NOT EXISTS (SELECT 1 FROM stream_messages WHERE body = b.hash)",
-        )?;
+    fn unused_files(&self) -> Result<Vec<BodyHash>> {
+        let mut statement = self.connection.prepare(&format!(
+            "SELECT hash FROM bodies b WHERE content IS NULL AND {UNUSED}"
+        ))?;
         let hashes = statement.query_map([], |row| Ok(BodyHash::from_bytes(row.get(0)?)))?;
         Ok(hashes.collect::<rusqlite::Result<_>>()?)
     }
@@ -453,6 +491,7 @@ impl Project {
             manifest,
             migrations,
         } = self;
+        bodies.disconnect();
         migrate::swap(bodies.layout(), &**bodies.disk(), connection, prepared)?;
         Self::connect(bodies, manifest, migrations)
     }
@@ -498,6 +537,8 @@ fn prepare_folders(layout: &Layout, disk: &dyn Disk) -> Result<()> {
             // Some copy programs and archives leave out empty folders.
             disk.create_folder(&folder)
                 .map_err(StoreError::io("create", &folder))?;
+            disk.sync_folder(layout.root())
+                .map_err(StoreError::io("flush", layout.root()))?;
         }
     }
     let temporary = layout.temporary();
@@ -524,6 +565,7 @@ pub struct Reader {
     pub(crate) connection: Connection,
     pub(crate) bodies: Bodies,
     pub(crate) current: Current,
+    pub(crate) first_look: FirstLook,
 }
 
 impl Reader {
@@ -555,7 +597,7 @@ impl Reader {
 
     /// Decodes the body of a message for display, producing at most `limit` bytes.
     pub fn decoded_body(&self, message: &Message, limit: u64) -> Result<crate::Decoded> {
-        index::decoded(&self.bodies, message, limit)
+        index::decoded(&self.connection, &self.bodies, message, limit)
     }
 
     /// Streams that an exchange opened.

@@ -1,5 +1,4 @@
 use std::{
-    fs,
     sync::{Arc, atomic::Ordering::SeqCst},
     time::Duration,
 };
@@ -10,7 +9,7 @@ use rawbyte_core::{
     id::{ActionId, ProjectId, RunId},
 };
 
-use super::{USER, add, project, raw};
+use super::{USER, add, damage, project, raw, with_large_body};
 use crate::{
     ActivityEntry, Completeness, Context, Direction, LabelKind, NewExchange, NewStream,
     NewStreamMessage, Project, Side, StoreError, StreamContent,
@@ -291,7 +290,7 @@ fn a_failure_at_any_step_loses_nothing() {
             disk.bytes_left.store(bytes, SeqCst);
             let request = format!(
                 "POST /{step}/{bytes} HTTP/1.1\r\n\r\n{}",
-                "ab\u{e9}".repeat(200)
+                "ab\u{e9}".repeat(200 + 6000 * usize::from(step % 2 == 0))
             );
             let mut writer = project.bodies().message_writer(None);
             let result = writer
@@ -355,22 +354,22 @@ fn a_full_disk_in_the_database_is_reported_and_undone() {
 #[test]
 fn damage_is_named_by_the_full_check() {
     let (_parent, mut project) = project();
-    let id = add(&mut project, b"GET / HTTP/1.1\r\n\r\nbody one", None);
-    let stored = project
-        .reader()
-        .unwrap()
-        .message(id, Side::Request)
-        .unwrap()
-        .unwrap();
-    let hash = stored.body.unwrap().hash;
-    fs::write(project.bodies().layout().body(&hash), b"junk").unwrap();
+    let small = add(&mut project, b"GET / HTTP/1.1\r\n\r\nbody one", None);
+    let large = add(&mut project, &with_large_body("two"), None);
+    let mut damaged = [
+        damage(&project, small, Side::Request),
+        damage(&project, large, Side::Request),
+    ];
     project
         .connection
         .execute_batch("UPDATE exchanges SET path = '/forged'")
         .unwrap();
     let report = project.verify().unwrap();
-    assert_eq!(report.unreadable, [hash]);
-    assert_eq!(report.problem_count, 2, "{report:?}");
+    let mut unreadable = report.unreadable.clone();
+    unreadable.sort_unstable();
+    damaged.sort_unstable();
+    assert_eq!(unreadable, damaged);
+    assert_eq!(report.problem_count, 4, "{report:?}");
     assert!(
         report
             .problems
@@ -378,9 +377,39 @@ fn damage_is_named_by_the_full_check() {
             .any(|problem| problem.contains("exact bytes"))
     );
 
+    project
+        .connection
+        .execute_batch("UPDATE exchanges SET path = '/', path_key = '/forged'")
+        .unwrap();
+    assert_eq!(
+        project.verify().unwrap().problem_count,
+        4,
+        "a wrong key would sort it wrongly"
+    );
+
     // The index still goes on past a lost body.
     add(&mut project, b"GET /next HTTP/1.1\r\n\r\n", None);
     assert!(project.index_some(10).unwrap().is_current());
+}
+
+#[test]
+fn a_damaged_small_body_is_repaired_by_a_new_copy() {
+    let (_parent, mut project) = project();
+    let request = b"POST / HTTP/1.1\r\n\r\nthe same small body";
+    let first = add(&mut project, request, None);
+    damage(&project, first, Side::Request);
+    let folder = project.folder().to_owned();
+    project.close().unwrap();
+    let mut project = Project::open(&folder).unwrap();
+    let reader = project.reader().unwrap();
+    let body = reader.message(first, Side::Request).unwrap().unwrap().body;
+    assert!(matches!(
+        reader.bodies().read(body.unwrap(), 100),
+        Err(StoreError::BodyCorrupted(_))
+    ));
+    add(&mut project, request, None);
+    assert_eq!(raw(&reader, first, Side::Request).unwrap(), request);
+    assert!(project.verify().unwrap().is_healthy());
 }
 
 #[test]
@@ -420,13 +449,19 @@ fn an_unknown_exchange_is_named() {
     assert_eq!(MIGRATIONS.len() + 1, crate::schema::FORMAT_VERSION as usize);
 }
 
+/// Sometimes long enough for a body file.
+fn any_message() -> impl Strategy<Value = Vec<u8>> {
+    (prop::collection::vec(any::<u8>(), 0..600), any::<bool>())
+        .prop_map(|(bytes, is_long)| bytes.repeat(if is_long { 60 } else { 1 }))
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
 
     #[test]
     fn any_bytes_round_trip(
         messages in prop::collection::vec(
-            (prop::collection::vec(any::<u8>(), 0..600), prop::option::of(prop::collection::vec(any::<u8>(), 0..600))),
+            (any_message(), prop::option::of(any_message())),
             1..12,
         ),
     ) {

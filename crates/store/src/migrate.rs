@@ -157,7 +157,7 @@ pub(crate) fn copy(
 ) -> Result<()> {
     let name = destination.file_name().unwrap_or_default();
     let temporary = layout.temporary().join(name);
-    let result = write_copy(connection, &temporary).and_then(|()| {
+    let result = write_copy(connection, disk, &temporary).and_then(|()| {
         disk.rename(&temporary, destination)
             .map_err(StoreError::io("write", destination))
     });
@@ -173,12 +173,12 @@ pub(crate) fn copy(
     }
 }
 
-fn write_copy(connection: &Connection, path: &Path) -> Result<()> {
+fn write_copy(connection: &Connection, disk: &dyn Disk, path: &Path) -> Result<()> {
     let target = path
         .to_str()
         .ok_or(StoreError::InvalidName("the folder path is not valid text"))?;
     connection.execute("VACUUM INTO ?1", [target])?;
-    crate::disk::flush_file(path)
+    disk.flush(path).map_err(StoreError::io("flush", path))
 }
 
 /// Replaces the database with a copy from `backups/`, which stays where it is.

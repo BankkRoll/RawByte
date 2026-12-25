@@ -1,10 +1,13 @@
-//! Message bodies as compressed files named by the hash of their content.
+//! Message bodies, named by the hash of their content. Equal bodies are stored once.
 //!
-//! A file appears under its final name only after its whole content is on the device, so a name
-//! always means complete content. Equal bodies share one file.
+//! A body up to [`MAX_SMALL_BODY`] lives in the database, in the row that names it. It is written
+//! in the same transaction as the first message that refers to it, so it needs no file and no
+//! flush of its own. Until then it is kept in memory by its [`Lease`].
 //!
-//! A [`Lease`] protects a body between the moment it is stored and the moment the database refers
-//! to it. Without it, cleanup could remove the body of an exchange that is still being captured.
+//! A larger body is a compressed file. It appears under its final name only after its whole
+//! content is on the device, so a name always means complete content. The lease protects it between
+//! that moment and the moment the database refers to it. Without it, cleanup could remove the body
+//! of an exchange that is still being captured.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,14 +20,22 @@ use std::{
     },
 };
 
+use rusqlite::{Connection, OptionalExtension};
 use zstd::stream::{read::Decoder, write::Encoder};
 
 use crate::{
+    database::{self, Access},
     disk::{Disk, DiskFile, Kind, ProjectLock},
     error::{Result, StoreError},
     message::MessageWriter,
     place::{Layout, expect},
 };
+
+/// Largest body that is stored in the database, in bytes before compression.
+///
+/// Larger ones are files, because a database handles large values badly and its copies for
+/// snapshots would grow with them.
+pub const MAX_SMALL_BODY: u64 = 16 * 1024;
 
 /// Bodies up to this size are hashed in memory first, so a repeated one never touches the disk.
 const IN_MEMORY: usize = 64 * 1024;
@@ -106,17 +117,82 @@ struct Shared {
     disk: Arc<dyn Disk>,
     next_temporary: AtomicU64,
     state: Mutex<State>,
+    /// Reads small bodies for callers that have no connection of their own. Opened when needed.
+    connection: Mutex<Option<Connection>>,
     /// Kept here so that the project stays locked while any part of this engine still writes.
     _lock: Option<ProjectLock>,
 }
 
 #[derive(Debug, Default)]
 struct State {
-    leases: HashMap<BodyHash, usize>,
+    leases: HashMap<BodyHash, Leased>,
     /// Snapshots and copies in progress. Nothing may be removed while one runs.
     holds: usize,
     /// Existing files whose content was checked since the project was opened.
     checked: HashSet<BodyHash>,
+}
+
+#[derive(Debug, Default)]
+struct Leased {
+    count: usize,
+    /// Content of a small body, which may not be in the database yet.
+    small: Option<Arc<SmallBody>>,
+}
+
+/// Content of a body as the database stores it.
+#[derive(Debug)]
+pub(crate) struct SmallBody {
+    pub(crate) is_compressed: bool,
+    pub(crate) content: Vec<u8>,
+}
+
+impl SmallBody {
+    fn new(body: Vec<u8>) -> Self {
+        match zstd::bulk::compress(&body, LEVEL) {
+            Ok(content) if content.len() < body.len() => Self {
+                is_compressed: true,
+                content,
+            },
+            _ => Self {
+                is_compressed: false,
+                content: body,
+            },
+        }
+    }
+
+    fn load(connection: &Connection, hash: BodyHash) -> Result<Option<Self>> {
+        Ok(connection
+            .prepare_cached(
+                "SELECT is_compressed, content FROM bodies
+                 WHERE hash = ?1 AND content IS NOT NULL",
+            )?
+            .query_row([hash.as_bytes()], |row| {
+                Ok(Self {
+                    is_compressed: row.get(0)?,
+                    content: row.get(1)?,
+                })
+            })
+            .optional()?)
+    }
+
+    fn reader(self: Arc<Self>) -> io::Result<Box<dyn Read + Send>> {
+        let content = io::Cursor::new(SharedContent(Arc::clone(&self)));
+        if self.is_compressed {
+            let mut decoder = Decoder::new(content)?;
+            decoder.window_log_max(MAX_WINDOW_LOG)?;
+            Ok(Box::new(decoder))
+        } else {
+            Ok(Box::new(content))
+        }
+    }
+}
+
+struct SharedContent(Arc<SmallBody>);
+
+impl AsRef<[u8]> for SharedContent {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.content
+    }
 }
 
 impl Bodies {
@@ -127,6 +203,7 @@ impl Bodies {
                 disk,
                 next_temporary: AtomicU64::new(0),
                 state: Mutex::default(),
+                connection: Mutex::default(),
                 _lock: lock,
             }),
         }
@@ -168,6 +245,60 @@ impl Bodies {
     /// The reader checks size and hash. When they are wrong, the last read fails with
     /// [`io::ErrorKind::InvalidData`] instead of reporting the end.
     pub fn open(&self, body: BodyRef) -> Result<BodyReader> {
+        if body.size > MAX_SMALL_BODY {
+            return self.open_file(body);
+        }
+        let mut connection = self
+            .shared
+            .connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(connection) = &*connection {
+            return self.open_with(connection, body);
+        }
+        if let Some(small) = self.leased(body.hash) {
+            return Self::open_small(small, body);
+        }
+        let opened = database::open(&self.shared.layout.database(), Access::Read)?;
+        self.open_with(connection.insert(opened), body)
+    }
+
+    /// Like [`Bodies::open`], but reads a small body through a connection that is already there.
+    pub(crate) fn open_with(&self, connection: &Connection, body: BodyRef) -> Result<BodyReader> {
+        if body.size > MAX_SMALL_BODY {
+            return self.open_file(body);
+        }
+        let small = match self.leased(body.hash) {
+            Some(small) => small,
+            None => Arc::new(
+                SmallBody::load(connection, body.hash)?
+                    .ok_or(StoreError::BodyMissing(body.hash))?,
+            ),
+        };
+        Self::open_small(small, body)
+    }
+
+    fn open_small(small: Arc<SmallBody>, body: BodyRef) -> Result<BodyReader> {
+        let source = small
+            .reader()
+            .map_err(|_| StoreError::BodyCorrupted(body.hash))?;
+        Ok(BodyReader::new(source, body, PathBuf::from("project.db")))
+    }
+
+    fn leased(&self, hash: BodyHash) -> Option<Arc<SmallBody>> {
+        self.state().leases.get(&hash)?.small.clone()
+    }
+
+    /// Closes the connection for small bodies. The next reading opens it again.
+    pub(crate) fn disconnect(&self) {
+        *self
+            .shared
+            .connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn open_file(&self, body: BodyRef) -> Result<BodyReader> {
         let folder = self.shared.layout.body_folder(&body.hash);
         let path = self.shared.layout.body(&body.hash);
         let disk = &*self.shared.disk;
@@ -181,13 +312,7 @@ impl Bodies {
         decoder
             .window_log_max(MAX_WINDOW_LOG)
             .map_err(StoreError::io("read", &path))?;
-        Ok(BodyReader {
-            decoder,
-            hasher: blake3::Hasher::new(),
-            body,
-            read: 0,
-            path,
-        })
+        Ok(BodyReader::new(Box::new(decoder), body, path))
     }
 
     /// Reads a whole body, refusing one that is larger than `limit`.
@@ -211,24 +336,12 @@ impl Bodies {
     /// The whole body is still read and checked, so a corrupted one is never shown in part. Use
     /// [`Bodies::open`] to walk through a very large body once.
     pub fn read_part(&self, body: BodyRef, offset: u64, length: usize) -> Result<Vec<u8>> {
-        let mut reader = self.open(body)?;
-        let mut part = Vec::new();
-        let mut copy = || -> io::Result<()> {
-            io::copy(&mut (&mut reader).take(offset), &mut io::sink())?;
-            let wanted = u64::try_from(length).unwrap_or(u64::MAX);
-            (&mut reader).take(wanted).read_to_end(&mut part)?;
-            io::copy(&mut reader, &mut io::sink())?;
-            Ok(())
-        };
-        match copy() {
-            Ok(()) => Ok(part),
-            Err(error) => Err(reader.explain(error)),
-        }
+        read_part(self.open(body)?, offset, length)
     }
 
     /// Reads a whole body only to check it.
-    pub(crate) fn check(&self, body: BodyRef) -> Result<()> {
-        self.read_part(body, 0, 0).map(drop)
+    pub(crate) fn check(&self, connection: &Connection, body: BodyRef) -> Result<()> {
+        read_part(self.open_with(connection, body)?, 0, 0).map(drop)
     }
 
     /// Prevents removal of any body until the result is dropped.
@@ -240,10 +353,11 @@ impl Bodies {
         }
     }
 
-    fn lease(&self, hash: BodyHash) -> Lease {
+    fn lease(&self, hash: BodyHash, small: Option<Arc<SmallBody>>) -> Lease {
         let mut state = self.state();
-        let count = state.leases.entry(hash).or_default();
-        *count = count.saturating_add(1);
+        let leased = state.leases.entry(hash).or_default();
+        leased.count = leased.count.saturating_add(1);
+        leased.small = small;
         Lease {
             bodies: self.clone(),
             hash,
@@ -274,8 +388,8 @@ impl Bodies {
         if self.state().checked.contains(&body.hash) {
             return Ok(true);
         }
-        match self.check(body) {
-            Ok(()) => {
+        match self.open_file(body).and_then(|file| read_part(file, 0, 0)) {
+            Ok(_) => {
                 self.remember(body.hash);
                 Ok(true)
             }
@@ -382,7 +496,7 @@ impl Bodies {
             let size = self.stored_size(&hash)?;
             match self.shared.disk.remove_file(&path) {
                 Ok(()) => {
-                    removal.files = removal.files.saturating_add(1);
+                    removal.bodies = removal.bodies.saturating_add(1);
                     removal.bytes = removal.bytes.saturating_add(size.unwrap_or(0));
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -393,13 +507,21 @@ impl Bodies {
     }
 }
 
-/// What a cleanup of body files removed.
+/// What a cleanup of bodies removed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Removal {
-    /// Number of files.
-    pub files: u64,
-    /// Space they used on disk.
+    /// Number of bodies.
+    pub bodies: u64,
+    /// Space they used. That of files is free at once, and that of small bodies is used again by
+    /// the database.
     pub bytes: u64,
+}
+
+impl Removal {
+    pub(crate) fn add(&mut self, other: Self) {
+        self.bodies = self.bodies.saturating_add(other.bodies);
+        self.bytes = self.bytes.saturating_add(other.bytes);
+    }
 }
 
 /// Keeps one body from being cleaned up.
@@ -412,9 +534,9 @@ pub(crate) struct Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut state = self.bodies.state();
-        if let Some(count) = state.leases.get_mut(&self.hash) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
+        if let Some(leased) = state.leases.get_mut(&self.hash) {
+            leased.count = leased.count.saturating_sub(1);
+            if leased.count == 0 {
                 state.leases.remove(&self.hash);
             }
         }
@@ -434,11 +556,50 @@ impl Drop for Hold {
     }
 }
 
-/// A body that is safely on disk but may not be in the database yet.
+/// A body that is ready for the database: a file on disk, or the content of a small body.
 #[derive(Debug)]
 pub(crate) struct StoredBody {
     pub(crate) body: BodyRef,
-    _lease: Lease,
+    small: Option<Arc<SmallBody>>,
+    lease: Lease,
+}
+
+impl StoredBody {
+    pub(crate) fn small(&self) -> Option<&SmallBody> {
+        self.small.as_deref()
+    }
+
+    /// Replaces the stored content of a small body when it is damaged.
+    ///
+    /// The database had a row for it already. Each row is checked once while the project is open.
+    pub(crate) fn repair(&self, connection: &Connection) -> Result<()> {
+        let Some(good) = &self.small else {
+            return Ok(());
+        };
+        let bodies = &self.lease.bodies;
+        if bodies.state().checked.contains(&self.body.hash) {
+            return Ok(());
+        }
+        let stored = SmallBody::load(connection, self.body.hash)?;
+        let is_good = stored.is_some_and(|stored| {
+            Bodies::open_small(Arc::new(stored), self.body)
+                .is_ok_and(|reader| read_part(reader, 0, 0).is_ok())
+        });
+        if is_good {
+            bodies.remember(self.body.hash);
+        } else {
+            connection
+                .prepare_cached(
+                    "UPDATE bodies SET is_compressed = ?2, content = ?3 WHERE hash = ?1",
+                )?
+                .execute(rusqlite::params![
+                    self.body.hash.as_bytes(),
+                    good.is_compressed,
+                    good.content
+                ])?;
+        }
+        Ok(())
+    }
 }
 
 /// Writes one body with bounded memory.
@@ -532,7 +693,7 @@ impl BodyWriter {
         }
     }
 
-    /// Makes the body durable. An empty body needs no file and gives `None`.
+    /// Finishes the body. A large one is then durable. An empty body gives `None`.
     pub(crate) fn finish(mut self) -> Result<Option<StoredBody>> {
         if self.size == 0 {
             return Ok(None);
@@ -541,9 +702,17 @@ impl BodyWriter {
             hash: BodyHash::from_bytes(*self.hasher.finalize().as_bytes()),
             size: self.size,
         };
+        if self.size <= MAX_SMALL_BODY {
+            let small = Arc::new(SmallBody::new(std::mem::take(&mut self.waiting)));
+            return Ok(Some(StoredBody {
+                body,
+                lease: self.bodies.lease(body.hash, Some(Arc::clone(&small))),
+                small: Some(small),
+            }));
+        }
         // The lease comes first. A cleanup that has already chosen this body finishes before it,
         // and the check below then sees that the file is gone.
-        let lease = self.bodies.lease(body.hash);
+        let lease = self.bodies.lease(body.hash, None);
         if !self.bodies.exists(body)? {
             if self.file.is_none() {
                 self.open_file()?;
@@ -555,14 +724,30 @@ impl BodyWriter {
         }
         Ok(Some(StoredBody {
             body,
-            _lease: lease,
+            small: None,
+            lease,
         }))
+    }
+}
+
+fn read_part(mut reader: BodyReader, offset: u64, length: usize) -> Result<Vec<u8>> {
+    let mut part = Vec::new();
+    let mut copy = || -> io::Result<()> {
+        io::copy(&mut (&mut reader).take(offset), &mut io::sink())?;
+        let wanted = u64::try_from(length).unwrap_or(u64::MAX);
+        (&mut reader).take(wanted).read_to_end(&mut part)?;
+        io::copy(&mut reader, &mut io::sink())?;
+        Ok(())
+    };
+    match copy() {
+        Ok(()) => Ok(part),
+        Err(error) => Err(reader.explain(error)),
     }
 }
 
 /// Reads one body and checks it on the way. See [`Bodies::open`].
 pub struct BodyReader {
-    decoder: Decoder<'static, io::BufReader<Box<dyn Read + Send>>>,
+    source: Box<dyn Read + Send>,
     hasher: blake3::Hasher,
     body: BodyRef,
     read: u64,
@@ -570,6 +755,16 @@ pub struct BodyReader {
 }
 
 impl BodyReader {
+    fn new(source: Box<dyn Read + Send>, body: BodyRef, path: PathBuf) -> Self {
+        Self {
+            source,
+            hasher: blake3::Hasher::new(),
+            body,
+            read: 0,
+            path,
+        }
+    }
+
     /// Turns a failed read into the typed error it stands for.
     pub fn explain(&self, error: io::Error) -> StoreError {
         if error.raw_os_error().is_some() {
@@ -600,7 +795,7 @@ impl Read for BodyReader {
                 "the stored body does not match its name",
             )
         };
-        let count = self.decoder.read(buffer)?;
+        let count = self.source.read(buffer)?;
         let part = buffer.get(..count).unwrap_or_default();
         self.hasher.update(part);
         self.read = self
@@ -632,7 +827,7 @@ mod tests {
 
     use proptest::prelude::*;
 
-    use super::{Bodies, BodyHash, BodyRef, IN_MEMORY, StoredBody};
+    use super::{Bodies, BodyHash, BodyRef, IN_MEMORY, MAX_SMALL_BODY, StoredBody};
     use crate::{
         disk::{Disk, SystemDisk, faults::FaultyDisk},
         error::StoreError,
@@ -669,13 +864,17 @@ mod tests {
     fn equal_bodies_share_one_file() {
         let folder = tempfile::tempdir().unwrap();
         let bodies = bodies_on(folder.path(), Arc::new(SystemDisk));
-        for content in [b"hello".to_vec(), noise(IN_MEMORY * 5)] {
+        for content in [b"hello".to_vec(), noise(20_000), noise(IN_MEMORY * 5)] {
             let first = store(&bodies, &content).unwrap();
             let second = store(&bodies, &content).unwrap();
             assert_eq!(first.body, second.body);
             assert_eq!(bodies.read(first.body, u64::MAX).unwrap(), content);
         }
-        assert_eq!(bodies.files().unwrap().len(), 2);
+        assert_eq!(
+            bodies.files().unwrap().len(),
+            2,
+            "the small one has no file"
+        );
         assert_eq!(temporary_files(folder.path()), 0);
         assert!(bodies.writer().finish().unwrap().is_none(), "empty body");
     }
@@ -700,7 +899,11 @@ mod tests {
     fn a_failed_write_never_leaves_a_name() {
         let content = noise(IN_MEMORY * 4);
         for small in [true, false] {
-            let content = if small { &content[..500] } else { &content[..] };
+            let content = if small {
+                &content[..20_000]
+            } else {
+                &content[..]
+            };
             for (bytes, actions) in [
                 (100, u64::MAX),
                 (u64::MAX, 0),
@@ -729,7 +932,7 @@ mod tests {
     #[test]
     fn corruption_is_found_and_repaired_by_a_new_copy() {
         let folder = tempfile::tempdir().unwrap();
-        let content = noise(3000);
+        let content = noise(30_000);
         let body = store(&bodies_on(folder.path(), Arc::new(SystemDisk)), &content)
             .unwrap()
             .body;
@@ -737,14 +940,14 @@ mod tests {
         let good = fs::read(&path).unwrap();
 
         let mut flipped = good.clone();
-        flipped[1500] ^= 1;
+        flipped[15_000] ^= 1;
         let other = zstd::encode_all(&b"other content"[..], 3).unwrap();
         let bomb = zstd::encode_all(&vec![0; 50_000_000][..], 3).unwrap();
         let mut trailing = good.clone();
         trailing.extend(zstd::encode_all(&b"more"[..], 3).unwrap());
         for bad in [
             flipped,
-            good[..2000].to_vec(),
+            good[..20_000].to_vec(),
             Vec::new(),
             other,
             bomb,
@@ -788,14 +991,17 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let bodies = bodies_on(folder.path(), Arc::new(SystemDisk));
         let body = store(&bodies, &vec![0; 50_000_000]).unwrap().body;
-        let lying = BodyRef { size: 10, ..body };
+        let lying = BodyRef {
+            size: MAX_SMALL_BODY + 1,
+            ..body
+        };
         let mut reader = bodies.open(lying).unwrap();
         let mut total = 0;
         let mut buffer = [0; 4096];
         while let Ok(count) = reader.read(&mut buffer) {
             total += count;
         }
-        assert!(total <= 10);
+        assert!(total as u64 <= MAX_SMALL_BODY + 1);
         assert!(matches!(
             bodies.read(body, 1000),
             Err(StoreError::TooLarge { limit: 1000, .. })
@@ -806,23 +1012,24 @@ mod tests {
     fn cleanup_skips_bodies_in_use() {
         let folder = tempfile::tempdir().unwrap();
         let bodies = bodies_on(folder.path(), Arc::new(SystemDisk));
-        let stored = store(&bodies, b"in flight").unwrap();
+        let content = noise(20_000);
+        let stored = store(&bodies, &content).unwrap();
         let hash = stored.body.hash;
-        assert_eq!(bodies.remove(&[hash], Ok).unwrap().files, 0);
-        assert!(bodies.read(stored.body, 100).is_ok());
+        assert_eq!(bodies.remove(&[hash], Ok).unwrap().bodies, 0);
+        assert!(bodies.read(stored.body, 20_000).is_ok());
 
         let body = stored.body;
         drop(stored);
         let hold = bodies.hold();
         assert!(matches!(bodies.remove(&[hash], Ok), Err(StoreError::Busy)));
         drop(hold);
-        assert_eq!(bodies.remove(&[hash], Ok).unwrap().files, 1);
+        assert_eq!(bodies.remove(&[hash], Ok).unwrap().bodies, 1);
         assert!(matches!(
-            bodies.read(body, 100),
+            bodies.read(body, 20_000),
             Err(StoreError::BodyMissing(_))
         ));
-        store(&bodies, b"in flight").unwrap();
-        assert!(bodies.read(body, 100).is_ok());
+        store(&bodies, &content).unwrap();
+        assert!(bodies.read(body, 20_000).is_ok());
     }
 
     #[test]
@@ -830,11 +1037,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let bodies = bodies_on(folder.path(), Arc::new(SystemDisk));
-        let hash = BodyHash::of(b"x");
+        let content = noise(20_000);
+        let hash = BodyHash::of(&content);
         let link = folder.path().join("bodies").join(hash.folder());
         crate::testing::link_folder(outside.path(), &link);
         assert!(matches!(
-            store(&bodies, b"x"),
+            store(&bodies, &content),
             Err(StoreError::UnsafeLink(_))
         ));
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
@@ -851,7 +1059,7 @@ mod tests {
                 std::thread::spawn(move || {
                     for number in 0..20 {
                         let mut writer = bodies.message_writer(None);
-                        write!(writer, "HTTP/1.1 200 OK\r\n\r\nbody {number}").unwrap();
+                        write!(writer, "HTTP/1.1 200 OK\r\n\r\n{number:020000}").unwrap();
                         writer.finish(true).unwrap();
                     }
                 })
@@ -865,12 +1073,13 @@ mod tests {
 
     proptest! {
         #[test]
-        fn any_content_round_trips(content in prop::collection::vec(any::<u8>(), 1..5000)) {
+        fn any_content_round_trips(content in prop::collection::vec(any::<u8>(), 1..40_000)) {
             let folder = tempfile::tempdir().unwrap();
             let bodies = bodies_on(folder.path(), Arc::new(SystemDisk));
-            let body = store(&bodies, &content).unwrap().body;
+            let stored = store(&bodies, &content).unwrap();
+            let body = stored.body;
             prop_assert_eq!(body.hash, BodyHash::of(&content));
-            prop_assert_eq!(bodies.read(body, 5000).unwrap(), content);
+            prop_assert_eq!(bodies.read(body, 40_000).unwrap(), content);
         }
 
         #[test]

@@ -1,15 +1,17 @@
 //! Streams: ordered messages from one connection, such as a WebSocket.
 
+use std::io::Read;
+
 use rawbyte_core::{
     Timestamp,
     id::{ExchangeId, StreamId},
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::{
-    bodies::BodyRef,
+    bodies::{Bodies, BodyRef, StoredBody},
     error::{Result, StoreError},
-    exchange::{body_ref, check_text, find, insert_body, to_i64, to_u64, touch},
+    exchange::{body_ref, check_text, find, insert_body, missing, to_i64, to_u64, touch},
     message::Completeness,
 };
 
@@ -133,7 +135,7 @@ fn find_stream(connection: &Connection, id: StreamId) -> Result<i64> {
         .prepare_cached("SELECT seq FROM streams WHERE id = ?1")?
         .query_row([id.to_string()], |row| row.get(0))
         .optional()?
-        .ok_or_else(|| StoreError::NotFound(id.to_string()))
+        .map_or_else(|| Err(missing(connection, id.to_string())?), Ok)
 }
 
 /// Adds a message of which `kept` was stored, either here or in `body`.
@@ -142,7 +144,7 @@ pub(crate) fn insert_message(
     id: StreamId,
     message: &NewStreamMessage<'_>,
     kept: &[u8],
-    body: Option<BodyRef>,
+    stored: Option<&StoredBody>,
     actor: &str,
 ) -> Result<u64> {
     let size = |bytes: &[u8]| i64::try_from(bytes.len()).unwrap_or(i64::MAX);
@@ -154,14 +156,15 @@ pub(crate) fn insert_message(
     } else {
         Completeness::Complete
     };
-    insert_body(transaction, body, now, actor)?;
-    let position: i64 = transaction
+    insert_body(transaction, stored, now, actor)?;
+    let body = stored.map(|stored| stored.body);
+    let (message_row, position): (i64, i64) = transaction
         .prepare_cached(
             "INSERT INTO stream_messages (stream, position, created, changed, actor, time,
                 direction, kind, content, body, size, wire_size, completeness)
              VALUES (?1, (SELECT coalesce(max(position), 0) + 1 FROM stream_messages
                 WHERE stream = ?1), ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             RETURNING position",
+             RETURNING id, position",
         )?
         .query_row(
             params![
@@ -177,8 +180,11 @@ pub(crate) fn insert_message(
                 size(message.bytes),
                 completeness.code()
             ],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+    transaction
+        .prepare_cached("INSERT INTO stream_queue (message) VALUES (?1)")?
+        .execute([message_row])?;
     let opener: Option<i64> = transaction
         .prepare_cached("SELECT exchange FROM streams WHERE seq = ?1")?
         .query_row([stream], |row| row.get(0))?;
@@ -217,7 +223,9 @@ pub(crate) fn load(connection: &Connection, id: StreamId) -> Result<Stream> {
             ))
         })
         .optional()?;
-    let (exchange, mut stream) = row.ok_or_else(|| StoreError::NotFound(id.to_string()))?;
+    let Some((exchange, mut stream)) = row else {
+        return Err(missing(connection, id.to_string())?);
+    };
     stream.exchange = exchange
         .map(|exchange| {
             exchange
@@ -247,31 +255,62 @@ pub(crate) fn load_messages(
     limit: u32,
 ) -> Result<Vec<StreamMessage>> {
     let stream = find_stream(connection, id)?;
-    let mut statement = connection.prepare_cached(
-        "SELECT position, time, direction, kind, content, body, size, wire_size, completeness
-         FROM stream_messages WHERE stream = ?1 AND position > ?2 ORDER BY position LIMIT ?3",
-    )?;
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT {MESSAGE_COLUMNS} FROM stream_messages m
+         WHERE stream = ?1 AND position > ?2 ORDER BY position LIMIT ?3"
+    ))?;
     let mut rows = statement.query(params![stream, to_i64(after), limit])?;
     let mut messages = Vec::new();
     while let Some(row) = rows.next()? {
-        let content = match body_ref(row.get(5)?, row.get(6)?) {
-            Some(body) => StreamContent::Body(body),
-            None => StreamContent::Inline(row.get::<_, Option<_>>(4)?.unwrap_or_default()),
-        };
-        messages.push(StreamMessage {
-            position: to_u64(row.get(0)?),
-            time: Timestamp::from_millis(row.get(1)?),
-            direction: if row.get(2)? {
-                Direction::Received
-            } else {
-                Direction::Sent
-            },
-            kind: row.get(3)?,
-            content,
-            wire_size: to_u64(row.get(7)?),
-            completeness: Completeness::from_code(row.get(8)?)
-                .ok_or_else(|| StoreError::Damaged("a message has an unknown state".into()))?,
-        });
+        messages.push(message_from_row(row)?.1);
     }
     Ok(messages)
+}
+
+/// Columns read by [`message_from_row`], in its order.
+pub(crate) const MESSAGE_COLUMNS: &str = "m.id, m.position, m.time, m.direction, m.kind, \
+    m.content, m.body, m.size, m.wire_size, m.completeness";
+
+pub(crate) fn message_from_row(row: &Row<'_>) -> Result<(i64, StreamMessage)> {
+    let content = match body_ref(row.get(6)?, row.get(7)?) {
+        Some(body) => StreamContent::Body(body),
+        None => StreamContent::Inline(row.get::<_, Option<_>>(5)?.unwrap_or_default()),
+    };
+    let message = StreamMessage {
+        position: to_u64(row.get(1)?),
+        time: Timestamp::from_millis(row.get(2)?),
+        direction: if row.get(3)? {
+            Direction::Received
+        } else {
+            Direction::Sent
+        },
+        kind: row.get(4)?,
+        content,
+        wire_size: to_u64(row.get(8)?),
+        completeness: Completeness::from_code(row.get(9)?)
+            .ok_or_else(|| StoreError::Damaged("a message has an unknown state".into()))?,
+    };
+    Ok((row.get(0)?, message))
+}
+
+/// The first bytes of a message, up to `limit`.
+pub(crate) fn beginning(
+    connection: &Connection,
+    bodies: &Bodies,
+    content: &StreamContent,
+    limit: u64,
+) -> Result<Vec<u8>> {
+    let body = match content {
+        StreamContent::Inline(bytes) => return Ok(bytes.clone()),
+        StreamContent::Body(body) => *body,
+    };
+    if body.size <= limit {
+        bodies.check(connection, body)?;
+    }
+    let mut bytes = Vec::new();
+    let mut reader = bodies.open_with(connection, body)?;
+    match (&mut reader).take(limit).read_to_end(&mut bytes) {
+        Ok(_) => Ok(bytes),
+        Err(error) => Err(reader.explain(error)),
+    }
 }

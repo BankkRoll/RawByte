@@ -3810,6 +3810,7 @@ dependencies = [
  "proptest",
  "rawbyte-core",
  "rawbyte-query",
+ "regex-syntax",
  "rusqlite",
  "serde",
  "serde_json",
