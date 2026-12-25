@@ -65,6 +65,21 @@ export function configure({ root, react = false }) {
                   selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
                   message: "Do not set raw HTML.",
                 },
+                {
+                  selector: "JSXOpeningElement[name.name='select']",
+                  message: "Use the Select component.",
+                },
+              ],
+              "no-restricted-imports": [
+                "error",
+                {
+                  patterns: [
+                    {
+                      group: ["**/native-select*"],
+                      message: "Use the Select component.",
+                    },
+                  ],
+                },
               ],
             },
           },

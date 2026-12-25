@@ -11,12 +11,14 @@ const sources = files.map((file) => ({
   text: readFileSync(join(FOLDER, file), "utf8"),
 }))
 
-/** Rawbyte's own components. The other 63 come from the shadcn preset. */
+/** Rawbyte's own components. The other 62 come from the shadcn preset. */
 const OWN = ["action-button.tsx", "tag.tsx", "theme-provider.tsx"]
 
 describe("component files", () => {
-  it("keeps the complete generated set", () => {
-    expect(files.filter((file) => !OWN.includes(file))).toHaveLength(63)
+  it("keeps the generated set without the browser's own select", () => {
+    expect(files.filter((file) => !OWN.includes(file))).toHaveLength(62)
+    // Left out on purpose. `select.tsx` is the only select, so do not add this one again.
+    expect(files).not.toContain("native-select.tsx")
   })
 
   it("imports nothing from an app and no second theme system", () => {

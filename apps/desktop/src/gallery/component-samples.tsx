@@ -56,10 +56,6 @@ import {
 import * as Mb from "@rawbyte/ui/components/menubar"
 import * as Me from "@rawbyte/ui/components/message"
 import * as Ms from "@rawbyte/ui/components/message-scroller"
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@rawbyte/ui/components/native-select"
 import * as Nm from "@rawbyte/ui/components/navigation-menu"
 import * as Pa from "@rawbyte/ui/components/pagination"
 import * as Po from "@rawbyte/ui/components/popover"
@@ -728,13 +724,6 @@ export const COMPONENT_SAMPLES: Readonly<
         </Ms.MessageScroller>
       </div>
     </Ms.MessageScrollerProvider>
-  ),
-  "native-select": () => (
-    <NativeSelect aria-label="Method">
-      {FRUITS.map((method) => (
-        <NativeSelectOption key={method}>{method}</NativeSelectOption>
-      ))}
-    </NativeSelect>
   ),
   "navigation-menu": () => (
     <Nm.NavigationMenu defaultValue="docs">
