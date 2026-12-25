@@ -51,7 +51,11 @@ cargo xtask dev
 - **No telemetry:** no analytics or automatic crash upload.
 - **No required server:** callback listeners are self-hosted.
 - **Open formats:** projects, findings, flows and packs export completely.
-- **Verifiable builds:** every release is signed, with a bill of materials and build provenance.
+- **Verifiable builds:** every release has checksums, a bill of materials and proof of the source code it was built from.
+
+## Responsibility
+
+Rawbyte is free, open-source software. It comes without any warranty, and the maintainers take no responsibility for how it is used or for any damage that results from its use, as far as the law allows. The [license](LICENSE) and the [terms of service](https://bankkroll.github.io/RawByte/terms/) have the details. The [privacy policy](https://bankkroll.github.io/RawByte/privacy/) explains what the app and the website do with data.
 
 ## Contributing
 
