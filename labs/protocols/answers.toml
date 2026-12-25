@@ -1,0 +1,288 @@
+# Exact answers of every server in this lab. The servers read this file, and so do the tests.
+#
+# HTTP/1.1 text uses one character per byte, so \u00E9 is the byte E9.
+
+# -----------------------------------------------------------------------------
+# HTTP/1.1. POST /echo also returns the request body.
+# -----------------------------------------------------------------------------
+
+[[page]]
+method = "GET"
+path = "/length"
+answer = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nhello\n"
+body = "hello\n"
+
+[[page]]
+method = "GET"
+path = "/chunked"
+answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n1\r\n \r\n5\r\nworld\r\n0\r\n\r\n"
+body = "hello world"
+
+# Leading zeros, chunk extensions with a quoted semicolon, and a trailer.
+[[page]]
+method = "GET"
+path = "/chunked/odd"
+answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Check\r\n\r\n005;name=value\r\nhello\r\nA;q=\"a;b\"\r\n0123456789\r\n000\r\nX-Check: done\r\n\r\n"
+body = "hello0123456789"
+
+[[page]]
+method = "GET"
+path = "/until-close"
+answer = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nends when the connection closes"
+body = "ends when the connection closes"
+close = true
+
+# A HEAD answer names a length but has no body.
+[[page]]
+method = "HEAD"
+path = "/head"
+answer = "HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n"
+body = ""
+
+[[page]]
+method = "GET"
+path = "/empty"
+answer = "HTTP/1.1 204 No Content\r\nX-Empty: yes\r\n\r\n"
+body = ""
+
+# A 304 answer may name the length of the body that it leaves out.
+[[page]]
+method = "GET"
+path = "/not-modified"
+answer = "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nContent-Length: 99\r\n\r\n"
+body = ""
+
+# The reason text is optional, the space before it is not.
+[[page]]
+method = "GET"
+path = "/no-reason"
+answer = "HTTP/1.1 200 \r\nContent-Length: 2\r\n\r\nok"
+body = "ok"
+
+[[page]]
+method = "GET"
+path = "/odd-status"
+answer = "HTTP/1.1 299 Still Fine: really\r\nContent-Length: 2\r\n\r\nok"
+body = "ok"
+
+# An interim answer comes first.
+[[page]]
+method = "GET"
+path = "/early-hints"
+answer = "HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfinal"
+body = "final"
+
+# Letter case, order, repeats, empty values, odd spaces, a Latin-1 byte and every symbol a name may hold.
+[[page]]
+method = "GET"
+path = "/headers"
+answer = "HTTP/1.1 200 OK\r\nX-Mixed-CASE: Kept\r\nx-lower: a\r\nX-Repeat: one\r\nx-repeat: two\r\nX-Empty:\r\nX-Tight:value\r\nX-Space: \t padded \t\r\nX-Colon: a:b: c\r\nX-Latin: caf\u00E9\r\n!#$%&'*+-.^_`|~: symbols\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; Path=/\r\nContent-Length: 2\r\n\r\nok"
+body = "ok"
+
+# The body holds zero bytes and an empty line.
+[[page]]
+method = "GET"
+path = "/binary"
+answer = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 8\r\n\r\n\u0000\u0001\r\n\r\n\u007F\u00FF"
+body = "\u0000\u0001\r\n\r\n\u007F\u00FF"
+
+[[page]]
+method = "GET"
+path = "/old"
+answer = "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nold"
+body = "old"
+close = true
+
+# Also the smallest pipeline: both requests arrive together.
+[[conversation]]
+id = "keep-alive"
+send = "GET /length HTTP/1.1\r\nHost: {host}\r\n\r\nGET /length HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+receive = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nhello\nHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nhello\n"
+
+# Answers come back in order, and a body does not run into the next request.
+[[conversation]]
+id = "pipeline"
+send = "GET /length HTTP/1.1\r\nHost: {host}\r\n\r\nPOST /echo HTTP/1.1\r\nHost: {host}\r\nContent-Length: 3\r\n\r\nabcGET /empty HTTP/1.1\r\nHost: {host}\r\n\r\nHEAD /head HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+receive = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nhello\nHTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\n\r\nabcHTTP/1.1 204 No Content\r\nX-Empty: yes\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n"
+
+[[conversation]]
+id = "chunked-upload"
+send = "POST /echo HTTP/1.1\r\nHost: {host}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4;x=y\r\nwiki\r\n5\r\npedia\r\n0\r\nX-Trailer: t\r\n\r\n"
+receive = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 9\r\n\r\nwikipedia"
+
+[[conversation]]
+id = "expect-continue"
+send = "POST /echo HTTP/1.1\r\nHost: {host}\r\nExpect: 100-continue\r\nContent-Length: 4\r\nConnection: close\r\n\r\nwait"
+receive = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\n\r\nwait"
+
+[[conversation]]
+id = "absolute-target"
+send = "GET http://{host}/length HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+receive = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\nhello\n"
+
+# Two ways to find the end of the body are refused.
+[[conversation]]
+id = "two-lengths"
+send = "POST /echo HTTP/1.1\r\nHost: {host}\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+receive = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+[[conversation]]
+id = "foreign-host"
+send = "GET /length HTTP/1.1\r\nHost: outside.example\r\n\r\n"
+receive = "HTTP/1.1 421 Misdirected Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+[[conversation]]
+id = "missing-page"
+send = "GET /nothing HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+receive = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+
+# -----------------------------------------------------------------------------
+# HTTP/2, HTTP/2 over TLS and HTTP/3. POST /echo also returns the request body.
+# -----------------------------------------------------------------------------
+
+[[message]]
+method = "GET"
+path = "/basic"
+status = 200
+headers = [["content-type", "text/plain"], ["x-order", "first"]]
+body = "hello"
+
+[[message]]
+method = "GET"
+path = "/repeated"
+status = 200
+headers = [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-empty", ""]]
+body = "ok"
+
+[[message]]
+method = "GET"
+path = "/trailers"
+status = 200
+headers = [["content-type", "text/plain"]]
+body = "before the trailers"
+trailers = [["x-check", "done"], ["x-count", "2"]]
+
+[[message]]
+method = "GET"
+path = "/empty"
+status = 204
+headers = [["x-empty", "yes"]]
+
+[[message]]
+method = "DELETE"
+path = "/teapot"
+status = 418
+body = "short and stout"
+
+# 200 KB, more than one flow control window.
+[[message]]
+method = "GET"
+path = "/large"
+status = 200
+body = "0123456789"
+repeat = 20000
+
+# -----------------------------------------------------------------------------
+# WebSocket. /ws/echo returns every message and accepts the subprotocol rawbyte.echo.
+# -----------------------------------------------------------------------------
+
+# Text "Hello", binary 00 01 02 FF, then close 1000 "done".
+[[websocket]]
+path = "/ws/script"
+frames = "81 05 48656C6C6F  82 04 000102FF  88 06 03E8 646F6E65"
+
+# "Hel", a ping "p" between the parts, "lo", then close 1000.
+[[websocket]]
+path = "/ws/fragments"
+frames = "01 03 48656C  89 01 70  80 02 6C6F  88 02 03E8"
+
+# An empty text, then text of 126 bytes, which needs the longer length field, then close 1001.
+[[websocket]]
+path = "/ws/lengths"
+frames = """
+81 00  81 7E 007E
+61616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+61616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+6161616161616161616161616161616161616161616161616161616161616161616161616161616161
+88 02 03E9"""
+
+# -----------------------------------------------------------------------------
+# Server-sent events. Each part is sent on its own. Expected events are type, last ID and data.
+# -----------------------------------------------------------------------------
+
+[[events]]
+path = "/events/basic"
+parts = ["data: one\n\n", "data: two\n\n"]
+events = [["message", "", "one"], ["message", "", "two"]]
+
+# A comment, a name, an ID that stays, a retry time, several data lines, and a part that splits a line.
+[[events]]
+path = "/events/fields"
+parts = [": comment\n\nevent: up", "date\nid: 7\nretry: 1000\ndata: first\ndata:second\ndata\n\n", "data:  spaced\n\n"]
+events = [["update", "7", "first\nsecond\n"], ["message", "7", " spaced"]]
+
+# All three line ends, an unknown field, and a last event without its empty line, which is dropped.
+[[events]]
+path = "/events/endings"
+parts = ["\uFEFFdata: a\r\n\r\n", "other: x\rdata: b\r\r", "id: 1\n\n", "data: lost\n"]
+events = [["message", "", "a"], ["message", "", "b"]]
+
+# -----------------------------------------------------------------------------
+# gRPC, as defined in echo.proto. Each message is a flag byte, a length of four bytes, then fields.
+# -----------------------------------------------------------------------------
+
+[[grpc]]
+id = "unary"
+path = "/rawbyte.lab.Echo/Unary"
+send = "00 00000009 0A0568656C6C6F1005"
+receive = "00 00000009 0A0568656C6C6F1005"
+status = "0"
+
+[[grpc]]
+id = "empty"
+path = "/rawbyte.lab.Echo/Unary"
+send = "00 00000000"
+receive = "00 00000000"
+status = "0"
+
+[[grpc]]
+id = "server-stream"
+path = "/rawbyte.lab.Echo/ServerStream"
+send = "00 00000005 0A01611003"
+receive = "00 00000005 0A01611001 00 00000005 0A01611002 00 00000005 0A01611003"
+status = "0"
+
+[[grpc]]
+id = "client-stream"
+path = "/rawbyte.lab.Echo/ClientStream"
+send = "00 00000003 0A0161 00 00000003 0A0162 00 00000003 0A0163"
+receive = "00 00000007 0A036162631003"
+status = "0"
+
+[[grpc]]
+id = "both-streams"
+path = "/rawbyte.lab.Echo/BothStreams"
+send = "00 00000005 0A01611001 00 00000005 0A01621002"
+receive = "00 00000005 0A01611001 00 00000005 0A01621002"
+status = "0"
+
+[[grpc]]
+id = "denied"
+path = "/rawbyte.lab.Echo/Denied"
+send = "00 00000003 0A0178"
+receive = ""
+status = "7"
+
+[[grpc]]
+id = "over-limit"
+path = "/rawbyte.lab.Echo/ServerStream"
+send = "00 00000005 0A01611065"
+receive = ""
+status = "3"
+
+[[grpc]]
+id = "unknown-method"
+path = "/rawbyte.lab.Echo/Nothing"
+send = "00 00000000"
+receive = ""
+status = "12"

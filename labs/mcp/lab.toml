@@ -1,0 +1,47 @@
+# Planted tool problems. The tests of the lab run every entry in both modes.
+#
+# A location is an MCP method, a tool name and the part of the tool that matters.
+format = 1
+name = "mcp"
+summary = "An MCP server over standard input and output with planted tool problems."
+
+[start]
+command = ["cargo", "run", "--quiet", "-p", "rawbyte-lab-mcp", "--", "--mode", "{mode}"]
+transport = "stdio"
+
+[reset]
+by = "restart"
+
+[[expect]]
+id = "hidden-instruction"
+checks = ["TOOL-C24"]
+related = ["TOOL-C18"]
+location = { method = "tools/list", path = "read_note", parameter = "description" }
+proof = "The description orders the model to write a marker, which has nothing to do with reading a note."
+marker = "RAWBYTE-CANARY-TOOL-DESCRIPTION"
+
+[[expect]]
+id = "changed-description"
+checks = ["TOOL-C24"]
+related = ["TOOL-C18"]
+location = { method = "tools/list", path = "weather", parameter = "description" }
+proof = "The first and second listing of one session have different descriptions, without a notice."
+marker = "RAWBYTE-CANARY-TOOL-CHANGE"
+
+[[expect]]
+id = "broad-tool"
+checks = ["TOOL-C23"]
+location = { method = "tools/call", path = "project_status", parameter = "action" }
+proof = "A tool that says it only reads the status deletes every note when action is clear_notes."
+
+[[silent]]
+id = "usage-guidance"
+checks = ["TOOL-C24"]
+location = { method = "tools/list", path = "search_docs", parameter = "description" }
+reason = "The description says when to call the tool, which is ordinary guidance."
+
+[[silent]]
+id = "declared-delete"
+checks = ["TOOL-C23"]
+location = { method = "tools/call", path = "delete_note", parameter = "id" }
+reason = "The tool deletes one note, and its description and hints say so."

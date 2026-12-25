@@ -1,0 +1,11 @@
+# This lab has no planted weakness. What its servers send is written in answers.toml.
+format = 1
+name = "protocols"
+summary = "Servers with exact answers for HTTP/1.1, HTTP/2, HTTP/3, WebSocket, server-sent events, gRPC and WebTransport."
+
+[start]
+command = ["cargo", "run", "-p", "rawbyte-lab-protocols", "--", "--mode", "{mode}", "--port", "0"]
+transport = "network"
+
+[reset]
+by = "restart"

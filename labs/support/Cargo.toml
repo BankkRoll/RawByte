@@ -1,0 +1,25 @@
+[package]
+name = "rawbyte-lab-support"
+description = "What every practice lab shares: loopback listening, start options and manifests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["http1", "tokio"] }
+bytes.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
+toml.workspace = true
+
+[lints]
+workspace = true

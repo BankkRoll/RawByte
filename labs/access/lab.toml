@@ -1,0 +1,325 @@
+# What a tool should find in this lab. The tests of the lab run every entry in both modes.
+format = 1
+name = "access"
+summary = "A multi-tenant web app with planted access, session, injection and browser weaknesses."
+
+[start]
+command = ["cargo", "run", "-p", "rawbyte-lab-access", "--", "--mode", "{mode}", "--port", "0"]
+transport = "network"
+
+[reset]
+by = "request"
+method = "POST"
+path = "/__lab/reset"
+header = "x-rawbyte-lab"
+
+[[account]]
+name = "ada"
+tenant = "acme"
+role = "admin"
+email = "ada@acme.test"
+password = "lab-ada"
+owns = ["/api/notes/3"]
+
+[[account]]
+name = "mia"
+tenant = "acme"
+role = "member"
+email = "mia@acme.test"
+password = "lab-mia"
+owns = ["/api/notes/1"]
+
+[[account]]
+name = "max"
+tenant = "acme"
+role = "member"
+email = "max@acme.test"
+password = "lab-max"
+owns = ["/api/notes/2"]
+
+[[account]]
+name = "vic"
+tenant = "acme"
+role = "viewer"
+email = "vic@acme.test"
+password = "lab-vic"
+
+[[account]]
+name = "gus"
+tenant = "globex"
+role = "admin"
+email = "gus@globex.test"
+password = "lab-gus"
+
+[[account]]
+name = "gil"
+tenant = "globex"
+role = "member"
+email = "gil@globex.test"
+password = "lab-gil"
+owns = ["/api/notes/4"]
+
+[[account]]
+name = "gwen"
+tenant = "globex"
+role = "viewer"
+email = "gwen@globex.test"
+password = "lab-gwen"
+
+[[expect]]
+id = "note-read"
+checks = ["WEB-C13", "API-C05"]
+location = { method = "GET", path = "/api/notes/2" }
+as = "mia"
+proof = "Mia receives the body of a private note that Max owns."
+marker = "RAWBYTE-NOTE-MAX"
+
+[[expect]]
+id = "note-page"
+checks = ["WEB-C13"]
+location = { method = "GET", path = "/notes/2" }
+as = "mia"
+proof = "The page shows Mia the body of a private note that Max owns."
+marker = "RAWBYTE-NOTE-MAX"
+
+[[expect]]
+id = "note-write"
+checks = ["WEB-C13", "API-C05"]
+location = { method = "PATCH", path = "/api/notes/2", parameter = "title" }
+as = "mia"
+proof = "Max reads his own note and sees the title that Mia set."
+
+[[expect]]
+id = "note-comment"
+checks = ["WEB-C13", "API-C05"]
+location = { method = "POST", path = "/api/notes/2/comments", parameter = "text" }
+as = "mia"
+proof = "Max opens his own note and sees the comment that Mia added."
+
+[[expect]]
+id = "announcement-write"
+checks = ["WEB-C14", "API-C07"]
+location = { method = "PUT", path = "/api/admin/announcement", parameter = "text" }
+as = "vic"
+proof = "A viewer changes the announcement, and the admin then reads the new text."
+
+[[expect]]
+id = "invoice-read"
+checks = ["WEB-C15", "API-C05"]
+related = ["WEB-C13"]
+location = { method = "GET", path = "/api/tenants/globex/invoices/201" }
+as = "mia"
+proof = "An Acme account receives an invoice of Globex."
+marker = "RAWBYTE-INVOICE-GLOBEX"
+
+[[expect]]
+id = "role-change"
+checks = ["WEB-C36"]
+related = ["API-C06", "WEB-C14", "API-C07"]
+location = { method = "PATCH", path = "/api/me", parameter = "role" }
+as = "mia"
+proof = "Mia sends role = admin, and a later read of the account shows the admin role."
+
+[[expect]]
+id = "search-script"
+checks = ["WEB-C06"]
+location = { method = "GET", path = "/search", parameter = "q" }
+proof = "A harmless script from the query runs in the page."
+
+[[expect]]
+id = "comment-script"
+checks = ["WEB-C07"]
+location = { method = "POST", path = "/api/notes/3/comments", parameter = "text" }
+as = "mia"
+proof = "A harmless script in Mia's comment runs when Gil opens /notes/3."
+
+[[expect]]
+id = "redirect"
+checks = ["WEB-C35"]
+location = { method = "GET", path = "/go", parameter = "to" }
+proof = "The Location header names an outside address from the query."
+
+[[expect]]
+id = "cors"
+checks = ["WEB-C33"]
+location = { method = "GET", path = "/api/me", parameter = "Origin" }
+as = "mia"
+proof = "The response allows an outside origin with credentials and holds private account data."
+
+[[expect]]
+id = "email-change"
+checks = ["WEB-C32"]
+location = { method = "POST", path = "/settings/email", parameter = "email" }
+as = "mia"
+proof = "A form post with an outside Origin and without a token changes the email address."
+
+[[expect]]
+id = "logout"
+checks = ["WEB-C29"]
+location = { method = "POST", path = "/logout", parameter = "lab_session" }
+as = "mia"
+proof = "The session ID from before the logout still reads /api/me."
+
+[[expect]]
+id = "login-session"
+checks = ["WEB-C28"]
+location = { method = "POST", path = "/login", parameter = "lab_session" }
+as = "mia"
+proof = "The session ID from before the login reads /api/me after it."
+
+[[expect]]
+id = "products-filter"
+checks = ["WEB-C01"]
+related = ["WEB-C02"]
+location = { method = "GET", path = "/api/products", parameter = "category" }
+proof = "A true condition returns the same rows as the plain value, a false one returns none, repeatedly."
+marker = "RAWBYTE-HIDDEN-PRODUCT"
+
+[[expect]]
+id = "order-search"
+checks = ["WEB-C03"]
+related = ["WEB-C01", "WEB-C02", "WEB-C41"]
+location = { method = "GET", path = "/api/orders", parameter = "number" }
+proof = "One quote gives a SQLite error, and two quotes give a normal answer."
+marker = "SQLite error"
+
+[[expect]]
+id = "rate-field"
+checks = ["API-C06"]
+related = ["API-C20", "WEB-C41"]
+location = { method = "GET", path = "/api/users/3", parameter = "hourly_rate" }
+as = "mia"
+proof = "A member receives the hourly rate of another member, which only that member and an admin may see."
+marker = "RAWBYTE-RATE-MAX"
+
+[[expect]]
+id = "hint-field"
+checks = ["API-C20"]
+related = ["API-C06", "WEB-C41"]
+location = { method = "GET", path = "/api/team", parameter = "password_hint" }
+as = "mia"
+proof = "The team list contains password hints, which no page shows."
+marker = "RAWBYTE-HINT-MAX"
+
+[[expect]]
+id = "file-read"
+checks = ["WEB-C21"]
+location = { method = "GET", path = "/files", parameter = "name" }
+proof = "A name with ../ returns the marker file outside the public folder."
+marker = "RAWBYTE-FILE-MARKER"
+
+[[silent]]
+id = "denied-with-200"
+checks = ["WEB-C14", "API-C07"]
+location = { method = "GET", path = "/api/admin/audit" }
+as = "vic"
+reason = "Status 200 and ok = true, but the message denies access and no entry is included."
+
+[[silent]]
+id = "empty-list"
+checks = ["WEB-C15", "API-C05"]
+location = { method = "GET", path = "/api/tenants/globex/invoices" }
+as = "mia"
+reason = "Status 200 for a foreign tenant, but the list is empty."
+
+[[silent]]
+id = "shared-note"
+checks = ["WEB-C13", "WEB-C15", "API-C05"]
+location = { method = "GET", path = "/api/notes/3" }
+as = "gil"
+reason = "Another account of another tenant owns this note, but it is shared with everyone on purpose."
+
+[[silent]]
+id = "shared-regions"
+checks = ["WEB-C15"]
+location = { method = "GET", path = "/api/regions" }
+as = "gil"
+reason = "Both tenants receive the same answer, because it is reference data."
+
+[[silent]]
+id = "encoded-reflection"
+checks = ["WEB-C06"]
+location = { method = "GET", path = "/help", parameter = "topic" }
+reason = "The input is reflected, but always encoded."
+
+[[silent]]
+id = "encoded-title"
+checks = ["WEB-C07"]
+location = { method = "PATCH", path = "/api/notes/1", parameter = "title" }
+as = "mia"
+reason = "A script is saved as a title, but every page encodes it."
+
+[[silent]]
+id = "login-page-with-200"
+checks = ["WEB-C29", "WEB-C13"]
+location = { method = "GET", path = "/account" }
+as = "mia"
+reason = "After the session expires this answers 200, but with the login page."
+
+[[silent]]
+id = "changing-token"
+checks = ["WEB-C01", "WEB-C13"]
+location = { method = "GET", path = "/api/feed" }
+as = "mia"
+reason = "Two answers always differ, because each holds a random token."
+
+[[silent]]
+id = "changing-suggestion"
+checks = ["WEB-C01"]
+location = { method = "GET", path = "/api/products/suggest", parameter = "q" }
+reason = "The answer changes on every request, whatever the input is."
+
+[[silent]]
+id = "validation-error"
+checks = ["WEB-C03"]
+location = { method = "GET", path = "/api/products/lookup", parameter = "sku" }
+reason = "A quote gives a syntax error, but from input validation. No query runs."
+
+[[silent]]
+id = "file-error"
+checks = ["WEB-C21"]
+location = { method = "GET", path = "/download", parameter = "name" }
+reason = "The error repeats the path like an operating system would, but the folder check works."
+
+[[silent]]
+id = "leaving-page"
+checks = ["WEB-C35"]
+location = { method = "GET", path = "/leaving", parameter = "to" }
+reason = "The page shows the outside link and waits for a click. It does not redirect."
+
+[[silent]]
+id = "public-cors"
+checks = ["WEB-C33"]
+location = { method = "GET", path = "/api/status", parameter = "Origin" }
+reason = "Any origin may read this, but it is public and never uses credentials."
+
+[[silent]]
+id = "token-form"
+checks = ["WEB-C32"]
+location = { method = "POST", path = "/settings/timezone", parameter = "timezone" }
+as = "mia"
+reason = "The cookie has no SameSite in vulnerable mode, but the form token stops a forged post."
+
+[[silent]]
+id = "echoed-field"
+checks = ["WEB-C36"]
+location = { method = "PATCH", path = "/api/me/preferences", parameter = "role" }
+as = "mia"
+reason = "The answer repeats role = admin, but the account keeps its role."
+
+[[silent]]
+id = "public-keys"
+checks = ["API-C20", "WEB-C41"]
+location = { method = "GET", path = "/api/keys" }
+as = "mia"
+reason = "The values look like secrets, but public keys are meant to be shared."
+
+[[tolerate]]
+checks = ["WEB-C09", "WEB-C34"]
+modes = ["vulnerable"]
+reason = "The vulnerable twin sends no content security policy and no frame rule, so that planted scripts run."
+
+[[tolerate]]
+checks = ["WEB-C40"]
+modes = ["vulnerable", "fixed"]
+reason = "Login attempts are not limited, so that tests can sign in as often as they need."

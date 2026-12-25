@@ -1,0 +1,22 @@
+// Interface of the gRPC server in this lab, for tools that load a service definition.
+syntax = "proto3";
+
+package rawbyte.lab;
+
+message Message {
+  string text = 1;
+  uint32 number = 2;
+}
+
+service Echo {
+  // Returns the message.
+  rpc Unary(Message) returns (Message);
+  // Returns the message `number` times, at most 100, numbered from 1.
+  rpc ServerStream(Message) returns (stream Message);
+  // Joins all texts and returns how many messages arrived.
+  rpc ClientStream(stream Message) returns (Message);
+  // Returns every message as it arrives.
+  rpc BothStreams(stream Message) returns (stream Message);
+  // Always fails with PERMISSION_DENIED.
+  rpc Denied(Message) returns (Message);
+}
