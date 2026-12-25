@@ -1,0 +1,25 @@
+[package]
+name = "rawbyte-vault"
+description = "An encrypted file for secrets on systems without a keychain service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+aws-lc-rs.workspace = true
+rawbyte-core.workspace = true
+rawbyte-keychain.workspace = true
+rawbyte-secrets.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

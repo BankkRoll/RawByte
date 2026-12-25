@@ -46,6 +46,7 @@ proc-macro2 = { version = "1.0.107", default-features = false, features = ["span
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 aes = { version = "0.9.4", features = ["zeroize"] }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 blake2 = "0.11.0"
 brotli = { version = "9.1.6", default-features = false, features = ["std"] }
 cbc = { version = "0.2.1", features = ["alloc", "zeroize"] }
@@ -136,3 +137,10 @@ codegen-units = 1
 lto = "thin"
 strip = "symbols"
 overflow-checks = true
+
+# PERF: unlocking the vault takes many seconds without optimization.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
