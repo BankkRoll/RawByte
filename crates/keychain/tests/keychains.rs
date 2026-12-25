@@ -115,6 +115,17 @@ fn the_system_can_be_used_from_many_threads() {
     });
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a session without a Secret Service"]
+fn a_missing_service_is_reported() {
+    let name = EntryName::new("rawbyte-test-missing-service").unwrap();
+    assert_eq!(
+        SystemKeychain::new().get(&name).unwrap_err(),
+        KeychainError::Unavailable
+    );
+}
+
 #[test]
 fn storing_is_recorded_as_a_read_of_the_secret() {
     let keychain = MemoryKeychain::new();

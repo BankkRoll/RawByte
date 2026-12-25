@@ -124,6 +124,21 @@ jobs:
       - name: Test
         run: cargo xtask test rust
 
+      # These need a real keychain or OpenSSL, which nobody should have to risk or install at home.
+      - name: Test with the real keychain
+        if: ${{ !cancelled() && matrix.system == 'windows-2025' }}
+        run: cargo test --locked --package rawbyte-keychain -- --ignored
+
+      - name: Test with a temporary keychain on macOS
+        if: ${{ !cancelled() && matrix.system == 'macos-15' }}
+        run: bash .github/scripts/keychain-macos.sh
+
+      - name: Test with a temporary keychain and OpenSSL on Linux
+        if: ${{ !cancelled() && matrix.system == 'ubuntu-24.04' }}
+        run: |
+          bash .github/scripts/keychain-linux.sh
+          cargo test --locked --package rawbyte-authority openssl -- --ignored
+
       # Code for one system is checked only there. The processor makes no difference to it.
       - name: Lint
         if: ${{ !cancelled() && contains(fromJSON('["ubuntu-24.04","macos-15","windows-2025"]'), matrix.system) }}

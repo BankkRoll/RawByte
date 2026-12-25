@@ -5,10 +5,9 @@
 
 use std::{collections::HashMap, thread};
 
-use secret_service::{
-    EncryptionType, Error,
-    blocking::{Collection, Item, SecretService},
-};
+use secret_service::{Collection, EncryptionType, Error, Item, SecretService};
+use tokio::runtime::Builder;
+use zbus::fdo;
 use zeroize::Zeroizing;
 
 use super::SERVICE;
@@ -17,22 +16,23 @@ use crate::KeychainError;
 const CONTENT_TYPE: &str = "application/octet-stream";
 
 pub(super) fn get(name: &str) -> Result<Zeroizing<Vec<u8>>, KeychainError> {
-    run(|service| {
-        with_item(service, name, |item| {
-            item.get_secret().map(Zeroizing::new).map_err(translate)
-        })
+    run(async |service| {
+        let item = unlocked_item(service, name).await?;
+        item.get_secret()
+            .await
+            .map(Zeroizing::new)
+            .map_err(translate)
     })
 }
 
 pub(super) fn set(name: &str, value: &[u8]) -> Result<(), KeychainError> {
-    run(|service| {
-        let changed = with_item(service, name, |item| {
-            item.set_secret(value, CONTENT_TYPE).map_err(translate)
-        });
-        if changed != Err(KeychainError::Missing) {
-            return changed;
-        }
-        unlocked_collection(service)?
+    run(async |service| match unlocked_item(service, name).await {
+        Ok(item) => item
+            .set_secret(value, CONTENT_TYPE)
+            .await
+            .map_err(translate),
+        Err(KeychainError::Missing) => unlocked_collection(service)
+            .await?
             .create_item(
                 &format!("{SERVICE} {name}"),
                 attributes(name),
@@ -40,25 +40,42 @@ pub(super) fn set(name: &str, value: &[u8]) -> Result<(), KeychainError> {
                 true,
                 CONTENT_TYPE,
             )
+            .await
             .map(drop)
-            .map_err(translate)
+            .map_err(translate),
+        Err(error) => Err(error),
     })
 }
 
 pub(super) fn remove(name: &str) -> Result<(), KeychainError> {
-    run(|service| with_item(service, name, |item| item.delete().map_err(translate)))
+    run(async |service| {
+        let item = unlocked_item(service, name).await?;
+        item.delete().await.map_err(translate)
+    })
 }
 
 /// Connects and makes one call on a thread of its own.
 ///
-/// The library waits by entering an async runtime, which panics on a thread that already runs one.
-/// A separate thread makes that mistake slow instead of fatal.
+/// The library is asynchronous and needs a Tokio runtime. Entering one panics on a thread that
+/// already runs one, so a separate thread makes that mistake slow instead of fatal.
 fn run<R: Send>(
-    call: impl FnOnce(&SecretService<'_>) -> Result<R, KeychainError> + Send,
+    call: impl AsyncFnOnce(&SecretService<'_>) -> Result<R, KeychainError> + Send,
 ) -> Result<R, KeychainError> {
+    let work = || {
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| KeychainError::Other { code: None })?;
+        runtime.block_on(async {
+            let service = SecretService::connect(EncryptionType::Dh)
+                .await
+                .map_err(translate)?;
+            call(&service).await
+        })
+    };
     thread::scope(|scope| {
         scope
-            .spawn(|| call(&SecretService::connect(EncryptionType::Dh).map_err(translate)?))
+            .spawn(work)
             .join()
             .unwrap_or(Err(KeychainError::Other { code: None }))
     })
@@ -68,43 +85,62 @@ fn attributes(name: &str) -> HashMap<&str, &str> {
     HashMap::from([("application", SERVICE), ("entry", name)])
 }
 
-fn with_item<R>(
-    service: &SecretService<'_>,
+async fn unlocked_item<'a>(
+    service: &'a SecretService<'_>,
     name: &str,
-    call: impl FnOnce(&Item<'_>) -> Result<R, KeychainError>,
-) -> Result<R, KeychainError> {
-    let found = service.search_items(attributes(name)).map_err(translate)?;
-    let mut items = found.unlocked.iter().chain(&found.locked);
+) -> Result<Item<'a>, KeychainError> {
+    let found = service
+        .search_items(attributes(name))
+        .await
+        .map_err(translate)?;
+    let is_locked = !found.locked.is_empty();
+    let mut items = found.unlocked.into_iter().chain(found.locked);
     let item = items.next().ok_or(KeychainError::Missing)?;
     if items.next().is_some() {
         return Err(KeychainError::Ambiguous);
     }
-    if !found.locked.is_empty() {
-        item.unlock().map_err(translate)?;
+    if is_locked {
+        item.unlock().await.map_err(translate)?;
     }
-    call(item)
+    Ok(item)
 }
 
-fn unlocked_collection<'a>(
+async fn unlocked_collection<'a>(
     service: &'a SecretService<'_>,
 ) -> Result<Collection<'a>, KeychainError> {
-    let collection = service.get_default_collection().map_err(translate)?;
-    if collection.is_locked().map_err(translate)? {
-        collection.unlock().map_err(translate)?;
+    let collection = service.get_default_collection().await.map_err(translate)?;
+    if collection.is_locked().await.map_err(translate)? {
+        collection.unlock().await.map_err(translate)?;
     }
     Ok(collection)
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the error may hold details from the bus, so it ends here"
-)]
+/// Takes only the kind. An error can hold details from the bus.
 fn translate(error: Error) -> KeychainError {
     match error {
         // Every prompt here asks to unlock, so a dismissed one leaves the keychain locked.
         Error::Locked | Error::Prompt => KeychainError::Locked,
         // No service, or a service without a default collection.
         Error::Unavailable | Error::NoResult => KeychainError::Unavailable,
+        Error::Zbus(error) => translate_bus(error),
+        Error::ZbusFdo(error) => translate_reply(&error),
+        _ => KeychainError::Other { code: None },
+    }
+}
+
+fn translate_bus(error: zbus::Error) -> KeychainError {
+    match error {
+        zbus::Error::Connection(..) | zbus::Error::InputOutput(_) => KeychainError::Unavailable,
+        zbus::Error::FDO(reply) => translate_reply(&reply),
+        _ => KeychainError::Other { code: None },
+    }
+}
+
+const fn translate_reply(reply: &fdo::Error) -> KeychainError {
+    match reply {
+        // The bus works, but no program on it offers the service.
+        fdo::Error::ServiceUnknown(_) | fdo::Error::NameHasNoOwner(_) => KeychainError::Unavailable,
+        fdo::Error::AccessDenied(_) => KeychainError::Denied,
         _ => KeychainError::Other { code: None },
     }
 }
@@ -112,9 +148,14 @@ fn translate(error: Error) -> KeychainError {
 #[cfg(test)]
 mod tests {
     use secret_service::Error;
+    use zbus::fdo;
 
     use super::translate;
     use crate::KeychainError;
+
+    fn reply(error: fdo::Error) -> Error {
+        Error::Zbus(zbus::Error::FDO(Box::new(error)))
+    }
 
     #[test]
     fn service_errors_keep_their_meaning() {
@@ -123,6 +164,18 @@ mod tests {
             (Error::Prompt, KeychainError::Locked),
             (Error::Unavailable, KeychainError::Unavailable),
             (Error::NoResult, KeychainError::Unavailable),
+            (
+                reply(fdo::Error::ServiceUnknown("details".into())),
+                KeychainError::Unavailable,
+            ),
+            (
+                reply(fdo::Error::AccessDenied("details".into())),
+                KeychainError::Denied,
+            ),
+            (
+                reply(fdo::Error::Failed("details".into())),
+                KeychainError::Other { code: None },
+            ),
             (
                 Error::Crypto("details"),
                 KeychainError::Other { code: None },

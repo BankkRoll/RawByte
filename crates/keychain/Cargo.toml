@@ -23,6 +23,9 @@ security-framework.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+# Only for its error type, which tells a missing service from other failures.
+zbus.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

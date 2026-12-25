@@ -87,7 +87,8 @@ tonic-prost = "0.14.2"
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 wtransport = { version = "0.7.0", default-features = false, features = ["ring"] }
 keyring-core = "1.0.1"
-secret-service = { version = "5.2.0", default-features = false, features = ["rt-tokio-crypto-rust"] }
+secret-service = { version = "6.0.0", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+zbus = { version = "6.7.0", default-features = false }
 security-framework = { version = "3.7.0", default-features = false }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 x509-parser = "0.18.1"
