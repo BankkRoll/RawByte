@@ -2,3 +2,9 @@ title = "Rawbyte secret scan"
 
 [extend]
 useDefault = true
+
+# Only whole values that are public examples belong here. Paths would hide a real secret in a test.
+[[allowlists]]
+description = "Example values in tests: the WebSocket key printed in RFC 6455, and counting digits"
+regexTarget = "secret"
+regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''', '''^0123456789abcdef$''']
