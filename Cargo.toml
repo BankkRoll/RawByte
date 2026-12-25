@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 rawbyte-core = { path = "crates/core" }
+rawbyte-keychain = { path = "crates/keychain" }
 rawbyte-query = { path = "crates/query" }
 rawbyte-secrets = { path = "crates/secrets" }
 
@@ -83,7 +84,13 @@ tokio-tungstenite = { version = "0.28.0", default-features = false, features = [
 tonic = { version = "0.14.2", default-features = false }
 tonic-build = { version = "0.14.2", default-features = false }
 tonic-prost = "0.14.2"
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 wtransport = { version = "0.7.0", default-features = false, features = ["ring"] }
+keyring-core = "1.0.1"
+secret-service = { version = "5.2.0", default-features = false, features = ["rt-tokio-crypto-rust"] }
+security-framework = { version = "3.7.0", default-features = false }
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+x509-parser = "0.18.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
