@@ -375,6 +375,10 @@ async fn websocket_messages_read_correctly_and_echo() {
     let _empty = socket.next().await.unwrap().unwrap();
     let long = socket.next().await.unwrap().unwrap();
     assert_eq!(long.into_text().unwrap().as_str(), "a".repeat(126));
+    let Message::Close(Some(end)) = socket.next().await.unwrap().unwrap() else {
+        panic!("the close frame follows the text");
+    };
+    assert_eq!(u16::from(end.code), 1001);
 
     let (mut socket, response) = open("/ws/echo", Some("other, rawbyte.echo")).await;
     assert_eq!(response.headers()["sec-websocket-protocol"], "rawbyte.echo");
