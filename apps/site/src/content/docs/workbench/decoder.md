@@ -2,7 +2,8 @@
 title: Decoder
 description: Decode and encode values step by step, save chains of transforms, compare two values, and check how random a token is.
 section: Workbench
-order: 8
+order: 2
+group: Test by hand
 ---
 
 The Decoder turns a value into a readable form, and back, one step at a time. Use it for tokens, cookies, encoded parameters and signatures.

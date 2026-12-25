@@ -9,26 +9,26 @@ This page lists the default shortcuts. The tables are generated from the action 
 
 ## Window and areas
 
-| Action                     | Windows and Linux | macOS           | Where    |
-| -------------------------- | ----------------- | --------------- | -------- |
-| Open Traffic               | `Ctrl+1`          | `Cmd+1`         | Anywhere |
-| Open Replay                | `Ctrl+2`          | `Cmd+2`         | Anywhere |
-| Open Map                   | `Ctrl+3`          | `Cmd+3`         | Anywhere |
-| Open Identities            | `Ctrl+4`          | `Cmd+4`         | Anywhere |
-| Open Fuzz                  | `Ctrl+5`          | `Cmd+5`         | Anywhere |
-| Open Scanner               | `Ctrl+6`          | `Cmd+6`         | Anywhere |
-| Open Flows                 | `Ctrl+7`          | `Cmd+7`         | Anywhere |
-| Open Rules                 | `Ctrl+8`          | `Cmd+8`         | Anywhere |
-| Open Findings              | `Ctrl+9`          | `Cmd+9`         | Anywhere |
-| Open Settings              | `Ctrl+,`          | `Cmd+,`         | Anywhere |
-| Command palette            | `Ctrl+K`          | `Cmd+K`         | Anywhere |
-| Show or hide the left rail | `Ctrl+B`          | `Cmd+B`         | Anywhere |
-| Show or hide the agent     | `Ctrl+J`          | `Cmd+J`         | Anywhere |
-| New tab                    | `Ctrl+T`          | `Cmd+T`         | Anywhere |
-| Close tab                  | `Ctrl+W`          | `Cmd+W`         | Anywhere |
-| Next tab                   | `Ctrl+Page Down`  | `Cmd+Page Down` | Anywhere |
-| Previous tab               | `Ctrl+Page Up`    | `Cmd+Page Up`   | Anywhere |
-| Go to the next pane        | `F6`              | `F6`            | Anywhere |
+| Action                         | Windows and Linux | macOS           | Where    |
+| ------------------------------ | ----------------- | --------------- | -------- |
+| Open Traffic                   | `Ctrl+1`          | `Cmd+1`         | Anywhere |
+| Open Replay                    | `Ctrl+2`          | `Cmd+2`         | Anywhere |
+| Open Map                       | `Ctrl+3`          | `Cmd+3`         | Anywhere |
+| Open Identities                | `Ctrl+4`          | `Cmd+4`         | Anywhere |
+| Open Fuzz                      | `Ctrl+5`          | `Cmd+5`         | Anywhere |
+| Open Scanner                   | `Ctrl+6`          | `Cmd+6`         | Anywhere |
+| Open Flows                     | `Ctrl+7`          | `Cmd+7`         | Anywhere |
+| Open Rules                     | `Ctrl+8`          | `Cmd+8`         | Anywhere |
+| Open Findings                  | `Ctrl+9`          | `Cmd+9`         | Anywhere |
+| Open Settings                  | `Ctrl+,`          | `Cmd+,`         | Anywhere |
+| Command palette                | `Ctrl+K`          | `Cmd+K`         | Anywhere |
+| Collapse or expand the sidebar | `Ctrl+B`          | `Cmd+B`         | Anywhere |
+| Show or hide the agent         | `Ctrl+J`          | `Cmd+J`         | Anywhere |
+| New tab                        | `Ctrl+T`          | `Cmd+T`         | Anywhere |
+| Close tab                      | `Ctrl+W`          | `Cmd+W`         | Anywhere |
+| Next tab                       | `Ctrl+Page Down`  | `Cmd+Page Down` | Anywhere |
+| Previous tab                   | `Ctrl+Page Up`    | `Cmd+Page Up`   | Anywhere |
+| Go to the next pane            | `F6`              | `F6`            | Anywhere |
 
 ## Work with traffic
 

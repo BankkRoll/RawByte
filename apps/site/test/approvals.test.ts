@@ -47,7 +47,7 @@ describe("the decision table", () => {
   it("never offers a rule for what needs a new answer each time", () => {
     for (const situation of ["change_controls", "delete_for_good"]) {
       const row = SAMPLES.approvals.find((row) => row.situation === situation)
-      expect(row).toMatchObject({ breadth: null, dialog: true })
+      expect(row).toMatchObject({ breadth: null })
     }
   })
 })

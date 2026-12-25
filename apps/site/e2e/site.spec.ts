@@ -3,12 +3,13 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 
 import { BASE_PATH, SITE_URL } from "../site.config.ts"
 
-const WIDTHS = [360, 768, 1024, 1440, 1920]
+const WIDTHS = [360, 390, 768, 1024, 1440, 1920, 2560]
 /** The contrast check is slow, and colors change with the layout only between these. */
 const CONTRAST_WIDTHS = [360, 1440]
 /** Several workers share the pages, so the slowest test stays short. */
 const PARTS = 4
 const DOCS_PAGE = "docs/reference/query-language/"
+const VERIFY_PAGE = "docs/start/verify-a-download/"
 
 /** Records everything that a finished page must not do. */
 function watch(page: Page): string[] {
@@ -106,7 +107,7 @@ for (const { theme, part } of PARTS_BY_THEME) {
         problems.push(...found.map((text) => `${path} at ${width}: ${text}`))
         if (!CONTRAST_WIDTHS.includes(width)) continue
         const { violations } = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
           .analyze()
         problems.push(
           ...violations.flatMap(({ id, nodes }) =>
@@ -131,8 +132,11 @@ test("every control can be reached and shows its focus", async ({ page }) => {
           ...document.querySelectorAll<HTMLElement>(
             "a[href], button, input, summary, [tabindex='0']"
           ),
-        ].filter((element) =>
-          element.checkVisibility({ visibilityProperty: true })
+        ].filter(
+          // A list of tabs has one stop, and the arrow keys reach the others.
+          (element) =>
+            element.tabIndex >= 0 &&
+            element.checkVisibility({ visibilityProperty: true })
         )
         return controls.filter(
           (element) => !(element instanceof HTMLInputElement) || element.checked
@@ -235,7 +239,7 @@ test("the theme is right before any file loads, and is kept", async ({
 test("the sidebar shows the open page", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto("docs/project/faq/")
-  const current = page.locator(".docs > .sidebar [aria-current]")
+  const current = page.locator(".sidebar [aria-current]")
   await expect(current).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => scrollY)).toBe(0)
 })
@@ -258,11 +262,15 @@ test("the legal pages can be found and read", async ({ page }) => {
         "datetime",
         /^\d{4}-\d\d-\d\d$/
       )
+      if (width === 360) {
+        await page.getByRole("button", { name: "On this page" }).click()
+      }
       const contents = page.getByRole("navigation", { name: "On this page" })
       await expect(contents).toHaveCount(1)
       const last = contents.getByRole("link").last()
-      await last.click()
+      // The contents of a small screen close after the click.
       const target = (await last.getAttribute("href")) ?? ""
+      await last.click()
       await expect(page.locator(`[id="${target.slice(1)}"]`)).toBeInViewport()
     }
     await page.keyboard.press("/")
@@ -272,18 +280,36 @@ test("the legal pages can be found and read", async ({ page }) => {
   }
 })
 
-test("the theme choice is all that the site stores", async ({
+test("the site stores only what the privacy policy names", async ({
   page,
   context,
 }) => {
   await page.goto("")
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
   await page.getByRole("radio", { name: "Light" }).check()
+  await page.getByRole("button", { name: "Keyboard" }).click()
+  await page.getByRole("checkbox", { name: /Use keys without/ }).uncheck()
+  await page.keyboard.press("Escape")
+  await page.goto(VERIFY_PAGE)
+  await page.getByRole("tab", { name: "Linux" }).click()
   await page.goto("privacy/")
   const stored = await page.evaluate(() => [
     Object.entries(localStorage),
     Object.entries(sessionStorage),
   ])
-  expect(stored).toEqual([[["theme", "light"]], []])
+  expect(stored.map((entries) => entries.sort())).toEqual([
+    [
+      ["single-keys", "off"],
+      ["system", "linux"],
+      ["theme", "light"],
+    ],
+    [["sidebar", "0"]],
+  ])
+  for (const key of stored.flat().map(([name]) => name)) {
+    await expect(
+      page.locator("main code").getByText(key, { exact: true })
+    ).toBeVisible()
+  }
   expect(await context.cookies()).toEqual([])
 })
 
@@ -345,10 +371,19 @@ test("the site can be read without scripts", async ({ browser }) => {
   await expect(page.locator(".needs-script:visible")).toHaveCount(0)
 
   await page.goto(DOCS_PAGE)
-  await page.locator("summary").click()
+  await page.getByRole("button", { name: "All pages" }).click()
   await page.getByRole("link", { name: "Transforms", exact: true }).click()
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     "Transforms"
   )
+
+  await page.goto(VERIFY_PAGE)
+  for (const command of ["Get-FileHash", "shasum", "sha256sum"]) {
+    await expect(page.getByText(command)).toBeVisible()
+  }
+  await page.goto("docs/workbench/traffic/")
+  const picture = page.locator("figure img:visible").first()
+  const file = await page.request.get((await picture.getAttribute("src")) ?? "")
+  expect(file.headers()["content-type"]).toBe("image/webp")
   await context.close()
 })

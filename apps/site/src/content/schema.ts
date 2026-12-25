@@ -19,6 +19,22 @@ export const SECTIONS = [
 /** One group of the sidebar. */
 export type Section = (typeof SECTIONS)[number]
 
+/** The parts of the longest section, in the order of a test. */
+export const GROUPS = [
+  "Prepare",
+  "Record",
+  "Test by hand",
+  "Automate",
+  "Judge",
+  "Connect",
+] as const
+
+/** One part of the Workbench section. */
+export type Group = (typeof GROUPS)[number]
+
+/** The section that is divided into groups. */
+const GROUPED: Section = "Workbench"
+
 /** Search engines cut a longer description. */
 const MAX_DESCRIPTION = 159
 
@@ -27,8 +43,12 @@ export interface PageHead {
   title: string
   description: string
   section: Section
-  /** Position within the section, lowest first. */
+  /** Position within the section or group, lowest first. */
   order: number
+  /** Part of the section, only in Workbench. */
+  group: Group | null
+  /** Shorter title for the sidebar and the breadcrumb. */
+  nav: string
 }
 
 /** The checked head of a legal page. */
@@ -40,6 +60,7 @@ export interface LegalHead {
 }
 
 const PAGE_KEYS = ["title", "description", "section", "order"] as const
+const OPTIONAL_KEYS = ["group", "nav"] as const
 const LEGAL_KEYS = ["title", "description", "effective"] as const
 
 /**
@@ -50,15 +71,24 @@ const LEGAL_KEYS = ["title", "description", "effective"] as const
  * @throws {Error} When the head is missing, incomplete or has an unknown key or value.
  */
 export function readPage(source: string): { head: PageHead; body: string } {
-  const { values, body } = split(source, PAGE_KEYS)
+  const { values, body } = split(source, PAGE_KEYS, OPTIONAL_KEYS)
   const order = Number(values.order)
   if (!Number.isFinite(order)) throw new Error("`order` must be a number")
+  const section = oneOf(SECTIONS, "section", values.section)
+  if ((section === GROUPED) !== (values.group !== undefined)) {
+    throw new Error(`\`group\` belongs to every ${GROUPED} page and no other`)
+  }
   return {
     head: {
       title: values.title,
       description: values.description,
-      section: oneOf(SECTIONS, "section", values.section),
+      section,
       order,
+      group:
+        values.group === undefined
+          ? null
+          : oneOf(GROUPS, "group", values.group),
+      nav: values.nav ?? values.title,
     },
     body,
   }
@@ -86,20 +116,28 @@ export function readLegalPage(source: string): {
   return { head: values, body }
 }
 
-function split<const K extends string>(
+function split<const K extends string, const O extends string = never>(
   source: string,
-  keys: readonly K[]
-): { values: Record<K | "description", string>; body: string } {
+  keys: readonly K[],
+  optional: readonly O[] = []
+): {
+  values: Record<K | "description", string> & Partial<Record<O, string>>
+  body: string
+} {
   const match = /^---\r?\n(.*?)\r?\n---(?:\r?\n|$)(.*)$/s.exec(source)
   if (match?.[1] === undefined || match[2] === undefined) {
     throw new Error("the page must start with a head between two `---` lines")
   }
-  const found = readValues(match[1], keys)
+  const found = readValues<K | O>(match[1], [...keys, ...optional])
   for (const key of keys) {
     if (!found.get(key)) throw new Error(`add \`${key}\``)
   }
   // The loop above proved that every key has a value.
-  const values = Object.fromEntries(found) as Record<K | "description", string>
+  const values = Object.fromEntries(found) as Record<
+    K | "description",
+    string
+  > &
+    Partial<Record<O, string>>
   const { length } = values.description
   if (length > MAX_DESCRIPTION) {
     throw new Error(

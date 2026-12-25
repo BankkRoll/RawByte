@@ -2,7 +2,9 @@
 title: Message inspector
 description: Read and edit requests and responses as text, bytes, trees or rendered pages, and act on any selected value.
 section: Workbench
-order: 5
+order: 3
+group: Record
+nav: Inspector
 ---
 
 The inspector shows one request or response. You meet the same viewer in Traffic, Replay, Fuzz and Findings, so what you learn here works everywhere.

@@ -3,6 +3,7 @@ title: Permissions and commands
 description: Facts about commands in Rawbyte, including who can act, IDs, plans, approval lifetimes, error codes and repeat safety.
 section: Reference
 order: 6
+nav: Commands
 ---
 
 This page collects the facts about commands that you need as an author of a script, pack or agent. The decision table itself is in [Permissions and approvals](/docs/concepts/permissions-and-approvals/#the-decision-table).

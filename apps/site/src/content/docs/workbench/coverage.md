@@ -2,7 +2,9 @@
 title: Coverage board
 description: See which assets were tested for which weaknesses, with evidence for each cell, and find the gaps before you report.
 section: Workbench
-order: 18
+order: 2
+group: Judge
+nav: Coverage
 ---
 
 A report shows what you found. The coverage board shows what you looked at, and what you did not.

@@ -12,7 +12,7 @@ effective: 2026-12-25
 
 We collect nothing through this website. It has no analytics, no cookies, no forms, no accounts and no advertising, and its pages load nothing from other hosts.
 
-- **Theme.** If you choose a theme in the footer, your browser stores the choice as `system`, `light` or `dark` under the key `theme` in its local storage. It is never sent to us. Clear the site data in your browser to remove it.
+- **Your choices.** Your browser remembers how you set up the pages, only on your computer. Its local storage keeps the theme (`theme`), the operating system whose steps you want to see (`system`), and whether single-letter keys work (`single-keys`), each only after you choose it. Until you close the tab, its session storage keeps which parts of the documentation menu are open and how far it was scrolled (`sidebar`). None of it is ever sent to us. Clear the site data in your browser to remove it.
 - **Search.** Your browser downloads the search index and searches it locally. What you type is not sent anywhere.
 - **Links.** If you follow a link to another website, that website's own policy applies.
 

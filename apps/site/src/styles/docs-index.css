@@ -1,0 +1,420 @@
+/* The front page of the documentation. */
+
+.docs.docs-front main {
+  padding: 0;
+}
+
+@media (width >= 80rem) {
+  .docs.docs-front {
+    --gutter: 2.5rem;
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+
+  .docs-front .sidebar {
+    --gutter: 2rem;
+  }
+}
+
+.front-head,
+.front-section {
+  padding: 1.75rem var(--gutter);
+}
+
+.front-section {
+  border-top-width: 1px;
+}
+
+.front-section > h2 {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  line-height: 1.75rem;
+}
+
+.front-section h3 {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.front-search {
+  width: 100%;
+  height: 3rem;
+  margin-top: 1rem;
+  padding-inline: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid var(--muted-foreground);
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+.front-search:hover {
+  border-color: var(--foreground);
+  color: var(--foreground);
+}
+
+.front-search span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.front-search kbd {
+  margin-left: auto;
+}
+
+.quick-links {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.8125rem;
+}
+
+.quick-links a {
+  color: var(--muted-foreground);
+}
+
+.quick-links a:hover {
+  color: var(--link);
+}
+
+/* Four steps on one line. */
+
+.path {
+  margin-top: 1.25rem;
+  counter-reset: step;
+}
+
+.path li {
+  position: relative;
+  padding: 0 0 1.5rem 2.75rem;
+  counter-increment: step;
+}
+
+.path li:last-child {
+  padding-bottom: 0;
+}
+
+.path li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--muted-foreground);
+  background: var(--background);
+  font-size: var(--text-small);
+  line-height: calc(1.75rem - 2px);
+  text-align: center;
+  content: counter(step);
+}
+
+.path li:not(:last-child)::after {
+  position: absolute;
+  inset: 1.75rem auto 0 0.875rem;
+  border-left: 1px solid var(--border);
+  content: "";
+}
+
+.path h3 {
+  line-height: 1.75rem;
+}
+
+.path-result {
+  color: var(--muted-foreground);
+}
+
+.path-count {
+  margin-top: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.path-systems {
+  display: flex;
+  gap: 1rem;
+}
+
+.path-systems a {
+  color: var(--muted-foreground);
+}
+
+.path-systems a:hover,
+html[data-system="windows"] .path-systems [data-system="windows"],
+html[data-system="macos"] .path-systems [data-system="macos"],
+html[data-system="linux"] .path-systems [data-system="linux"] {
+  color: var(--link);
+}
+
+@media (width >= 75rem) {
+  .path {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .path li,
+  .path li:last-child {
+    padding: 2.5rem 1.5rem 0 0;
+  }
+
+  .path li:not(:last-child)::after {
+    inset: 0.875rem 0 auto 1.75rem;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+/* Goals and areas. */
+
+.goals,
+.app-map {
+  margin-top: 1rem;
+  display: grid;
+  gap: 1.5rem 2rem;
+}
+
+.front-section .goals h3,
+.app-map dt {
+  padding-bottom: 0.375rem;
+  border-bottom-width: 1px;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.goals a {
+  padding-block: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom-width: 1px;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+.goals a svg {
+  color: var(--muted-foreground);
+}
+
+.goals a:hover svg {
+  color: currentcolor;
+}
+
+.app-pictures {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem 2rem;
+}
+
+/* Shows the first part of a picture at a size that can be read. */
+.thumbnail .picture {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.thumbnail img {
+  width: 40rem;
+  max-width: none;
+}
+
+@media (width >= 75rem) {
+  .thumbnail img {
+    width: 52rem;
+  }
+}
+
+.thumbnail figcaption {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+.thumbnail figcaption a {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.app-map {
+  margin-top: 2rem;
+  grid-template-columns: 1fr 1fr;
+}
+
+.app-map dd {
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+.app-map a {
+  text-decoration: none;
+}
+
+.app-map a:hover {
+  text-decoration: underline;
+}
+
+/* The most used facts, from the same source as their pages. */
+
+.look-up {
+  margin-top: 1rem;
+  display: grid;
+  gap: 2rem;
+  font-size: 0.8125rem;
+}
+
+.look-up > div {
+  min-width: 0;
+}
+
+.front-section .look-up h3 {
+  padding-bottom: 0.5rem;
+  border-bottom-width: 1px;
+  font-size: 0.8125rem;
+}
+
+.look-up dl > div {
+  padding-block: 0.375rem;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom-width: 1px;
+  line-height: 1.25rem;
+}
+
+.look-up dt {
+  color: var(--muted-foreground);
+}
+
+.look-up dd {
+  flex: none;
+  text-align: right;
+}
+
+.look-up [data-tone="ask"] {
+  color: var(--warning);
+}
+
+.look-up [data-tone="block"] {
+  color: var(--scope-expired);
+}
+
+.field-list {
+  padding-block: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom-width: 1px;
+}
+
+.field-list a {
+  text-decoration: none;
+}
+
+.field-list a:hover {
+  text-decoration: underline;
+}
+
+.extract-fields > p:last-child {
+  margin-top: 0.75rem;
+}
+
+.look-up .extract-fields dl > div {
+  justify-content: start;
+}
+
+.look-up .extract-fields dd {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* The whole list, with the name of the section in view while its pages pass. */
+
+.all-pages > section {
+  padding-block: 1rem;
+  border-bottom-width: 1px;
+}
+
+.all-pages > h2 {
+  margin-bottom: 0.5rem;
+}
+
+.all-pages > section:last-child {
+  border-bottom-width: 0;
+}
+
+.all-pages h3 {
+  position: sticky;
+  top: var(--sticky-top);
+  padding-block: 0.25rem;
+  align-self: start;
+  background: var(--background);
+}
+
+.all-pages li {
+  padding-block: 0.25rem;
+  break-inside: avoid;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.all-pages li a {
+  text-decoration: none;
+}
+
+.all-pages li a:hover {
+  text-decoration: underline;
+}
+
+@media (width >= 40rem) {
+  .app-map {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .all-pages ul {
+    columns: 2;
+    column-gap: 2rem;
+  }
+}
+
+@media (width >= 48rem) {
+  .goals,
+  .app-pictures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .all-pages > section {
+    display: grid;
+    grid-template-columns: 6rem 1fr;
+    gap: 0 2rem;
+  }
+
+  .all-pages h3 {
+    top: calc(var(--sticky-top) + 1rem);
+  }
+}
+
+@media (width >= 75rem) {
+  .app-map {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .look-up {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .extract-fields {
+    grid-column: 1 / -1;
+  }
+
+  .all-pages ul {
+    columns: 3;
+  }
+}

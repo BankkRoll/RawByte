@@ -12,7 +12,8 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "share-image": "node build/share-image.ts"
+    "share-image": "node build/share-image.ts",
+    "pictures": "node build/pictures.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

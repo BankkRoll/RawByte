@@ -1,188 +1,554 @@
+/* The frame of a documentation page: sidebar, bar, head, contents and the pages beside it. */
+
 .docs {
+  --bar-height: 2.75rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
 
 .docs main {
   min-width: 0;
-  padding: 2rem var(--gutter) 3rem;
+  padding: 1.5rem var(--gutter) 3rem;
 }
 
-.docs > .sidebar,
-.contents {
-  display: none;
+html:has(.docs-bar) {
+  --sticky-top: calc(var(--header-height) + 2.75rem);
 }
 
-.docs-menu {
+.docs-bar {
+  position: sticky;
+  z-index: 2;
+  top: var(--header-height);
+  height: var(--bar-height);
+  display: flex;
+  align-items: stretch;
   border-bottom-width: 1px;
+  background: var(--background);
+  font-size: 0.8125rem;
 }
 
-.docs-menu summary {
-  padding: 0.75rem var(--gutter);
-}
-
-.docs-menu summary span {
+.docs-bar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   color: var(--muted-foreground);
 }
 
-.docs-menu .sidebar {
-  padding: 0 var(--gutter) 1.5rem;
+.docs-bar button:hover {
+  color: var(--foreground);
 }
 
-.sidebar h2,
-.contents h2,
-.page-head nav h2 {
+.docs-bar button:focus-visible {
+  outline-offset: -2px;
+}
+
+.bar-pages {
+  width: 3rem;
+  flex: none;
+  border-right-width: 1px;
+}
+
+.bar-title {
+  min-width: 0;
+  padding-inline: 1rem;
+  flex: 1;
+  align-self: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-contents {
+  padding-inline: 1rem;
+  flex: none;
+  border-left-width: 1px;
+}
+
+/* The sidebar. Below 60rem it is a panel that the browser opens on top of the page. */
+
+.sidebar,
+.contents {
+  border: 0 solid var(--border);
+  background: var(--background);
+  color: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.sidebar::-webkit-scrollbar,
+.contents::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(20rem, calc(100vw - 3rem));
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0 0 2rem;
+  border-right-width: 1px;
+  font-size: 0.8125rem;
+}
+
+.sidebar::backdrop {
+  background: var(--overlay);
+}
+
+/* A soft edge says that the list goes on, because it has no scrollbar. */
+.sidebar[data-more-below] {
+  mask-image: linear-gradient(to top, transparent, black 3rem);
+}
+
+.sidebar[data-more-above] {
+  mask-image: linear-gradient(to bottom, transparent, black 3rem);
+}
+
+.sidebar[data-more-above][data-more-below] {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 3rem calc(100% - 3rem),
+    transparent
+  );
+}
+
+.sidebar-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: var(--header-height);
+  margin-bottom: 0.5rem;
+  padding-left: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom-width: 1px;
+  background: var(--background);
+}
+
+.sidebar-head .search-button {
+  width: auto;
+  flex: 1;
+}
+
+.sidebar-head .search-button span {
+  display: block;
+}
+
+.icon-button {
+  width: var(--header-height);
+  height: 100%;
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+}
+
+.icon-button:hover {
+  color: var(--foreground);
+}
+
+.sidebar :is(summary, a) {
+  --indent: 1rem;
+  min-height: 2rem;
+  padding: 0.25rem 1rem 0.25rem var(--indent);
+  display: flex;
+  align-items: center;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+.sidebar :is(summary, a):hover {
+  background: var(--sidebar);
+  color: var(--foreground);
+}
+
+.sidebar :is(summary, a, button):focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar summary {
+  gap: 0.5rem;
+  list-style: none;
+  font-weight: 500;
+}
+
+.sidebar summary::-webkit-details-marker {
+  display: none;
+}
+
+.sidebar summary svg {
+  color: var(--muted-foreground);
+}
+
+.sidebar details[open] > summary > svg {
+  rotate: 90deg;
+}
+
+.sidebar details li a,
+.sidebar details details > summary {
+  position: relative;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.sidebar details li a {
+  --indent: 2.125rem;
+}
+
+.sidebar details details > summary {
+  --indent: 2.125rem;
+}
+
+.sidebar details details li a {
+  --indent: 3.25rem;
+}
+
+/* One line joins the pages of a section, and a stronger part of it marks the open page. */
+.sidebar li a::before {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--indent) - 0.8125rem);
+  border-left: 1px solid var(--border);
+  content: "";
+}
+
+.sidebar details a[aria-current] {
+  background: var(--accent);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.sidebar li a[aria-current]::before {
+  border-left: 2px solid var(--link);
+}
+
+.sidebar-home[aria-current] {
+  color: var(--link);
+}
+
+/* A closed section with the open page inside still shows where the reader is. */
+.sidebar details:not([open]):has([aria-current]) > summary {
+  color: var(--link);
+}
+
+@media (width < 60rem) {
+  .sidebar:not(:popover-open) {
+    display: none;
+  }
+
+  html:has(.sidebar) {
+    /* The page must not move sideways when the panel stops it from scrolling. */
+    scrollbar-gutter: stable;
+  }
+
+  html:has(.sidebar:popover-open) {
+    overflow: hidden;
+  }
+
+  .sidebar :is(summary, a) {
+    min-height: 2.5rem;
+  }
+}
+
+/* The contents. Below 80rem they open from the bar. */
+
+.contents h2 {
   color: var(--muted-foreground);
   font-size: var(--text-small);
   font-weight: 400;
 }
 
-.sidebar section + section {
-  margin-top: 1.5rem;
-}
-
-.sidebar h2 {
-  padding-block: 0.25rem;
-}
-
-.sidebar a {
-  padding: 0.125rem 0 0.125rem 0.75rem;
-  display: block;
-  border-left: 2px solid var(--border);
-  font-size: 0.8125rem;
-  text-decoration: none;
-}
-
-.sidebar a[aria-current] {
-  border-left-color: var(--link);
-  background: var(--accent);
-}
-
-:is(.contents, .page-head nav) ul {
+.contents ul {
   margin-top: 0.5rem;
 }
 
-:is(.contents, .page-head nav) a {
-  padding-block: 0.25rem;
+.contents a {
+  padding: 0.25rem 0 0.25rem 0.75rem;
   display: block;
+  border-left: 1px solid var(--border);
   color: var(--muted-foreground);
   font-size: var(--text-small);
   line-height: 1rem;
   text-decoration: none;
 }
 
-:is(.contents, .page-head nav) a:hover,
-.contents a[aria-current] {
+.contents [data-level="3"] a {
+  padding-left: 1.5rem;
+}
+
+.contents a:hover {
   color: var(--foreground);
 }
 
-:is(.contents, .page-head nav) [data-level="3"] a {
-  padding-left: 1rem;
+.contents a[aria-current] {
+  border-left-color: var(--link);
+  color: var(--foreground);
+}
+
+.contents a:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (width < 80rem) {
+  .contents {
+    position: fixed;
+    inset: calc(var(--header-height) + 2.75rem - 1px) 0 auto auto;
+    width: min(22rem, 100vw);
+    max-height: calc(100dvh - var(--header-height) - 4rem);
+    margin: 0;
+    padding: 1rem;
+    border-width: 1px 0 1px 1px;
+  }
+
+  .contents:not(:popover-open) {
+    display: none;
+  }
+
+  .contents a {
+    padding-block: 0.5rem;
+  }
 }
 
 @media (width >= 60rem) {
   .docs {
     grid-template-columns: 16rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
     align-content: stretch;
-  }
-
-  .docs-menu {
-    display: none;
   }
 
   .docs > .sidebar {
     position: sticky;
-    top: var(--header-height);
-    height: calc(100vh - var(--header-height));
-    padding: 2rem 1rem 2rem var(--gutter);
-    overflow-y: auto;
+    grid-column: 1;
+    grid-row: 1 / 3;
+    inset: var(--header-height) auto auto;
+    width: auto;
+    height: calc(100dvh - var(--header-height));
+    padding: 1.25rem 0 2rem;
+    border-right-width: 0;
     display: block;
   }
 
+  .sidebar-head,
+  .bar-pages {
+    display: none;
+  }
+
+  .docs-bar,
   .docs main {
+    grid-column: 2;
     border-left-width: 1px;
+  }
+
+  .docs main {
+    padding-top: 2rem;
+  }
+
+  .bar-title {
+    padding-inline: var(--gutter) 1rem;
+  }
+
+  .docs-front .docs-bar {
+    display: none;
+  }
+
+  html:has(.docs-front) {
+    --sticky-top: var(--header-height);
+  }
+
+  .sidebar :is(summary, a) {
+    --indent: var(--gutter);
+  }
+
+  .sidebar details li a,
+  .sidebar details details > summary {
+    --indent: calc(var(--gutter) + 1.125rem);
+  }
+
+  .sidebar details details li a {
+    --indent: calc(var(--gutter) + 2.25rem);
   }
 }
 
 @media (width >= 80rem) {
   .docs {
-    grid-template-columns: 18rem minmax(0, 1fr) 16rem;
+    --gutter: 2rem;
+    grid-template-columns: 17rem minmax(0, 1fr) 16rem;
   }
 
-  .contents {
-    display: block;
+  .docs-bar {
+    display: none;
   }
 
-  .contents nav {
+  html:has(.docs-bar) {
+    --sticky-top: var(--header-height);
+  }
+
+  .docs main {
+    padding-inline: 3rem;
+  }
+
+  .docs > .contents {
     position: sticky;
-    top: var(--header-height);
-    max-height: calc(100vh - var(--header-height));
+    grid-column: 3;
+    grid-row: 1 / 3;
+    inset: var(--header-height) auto auto;
+    width: auto;
+    height: fit-content;
+    max-height: calc(100dvh - var(--header-height));
+    margin: 0;
     padding: 2rem 1.5rem 2rem 0;
-    overflow-y: auto;
+    display: block;
   }
 }
 
-.page-head {
-  padding-bottom: 1.5rem;
+/* The head of a page. */
+
+.breadcrumb .trail {
+  max-width: none;
+  display: flex;
+  flex-wrap: wrap;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+.breadcrumb li + li::before {
+  margin-inline: 0.5rem;
+  content: "/" / "";
+}
+
+.breadcrumb a {
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: var(--foreground);
+  text-decoration: underline;
 }
 
 .page-head h1,
+.front-head h1,
 .not-found h1 {
-  font-size: 1.75rem;
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
   font-weight: 500;
   letter-spacing: -0.03em;
-  line-height: 2.25rem;
+  line-height: 1.25;
+}
+
+.breadcrumb + h1 {
+  margin-top: 0.75rem;
 }
 
 .page-lead {
-  max-width: 68ch;
-  margin-block: 0.75rem 1rem;
+  max-width: 64ch;
+  margin-top: 0.75rem;
   color: var(--muted-foreground);
   font-size: var(--text-large);
 }
 
+.page-tools {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+}
+
+.page-tools :is(button, a) {
+  min-height: 1.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  line-height: 1.5rem;
+  text-decoration: none;
+}
+
+.page-tools :is(button, a):hover {
+  color: var(--foreground);
+}
+
+.page-tools .needs-script {
+  font-size: inherit;
+}
+
+.prose .page-head {
+  padding-bottom: 1.25rem;
+  border-bottom-width: 1px;
+}
+
+/* The text. */
+
 .prose {
   max-width: 48rem;
+}
+
+/* Tables, drawings and pairs follow the width of the text and not of the window. */
+.docs main > .prose {
+  container-type: inline-size;
 }
 
 .prose > * + * {
   margin-top: 1rem;
 }
 
-.prose > :is(p, ul, ol, blockquote) {
+.prose
+  :is(.steps > li, .tab-panel, .result, .more > div, .filter section, .callout)
+  > *
+  + * {
+  margin-top: 1rem;
+}
+
+.prose :is(p, ul, ol, blockquote) {
   max-width: 72ch;
 }
 
-.prose .page-head {
-  border-bottom-width: 1px;
-}
-
 .prose h2 {
-  margin-top: 3rem;
   font-size: 1.25rem;
   letter-spacing: -0.02em;
   line-height: 1.75rem;
 }
 
 .prose h3 {
-  margin-top: 2rem;
   font-size: var(--text-large);
 }
 
-.prose .page-head + h2 {
+.prose > * + h2 {
+  margin-top: 3rem;
+}
+
+.prose > * + h3 {
+  margin-top: 2rem;
+}
+
+.prose > .page-head + * {
   margin-top: 1.5rem;
 }
 
+.prose :is(h2, h3) + * {
+  margin-top: 0.75rem;
+}
+
 .anchor {
-  margin-left: 0.5rem;
+  margin-left: 0.25rem;
+  padding-inline: 0.25rem;
   color: var(--muted-foreground);
+  font-size: 0.875rem;
   font-weight: 400;
+  letter-spacing: normal;
   text-decoration: none;
   opacity: 0;
 }
 
 :is(h2, h3):hover > .anchor,
-.anchor:focus-visible {
+.anchor:focus-visible,
+.anchor[aria-live] {
   opacity: 1;
 }
 
@@ -192,17 +558,15 @@
   }
 }
 
-.prose > :is(ul, ol),
-.prose :is(li, .callout) > :is(ul, ol) {
+.prose :is(ul, ol):not([class]) {
   padding-left: 1.5rem;
 }
 
-.prose > ul,
-.prose :is(li, .callout) > ul {
+.prose ul:not([class]) {
   list-style: "- ";
 }
 
-.prose ol {
+.prose ol:not([class]) {
   list-style: decimal;
 }
 
@@ -210,9 +574,9 @@
   color: var(--muted-foreground);
 }
 
-.prose li + li,
+.prose :is(ul, ol):not([class]) > li + li,
 .prose li > :is(ul, ol) {
-  margin-top: 0.25rem;
+  margin-top: 0.375rem;
 }
 
 .prose hr {
@@ -232,102 +596,63 @@
   font-size: 0.8125rem;
 }
 
-.prose .table-box {
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-}
-
-.prose .table-box thead th {
-  white-space: nowrap;
-}
-
-.prose .table-box td {
-  min-width: 8rem;
-}
-
-@media (width >= 60rem) {
-  .prose .table-box td {
-    min-width: 4rem;
-  }
-
-  .prose .table-box td:first-child:nth-last-child(n + 5) code {
-    white-space: nowrap;
-  }
-}
-
-.callout {
-  padding: 0.75rem 1rem;
-  border-width: 1px;
-  border-left-width: 4px;
-}
-
-.callout > * + * {
-  margin-top: 0.5rem;
-}
-
-.callout-label {
-  font-size: var(--text-small);
-  font-weight: 600;
-}
-
-.callout-label + * {
-  margin-top: 0.25rem;
-}
-
-.callout[data-kind="note"] {
-  border-left-color: var(--info);
-}
-
-.callout[data-kind="note"] .callout-label {
-  color: var(--info);
-}
-
-.callout[data-kind="warning"] {
-  border-left-color: var(--warning);
-}
-
-.callout[data-kind="warning"] .callout-label {
-  color: var(--warning);
-}
-
-.edit {
-  margin-top: 3rem;
-  color: var(--muted-foreground);
-  font-size: var(--text-small);
-}
+/* The pages before and after. */
 
 .pager {
   max-width: 48rem;
-  margin-top: 1rem;
+  margin-top: 4rem;
   display: grid;
-  grid-template-columns: 1fr 1fr;
   border-width: 1px;
 }
 
 .pager a {
-  padding: 0.75rem 1rem;
+  padding: 1rem;
   text-decoration: none;
+}
+
+.pager a + a {
+  border-top-width: 1px;
+}
+
+.pager a:hover {
+  background: var(--sidebar);
+  color: inherit;
+}
+
+.pager strong {
+  display: block;
+  font-weight: 500;
 }
 
 .pager span {
   display: block;
   color: var(--muted-foreground);
   font-size: var(--text-small);
+  line-height: 1.25rem;
 }
 
-.pager [rel="next"] {
-  grid-column: 2;
-  border-left-width: 1px;
-  text-align: right;
+@media (width >= 48rem) {
+  .pager {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pager a + a {
+    border-top-width: 0;
+    border-left-width: 1px;
+  }
+
+  .pager [rel="next"] {
+    grid-column: 2;
+    text-align: right;
+  }
 }
 
-.legal .page-head > .effective {
+/* The legal pages have contents and no sidebar. */
+
+.legal .effective {
+  margin-top: 1.25rem;
   color: var(--muted-foreground);
   font-size: var(--text-small);
-}
-
-.legal .page-head > nav {
-  margin-top: 1.5rem;
 }
 
 @media (width >= 60rem) {
@@ -335,7 +660,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .docs.legal main {
+  .docs.legal :is(main, .docs-bar) {
+    grid-column: 1;
     border-left-width: 0;
   }
 }
@@ -345,52 +671,9 @@
     grid-template-columns: minmax(0, 1fr) 24rem;
   }
 
-  .legal .page-head > nav {
-    display: none;
-  }
-}
-
-.docs-index {
-  padding-block: 3rem;
-}
-
-.docs-index > .page-head {
-  padding-inline: var(--gutter);
-}
-
-.docs-index section {
-  padding: 1.5rem var(--gutter);
-  display: grid;
-  gap: 0.5rem 2rem;
-  border-top-width: 1px;
-}
-
-.docs-index h2 {
-  padding-block: 0.625rem;
-}
-
-.docs-index li {
-  padding-block: 0.625rem;
-  display: grid;
-  gap: 0 2rem;
-}
-
-.docs-index li + li {
-  border-top-width: 1px;
-}
-
-.docs-index li p {
-  color: var(--muted-foreground);
-}
-
-@media (width >= 60rem) {
-  .docs-index section {
-    grid-template-columns: 12rem 1fr;
-  }
-
-  .docs-index li {
-    grid-template-columns: 18rem 1fr;
-    align-items: baseline;
+  .docs.legal > .contents {
+    grid-column: 2;
+    padding-right: 3rem;
   }
 }
 
@@ -406,4 +689,9 @@
 .not-found .not-found-code {
   margin: 0 0 1rem;
   color: var(--muted-foreground);
+}
+
+.not-found .front-search {
+  max-width: 40rem;
+  margin-top: 2rem;
 }

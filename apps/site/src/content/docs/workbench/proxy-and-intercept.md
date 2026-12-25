@@ -2,7 +2,9 @@
 title: Proxy and intercept
 description: Record traffic from browsers, phones and programs, and hold, change, answer or drop messages while they pass.
 section: Workbench
-order: 4
+order: 2
+group: Record
+nav: Proxy, intercept
 ---
 
 The proxy sits between a client and its server and records what they say. Intercept holds a message until you decide what happens to it.

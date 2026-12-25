@@ -3,6 +3,7 @@ title: Permissions and approvals
 description: What an agent, script or pack may do in each mode, when Rawbyte asks you, and what "allow all of this kind" covers.
 section: Concepts
 order: 2
+nav: Permissions
 ---
 
 This page explains who may do what in Rawbyte: the five classes of action, the four modes, the full decision table, and the answers that you can give when Rawbyte asks.
@@ -49,14 +50,14 @@ An action can match several rows. A high-risk request with another account match
 | Run a high-risk check               | Allowed        | Blocked  | Asks you       | Asks you       | Same action, 10 times    |
 | Test for denial of service          | Off by default | Blocked  | Off by default | Off by default | Never                    |
 | Send out of scope                   | Blocked        | Blocked  | Blocked        | Blocked        | Never                    |
-| Reveal a secret                     | Allowed        | Blocked  | Asks you       | Asks you       | Same action, 10 times    |
-| Change scope, limits or permissions | System window  | Asks you | Asks you       | Asks you       | Never                    |
-| Delete data for good                | System window  | Asks you | Asks you       | Asks you       | Never                    |
+| Reveal a secret                     | Asks you       | Blocked  | Asks you       | Asks you       | Same action, 10 times    |
+| Change scope, limits or permissions | Asks you       | Asks you | Asks you       | Asks you       | Never                    |
+| Delete data for good                | Asks you       | Asks you | Asks you       | Asks you       | Never                    |
 | Answer a confirmation or question   | Allowed        | You only | You only       | You only       | Never                    |
 
 - **Within budget** and **If in the plan** mean that the action goes ahead when the plan that you approved covers it. Otherwise Rawbyte asks.
 - **Off by default** means that nobody can do it until a person switches it on for the project. Some tests can take a service down. Even then, an agent has to ask each time.
-- The column **You** is about a person working in the app. Your own click is the decision, so nothing asks you again, with two exceptions that need a system window. The scope applies to you as well.
+- The column **You** is about a person working in the app. Your own click is the decision, so nothing asks you again, except for the three rows that say **Asks you**. The scope applies to you as well.
 
 ## Plans
 
@@ -97,11 +98,22 @@ A destructive command, or an action with more than five targets, also gets a rul
 Every rule has these borders:
 
 - **One holder.** It belongs to the agent, client, script or pack that asked, and to nobody else.
-- **An end.** It ends with the run, after two hours at most. A rule for read requests can last until a date that you choose, up to 30 days ahead. Only the built-in agent and paired clients can get one, and you confirm it in a system window.
+- **An end.** It ends with the run, after two hours at most. A rule for read requests can last until a date that you choose, up to 30 days ahead. Only the built-in agent and paired clients can get one, and you are asked before it starts.
 - **No higher risk.** An action with a higher risk, another identity or a new reason to ask is not covered.
 - **No way around the table.** A rule answers what the table would ask. What the table blocks stays blocked, and nothing leaves the scope.
 
 The rules that apply are listed beside the message box, with their use so far. **Revoke** ends one at once.
+
+## Manage permissions
+
+**Settings**, **Permissions** shows everything that you allowed, in one place:
+
+- **Standard mode** for new conversations
+- **Active rules**, with who holds each one, what it covers, how often it was used and when it ends. **Revoke** ends one, and **Revoke all** ends every one
+- **Connected clients** and what each may do
+- **Latest answers** that you gave
+
+Taking a permission away works at once. Giving more asks you first.
 
 ## Changes that always ask
 
@@ -109,9 +121,9 @@ An agent may ask to change the scope, a limit or a permission, to resume after *
 
 - **There is no "all of this kind".** Every change gets its own answer.
 - **You see the difference.** Rawbyte shows what is added, removed or raised, and warns you about wide rules, unusual names and removed exclusions.
-- **You confirm it in a system window.** This window belongs to the app itself and stands outside the area that shows content of targets. Text from a page or an agent cannot draw or press its buttons.
+- **You answer in the app.** The question of an agent appears in its conversation, and in the waiting list when that conversation is not open. Your own change asks where you make it. No agent, script, pack or outside client can answer.
 
-Your own changes of this kind are confirmed in the same window. A change that only makes a rule stricter needs no confirmation. Revealing a secret to an agent also uses the system window.
+A change that only makes a rule stricter needs no confirmation. Revealing a secret also asks, for you and for an agent. You can allow the same secret again, up to 10 times.
 
 ## The same for every program
 

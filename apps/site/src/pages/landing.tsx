@@ -1,11 +1,11 @@
 import type { ReactNode } from "react"
 
 import { Approvals } from "../components/approvals.tsx"
+import { Figure } from "../components/figure.tsx"
 import { Frame } from "../components/frame.tsx"
 import { GateDemo } from "../components/gate-demo.tsx"
 import { Queries, Transforms } from "../components/language-samples.tsx"
 import { SAMPLES } from "../data/samples.ts"
-import { SCREENSHOT } from "../data/screenshot.ts"
 import { href } from "../href.ts"
 import { DOWNLOAD_URL } from "../../site.config.ts"
 
@@ -261,11 +261,12 @@ export function Landing() {
               <a href={href("/docs/start/app-tour/")}>A tour of the window</a>
             </p>
           </div>
-          <figure>
-            <Screenshot theme="dark" />
-            <Screenshot theme="light" />
-            <figcaption>{SCREENSHOT.caption}</figcaption>
-          </figure>
+          <Figure
+            name="traffic"
+            sizes="(width >= 85rem) 54rem, (width >= 80rem) 62vw, 94vw"
+          >
+            Traffic, with a query, the request and its response. Sample data.
+          </Figure>
         </section>
 
         <section aria-labelledby="agent" className="agent">
@@ -293,8 +294,8 @@ export function Landing() {
             </dl>
             <p>
               A wider scope, a higher limit, more permission or deletion for
-              good asks every time. You confirm it in a window of the system,
-              where no page and no agent can reach the button.
+              good asks every time. The question appears right in the app, and
+              no agent can answer it.
             </p>
           </div>
           <div>
@@ -465,22 +466,5 @@ function Intro(props: { id: string; title: string; children: ReactNode }) {
       <h2 id={props.id}>{props.title}</h2>
       <div>{props.children}</div>
     </div>
-  )
-}
-
-function Screenshot({ theme }: { theme: "dark" | "light" }) {
-  const picture = href(SCREENSHOT.files[theme])
-  return (
-    // On a phone the text in the picture is readable only at full size.
-    <a className={`only-${theme}`} href={picture}>
-      <img
-        src={picture}
-        width={SCREENSHOT.width}
-        height={SCREENSHOT.height}
-        loading="lazy"
-        decoding="async"
-        alt={`${SCREENSHOT.alt} Opens at full size.`}
-      />
-    </a>
   )
 }

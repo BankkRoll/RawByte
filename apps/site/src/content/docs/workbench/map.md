@@ -2,7 +2,8 @@
 title: Map
 description: See the hosts, endpoints, parameters, roles and technologies of a target, how they connect, and what is untested.
 section: Workbench
-order: 14
+order: 1
+group: Judge
 ---
 
 The map shows what a target consists of: hosts, endpoints, parameters, roles, objects, technologies and third parties, with the links between them.

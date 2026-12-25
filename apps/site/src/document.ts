@@ -5,6 +5,7 @@ import { extractTokens, tokenValue } from "../build/tokens.ts"
 import { SITE_URL } from "../site.config.ts"
 import { href } from "./href.ts"
 import firstPaint from "./scripts/first-paint.js?raw"
+import sidebarState from "./scripts/sidebar-state.js?raw"
 
 /** Addresses of the built files, with the base path. */
 export interface SiteAssets {
@@ -45,10 +46,13 @@ const escape = (text: string) =>
  * do not work there.
  */
 function contentPolicy(): string {
-  const hash = createHash("sha256").update(firstPaint).digest("base64")
+  const hashes = [firstPaint, sidebarState].map(
+    (script) =>
+      `'sha256-${createHash("sha256").update(script).digest("base64")}'`
+  )
   return [
     "default-src 'none'",
-    `script-src 'self' 'sha256-${hash}'`,
+    `script-src 'self' ${hashes.join(" ")}`,
     "style-src 'self'",
     "img-src 'self'",
     "font-src 'self'",
@@ -59,6 +63,13 @@ function contentPolicy(): string {
     "trusted-types 'none'",
   ].join("; ")
 }
+
+/** Fills the place that the sidebar keeps for its script. */
+const withSidebarScript = (body: string) =>
+  body.replace(
+    '<script data-inline="sidebar"></script>',
+    () => `<script>${sidebarState}</script>`
+  )
 
 /**
  * Puts the head around a page.
@@ -111,5 +122,5 @@ export function renderDocument(
     '<meta name="twitter:card" content="summary_large_image">',
     `<script type="module" src="${script}"></script>`,
   ].filter((line) => typeof line === "string")
-  return `<!doctype html>\n<html lang="en" class="dark">\n<head>\n${head.join("\n")}\n</head>\n<body>${body}</body>\n</html>\n`
+  return `<!doctype html>\n<html lang="en" class="dark">\n<head>\n${head.join("\n")}\n</head>\n<body>${withSidebarScript(body)}</body>\n</html>\n`
 }

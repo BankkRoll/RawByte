@@ -35,7 +35,7 @@ Passwords and tokens that Rawbyte knows are replaced before anything is sent:
 Authorization: Bearer {{admin.token}}
 ```
 
-The agent can use the account without seeing the token. If it asks to see a secret, you decide in a system window. The real value is added when the request is sent to a target in scope.
+The agent can use the account without seeing the token. If it asks to see a secret, you decide in the app. The real value is added when the request is sent to a target in scope.
 
 This protects known secrets only. It does not recognize every secret, and personal data on a page is not a secret to Rawbyte. [Secrets and labels](/docs/concepts/secrets-and-labels/) lists what redaction misses.
 

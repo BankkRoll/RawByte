@@ -2,7 +2,8 @@
 title: Command line
 description: Use Rawbyte from a terminal, a script or CI, with stable output, safe handling of secrets and the same rules as the app.
 section: Workbench
-order: 22
+order: 2
+group: Connect
 ---
 
 The command line runs the same commands as the app, without a window. Use it on a server, in a script, or in a build pipeline.
@@ -34,7 +35,7 @@ The built-in help lists each command with its options and examples. Manual pages
 
 The command line is not a way around the rules. The scope applies, and so do limits and **Stop**.
 
-In a terminal, Rawbyte can ask you. In a pipeline there is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`. No policy can widen the scope, raise a limit or delete data for good.
+In a terminal, Rawbyte can ask you, except about [changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask). Those are asked in the app. In a pipeline there is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`. No policy can widen the scope, raise a limit or delete data for good.
 
 ## Secrets
 

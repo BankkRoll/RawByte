@@ -15,34 +15,46 @@ Windows and macOS recognize an app by a certificate that its developer pays for 
 
 They also answer more than a certificate does. A certificate names somebody who paid for it. Provenance names the exact source code and the build.
 
-## 1. Compare the checksum
+::::::steps
 
-A checksum is a fingerprint of the file. Calculate it and compare it with the value on the release page. In the commands, replace the name with that of your file.
+## Compare the checksum
 
-On Windows, in PowerShell:
+A checksum is a fingerprint of the file. Calculate it and compare it with the value on the release page. In the command, replace the name with that of your file:
+
+::::tabs
+
+:::tab Windows
 
 ```text
 Get-FileHash .\rawbyte-installer.exe -Algorithm SHA256
 ```
 
-On macOS:
+:::
+
+:::tab macOS
 
 ```bash
 shasum -a 256 rawbyte.dmg
 ```
 
-On Linux:
+:::
+
+:::tab Linux
 
 ```bash
 sha256sum rawbyte.deb
 ```
+
+:::
+
+::::
 
 If one character differs, delete the file and download it again. If it differs a second time, do not open it, and [report it privately](/docs/project/security/).
 
 > [!NOTE]
 > A checksum shows that the file arrived as it was published. It does not show who published it. The next check does.
 
-## 2. Check where it was built
+## Check where it was built
 
 Every release has **build provenance**. This statement names the source code and the build that produced the file, and GitHub keeps it apart from the file. With it, you do not have to trust that somebody uploaded the right file by hand.
 
@@ -54,7 +66,7 @@ gh attestation verify rawbyte.deb --repo BankkRoll/RawByte
 
 The command calculates the hash of your file, looks for a statement about exactly this hash, and checks that it comes from a build of the repository. If it reports no matching statement, the file did not come from the official build. Delete it.
 
-## 3. Open it
+## Open it
 
 Your system still shows its warning, because it does not know about your checks. Continue only if both were right:
 
@@ -63,6 +75,8 @@ Your system still shows its warning, because it does not know about your checks.
 - [Linux](/docs/start/install-linux/): usually no message at all for a downloaded package
 
 You never have to turn off a protection of your system for Rawbyte. If a guide on another website tells you to, do not follow it.
+
+::::::
 
 ## See what is inside
 

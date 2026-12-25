@@ -2,7 +2,8 @@
 title: Access matrix
 description: Repeat requests as every test account, compare real access with expected access, and turn mismatches into leads.
 section: Workbench
-order: 11
+order: 4
+group: Test by hand
 ---
 
 The access matrix answers one question for many requests at once: who can reach this, and should they? You find it as a tab in **Identities**.

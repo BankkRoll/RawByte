@@ -3,6 +3,7 @@ title: Frequently asked questions
 description: Short answers about cost, licenses, AI, your data, permission to test, and how Rawbyte relates to other security tools.
 section: Project
 order: 7
+nav: FAQ
 ---
 
 Short answers to common questions, with links to the full story.
@@ -82,7 +83,7 @@ Because Rawbyte has no paid certificate from Microsoft's or Apple's programs, so
 
 ## Can an agent change my scope?
 
-Only if you confirm it. An agent may ask, and Rawbyte shows you the exact difference in a window of the system. There is no "allow all" for such changes. See [Permissions and approvals](/docs/concepts/permissions-and-approvals/).
+Only if you confirm it. An agent may ask, and Rawbyte shows you the exact difference in the app. There is no "allow all" for such changes. See [Permissions and approvals](/docs/concepts/permissions-and-approvals/).
 
 ## Can I use my Claude subscription?
 

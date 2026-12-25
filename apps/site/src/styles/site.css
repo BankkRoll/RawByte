@@ -5,6 +5,8 @@
 @import "./gate.css";
 @import "./landing.css";
 @import "./docs.css";
+@import "./parts.css";
+@import "./docs-index.css";
 @import "./share-image.css";
 
 /* The colors of the app. The build copies them here from its token file. */

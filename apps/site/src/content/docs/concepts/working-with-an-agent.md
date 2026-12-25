@@ -3,6 +3,7 @@ title: Working with an agent
 description: How to direct an AI agent in Rawbyte, what prompt injection is, and which controls hold even when a model is fooled.
 section: Concepts
 order: 7
+nav: Working with agents
 ---
 
 An AI agent can do part of the testing for you. This page explains how to divide the work, how to give good instructions, and why the safety does not depend on the model. [Agent](/docs/workbench/ai-agent/) describes the panel itself.
@@ -30,7 +31,7 @@ These always need your answer, in every mode, and never offer "allow all of this
 - resuming after **Stop**
 - deleting data for good
 
-You confirm them in a window of the system, outside the area that shows content of targets. Rawbyte writes what stands there from the real change, not from the words of the agent.
+The question appears right in the conversation, and no agent can answer it. Rawbyte writes what stands there from the real change, not from the words of the agent.
 
 No agent can answer a confirmation, and none can confirm a finding. Rawbyte also never submits a report.
 
@@ -47,7 +48,7 @@ Better prompts reduce the problem. They do not remove it. Rawbyte is therefore b
 | Contact a server outside the scope     | The gate blocks it                                                                           |
 | Send a secret                          | It has only the label, and the value goes only into an approved request to a target in scope |
 | Run a destructive action               | Rawbyte asks you or refuses                                                                  |
-| Widen the scope or its own permissions | You confirm each change in a system window                                                   |
+| Widen the scope or its own permissions | You confirm each change                                                                      |
 | Swap the request after you approved it | The approval covers the exact request                                                        |
 
 Text from the target also carries a mark that says it is untrusted, and it is never read as a [template](/docs/reference/variables/).

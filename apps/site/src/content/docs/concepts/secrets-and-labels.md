@@ -19,7 +19,7 @@ A secret has a **label** made from the identity and the field:
 {{admin.token}}
 ```
 
-Lists, logs, errors and prompts show the label. The value itself is read only at the moment it is needed, and each read needs a reason, such as sending a request or showing the value to a person. The reason is logged. The value is not. If you reveal a value on the screen, it hides itself again after 30 seconds. An agent can ask to see a value. Rawbyte then names the kind of secret, and you decide in a system window.
+Lists, logs, errors and prompts show the label. The value itself is read only at the moment it is needed, and each read needs a reason, such as sending a request or showing the value to a person. The reason is logged. The value is not. If you reveal a value on the screen, it hides itself again after 30 seconds. An agent can ask to see a value. Rawbyte then names the kind of secret, and you decide in the app.
 
 You can write a label into a request. The value is put in when the request is assembled for sending, after all checks. An agent can therefore use an account without ever seeing its token.
 

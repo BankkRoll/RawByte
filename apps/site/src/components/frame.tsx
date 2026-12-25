@@ -1,5 +1,6 @@
 import {
   DesktopIcon,
+  KeyboardIcon,
   MagnifyingGlassIcon,
   MoonIcon,
   SunIcon,
@@ -14,6 +15,16 @@ const THEMES = [
   ["system", "System", DesktopIcon],
   ["light", "Light", SunIcon],
   ["dark", "Dark", MoonIcon],
+] as const
+
+/** What the search offers before anything is typed. */
+const FIRST_RESULTS = [
+  ["Start", "Verify a download", "/docs/start/verify-a-download/"],
+  ["Start", "Your first test", "/docs/start/first-test/"],
+  ["Workbench", "Traffic", "/docs/workbench/traffic/"],
+  ["Reference", "Query fields", "/docs/reference/query-fields/"],
+  ["Reference", "Keyboard shortcuts", "/docs/reference/keyboard-shortcuts/"],
+  ["Guides", "Troubleshooting", "/docs/guides/troubleshooting/"],
 ] as const
 
 /** The parts around every page: skip link, header, footer and search. */
@@ -84,16 +95,27 @@ function Footer() {
         AGPL-3.0-or-later. This site has no analytics and no cookies, and loads
         nothing from other hosts.
       </p>
-      <fieldset className="theme needs-script">
-        <legend className="hidden-label">Theme</legend>
-        {THEMES.map(([value, label, Icon]) => (
-          <label key={value}>
-            <input type="radio" name="theme" value={value} />
-            <Icon size={14} aria-hidden="true" />
-            {label}
-          </label>
-        ))}
-      </fieldset>
+      <div className="footer-tools needs-script">
+        <button
+          type="button"
+          className="footer-keys"
+          data-open-keys
+          aria-keyshortcuts="?"
+        >
+          <KeyboardIcon size={14} aria-hidden="true" />
+          Keyboard
+        </button>
+        <fieldset className="theme">
+          <legend className="hidden-label">Theme</legend>
+          {THEMES.map(([value, label, Icon]) => (
+            <label key={value}>
+              <input type="radio" name="theme" value={value} />
+              <Icon size={14} aria-hidden="true" />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      </div>
     </footer>
   )
 }
@@ -124,9 +146,23 @@ function SearchDialog() {
         </button>
       </div>
       <p className="search-state" role="status">
-        Type a word, such as gate or replay.
+        Type a word, or choose one of these.
       </p>
-      <div id="site-search-results" role="listbox" aria-label="Results" />
+      <div id="site-search-results" role="listbox" aria-label="Results">
+        {FIRST_RESULTS.map(([section, title, path], index) => (
+          <a
+            key={path}
+            id={`site-search-result-${index}`}
+            role="option"
+            aria-selected="false"
+            tabIndex={-1}
+            href={href(path)}
+          >
+            <div className="result-place">{section}</div>
+            <div className="result-title">{title}</div>
+          </a>
+        ))}
+      </div>
     </dialog>
   )
 }

@@ -55,6 +55,23 @@ A message is split once, after the first blank line, into head and body. Both pa
 
 A value called `completeness` is 0 if everything was stored, 1 if a size limit cut the message, and 2 if the connection or the recording ended early.
 
+Four columns end in `_key`: `host_key`, `method_key`, `path_key` and `response_type_key`. They hold the same text without the difference between upper and lower case, so that Rawbyte can sort and compare quickly. Use the column without `_key` for the recorded text.
+
+`redirected_from` names the exchange whose response led to this one. That exchange may have been removed.
+
+## How a message was carried
+
+The column `connection` is a JSON object of at most 32,768 bytes. A missing field means that nobody recorded the fact, never "no".
+
+| Field             | Meaning                                                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `is_reused`       | Whether an earlier request had already used the connection                                                                                                                             |
+| `timings`         | Milliseconds from the start to each step: `connected`, `secured`, `first_sent`, `last_sent`, `first_received` and `finished`                                                           |
+| `tls`             | `cipher`, `key_exchange`, `protocol`, `sent_name` and `certificate`. The version has a column of its own, also called `tls`                                                            |
+| `tls.certificate` | `subject`, `names`, `issuer`, `valid_from`, `valid_until`, `problems` and `accepted_by_choice`. An empty list of problems means that the certificate was checked and nothing was wrong |
+
+A server chooses what its certificate says. Each text is therefore cut after 256 bytes, lists keep 16 entries, and control characters are replaced.
+
 ## Rules for other programs
 
 - Close the project first, then copy the **whole** folder. Copying only `project.db` can lose the latest changes.

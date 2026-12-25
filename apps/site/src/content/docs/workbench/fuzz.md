@@ -2,7 +2,8 @@
 title: Fuzz
 description: Send many controlled variations of a request, group the answers, and stop before the target suffers.
 section: Workbench
-order: 12
+order: 5
+group: Test by hand
 ---
 
 Fuzzing means sending many variations of one request to find inputs that are handled differently. Fuzz builds the variations, keeps to your limits and groups the answers, so that you look at a few groups instead of thousands of rows.

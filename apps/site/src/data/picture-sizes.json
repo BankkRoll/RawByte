@@ -1,0 +1,22 @@
+{
+  "traffic": {
+    "width": 1240,
+    "height": 830
+  },
+  "details": {
+    "width": 1240,
+    "height": 930
+  },
+  "decoder": {
+    "width": 1240,
+    "height": 570
+  },
+  "agent": {
+    "width": 880,
+    "height": 790
+  },
+  "welcome": {
+    "width": 1120,
+    "height": 600
+  }
+}

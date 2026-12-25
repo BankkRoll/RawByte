@@ -3,6 +3,7 @@ title: Design and accessibility
 description: How the Rawbyte window is designed for long work, keyboard use, screen readers, zoom and contrast, and where its limits are.
 section: Project
 order: 5
+nav: Accessibility
 ---
 
 This page describes the choices behind the interface, what it does for accessibility, and where its limits are.

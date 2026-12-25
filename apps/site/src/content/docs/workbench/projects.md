@@ -3,6 +3,7 @@ title: Projects
 description: Create, open, import, back up, archive and delete projects, and see the state of each engagement on the project page.
 section: Workbench
 order: 1
+group: Prepare
 ---
 
 A project holds one piece of work: its scope, traffic, identities, notes and findings. This page shows how to manage projects. [Projects and storage](/docs/concepts/projects-and-storage/) explains what is inside.
@@ -50,7 +51,7 @@ Only a backup helps when the disk fails.
 2. Look at the [coverage board](/docs/workbench/coverage/) for gaps that belong in the report.
 3. Archive the project if you may keep the data. Delete it if you may not.
 
-Deleting moves the project to a holding folder first, from where you can restore it. Deleting it for good is a separate step, which you confirm in a system window.
+Deleting moves the project to a holding folder first, from where you can restore it. Deleting it for good is a separate step, which you confirm again.
 
 ## When something goes wrong
 

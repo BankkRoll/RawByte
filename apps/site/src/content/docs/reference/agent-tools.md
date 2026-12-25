@@ -3,6 +3,7 @@ title: Agent and MCP tools
 description: The tools that the built-in agent and MCP clients can use, with input, result, permission and limit, plus resources and prompts.
 section: Reference
 order: 11
+nav: Agent tools
 ---
 
 The built-in agent and paired MCP clients use the same tools. Each has its own permission, so you can let one client read and another one send. [MCP server and client](/docs/workbench/mcp/) explains how to connect a client.
@@ -11,7 +12,7 @@ The built-in agent and paired MCP clients use the same tools. Each has its own p
 
 There is no tool to answer a confirmation, install a pack or submit a report. That stays with a person, in the app.
 
-A tool can ask for a change of the scope, a limit or a permission, for a secret, or for a deletion for good. The call then waits for you. Rawbyte shows the exact change in a system window, and nothing happens before you agree. See [Changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask).
+A tool can ask for a change of the scope, a limit or a permission, for a secret, or for a deletion for good. The call then waits for you. Rawbyte shows the exact change in the app, and nothing happens before you agree. See [Changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask).
 
 ## Read the tables
 

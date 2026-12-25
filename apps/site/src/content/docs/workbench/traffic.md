@@ -2,24 +2,21 @@
 title: Traffic
 description: Search, sort, group, tag and export recorded requests, and send them on to other tools without copying them.
 section: Workbench
-order: 3
+order: 1
+group: Record
 ---
 
-Traffic lists every request that Rawbyte recorded or sent, with its response. Most work starts here. This page shows how to find the interesting rows and what to do with them.
+Traffic lists every request that Rawbyte recorded or sent, with its response. Filter the table, select a row, and send it on.
 
-## Read the table
+:::figure traffic
 
-One request with its response is an **exchange**, and each has one row. The usual columns are number, time, method, host, path, status, type, size, duration, identity, source and tags. Choose **Columns** to add or hide some.
+A query at the top, matching requests in the table, and the selected request with its response below. Sample data.
 
-- **Source** shows who caused the request: the browser, a program, you, a pack, a script or the agent.
-- **A dot** marks an endpoint that is new since your last session.
-- **Dimmed rows** are [your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) outside the scope. They show the connection, without a path or content. You can turn them off under **Settings**, then **Privacy**.
+:::
 
-New rows never move your selection. A button shows how many arrived, and takes you to the latest. **Pause live updates** holds the table still.
+## Find a request
 
-## Filter
-
-Press `/` to go to the query bar, and type:
+Press [[/]] and type a query:
 
 | Query                                              | Finds                                |
 | -------------------------------------------------- | ------------------------------------ |
@@ -29,42 +26,68 @@ Press `/` to go to the query bar, and type:
 | `path~admin -status:(401,403,404)`                 | Admin paths that were not refused    |
 | `response.size > request.size sort:-size limit:50` | The largest answers first            |
 
-If you make a mistake, Rawbyte marks the exact word and suggests a correction. [Query language](/docs/reference/query-language/) has the whole syntax. If you prefer to click, the filter builder writes the same query for you.
+Rawbyte marks a mistake at the exact word and offers a correction. If you prefer to click, the filter builder writes the same query. **Save view** keeps it together with its columns.
 
-Choose **Save view** to keep a query together with its columns.
+[Query fields](/docs/reference/query-fields/) lists everything you can ask for, and [Query language](/docs/reference/query-language/) explains the syntax.
 
-## Reduce the noise
+## Read the table
 
-- **Group similar** joins nearly identical requests, so that one endpoint is one row with a count. Rawbyte tells you why requests were grouped, and you can split a group.
-- **Hide** what you never need, such as images and fonts, with a query like `-type:(image,font)`.
-- **Clean up** old traffic. You see first what would be removed, and pinned evidence always stays.
+Each row is an **exchange**: one request with its response. **Columns** adds or hides details.
 
-## Mark and collect
+:::facts
 
-Select one or several rows to add a color, a tag or a comment. A change to many rows shows their number first and can be undone.
+- **Source** Who caused the request: the browser, a program, you, a pack, a script or the agent
+- **Dot** The endpoint is new since your last session
+- **Dimmed row** [Your own browsing](/docs/concepts/scope-and-gate/#your-own-browsing) outside the scope. It has no path or no content, and **Settings**, **Privacy** can turn it off
 
-A **collection** keeps requests for later, with an order, a status and notes. Use it as a work list, or as the input for the [access matrix](/docs/workbench/access-matrix/) or a [scan](/docs/workbench/scanner/).
+:::
+
+New rows never move your selection. A button counts them and takes you to the latest. **Pause live updates** holds the table still.
 
 ## Send it on
 
-| Action               | Shortcut       | Result                            |
-| -------------------- | -------------- | --------------------------------- |
-| **Send to Replay**   | `Ctrl+R`       | A copy that you can edit and send |
-| **Send to Fuzz**     | `Ctrl+I`       | A template for variations         |
-| **Compare selected** | `Ctrl+Shift+C` | Two exchanges side by side        |
-| **Save as evidence** | `Ctrl+E`       | A fixed copy for a finding        |
+| Action               | Keys            | Result                            |
+| -------------------- | --------------- | --------------------------------- |
+| **Send to Replay**   | [[Mod+R]]       | A copy that you can edit and send |
+| **Send to Fuzz**     | [[Mod+I]]       | A template for variations         |
+| **Compare selected** | [[Mod+Shift+C]] | Two exchanges side by side        |
+| **Save as evidence** | [[Mod+E]]       | A fixed copy for a finding        |
 
-On macOS, use `Cmd` instead of `Ctrl`.
+## See what happened on the wire
 
-## Streams
+**Details** shows how long each phase took, the connection and its certificate, and the program that sent the request.
 
-WebSocket connections, server-sent events and gRPC streams have a view of their own. It lists the messages in order, with direction, size and time. The same query language works there, for example with `ws.direction`.
+:::figure details
+
+The Details tab of one request. Sample data.
+
+:::
+
+**Message** shows the bytes themselves. [Message inspector](/docs/workbench/inspector/) describes its views.
+
+## Reduce the noise
+
+- **Group similar** turns nearly identical requests into one row with a count. Rawbyte says why they belong together, and you can split a group.
+- **Hide** what you never need with a query such as `-type:(image,font)`.
+- **Clean up** removes old traffic. You see first what would go, and pinned evidence always stays.
+
+## Mark and collect
+
+Select one or several rows to add a color, a tag or a comment. A change to many rows shows their number first, and you can undo it.
+
+A **collection** keeps requests with an order, a status and notes. Use it as a work list, or as input for the [access matrix](/docs/workbench/access-matrix/) or a [scan](/docs/workbench/scanner/).
+
+## Follow a stream
+
+WebSocket connections, server-sent events and gRPC streams list their messages in order, with direction, size and time. The same queries work there:
+
+```text query
+ws.direction:received size>10kb
+```
 
 ## Export
 
-Choose **Export traffic** for the selected rows. You can create HAR, cURL, raw HTTP, a Postman collection or Burp XML.
+Select rows and choose **Export traffic** for HAR, cURL, raw HTTP, a Postman collection or Burp XML.
 
 > [!WARNING]
 > Exact traffic contains live passwords and sessions. Export it without secrets if anyone else will read it.
-
-The [inspector](/docs/workbench/inspector/) describes the two panes below the table.

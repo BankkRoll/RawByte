@@ -29,7 +29,7 @@ export const APPROVALS: Record<Approval, { text: string; tone: string }> = {
   blocked: { text: "Blocked", tone: "block" },
   blocked_by_default: { text: "Off by default", tone: "block" },
   person_only: { text: "You only", tone: "block" },
-  confirm_own: { text: "System window", tone: "ask" },
+  confirm_own: { text: "Asks you", tone: "ask" },
 }
 
 const MODES = [
@@ -47,34 +47,37 @@ export function Approvals() {
       aria-label="Who may do what"
       tabIndex={0}
     >
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" rowSpan={2}>
+      {/* The roles keep it a table for screen readers when a phone shows it as blocks. */}
+      <table role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col" rowSpan={2}>
               Action
             </th>
-            <th scope="col" rowSpan={2}>
+            <th role="columnheader" scope="col" rowSpan={2}>
               You
             </th>
-            <th scope="colgroup" colSpan={MODES.length}>
+            <th role="columnheader" scope="colgroup" colSpan={MODES.length}>
               An agent, by the mode you choose
             </th>
           </tr>
-          <tr>
+          <tr role="row">
             {MODES.map(([key, label]) => (
-              <th key={key} scope="col">
+              <th key={key} role="columnheader" scope="col">
                 {label}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {SAMPLES.approvals.map((row) => (
-            <tr key={row.situation}>
-              <th scope="row">{SITUATIONS[row.situation] ?? row.situation}</th>
-              <Cell approval={row.person} />
-              {MODES.map(([key]) => (
-                <Cell key={key} approval={row[key]} />
+            <tr key={row.situation} role="row">
+              <th role="rowheader" scope="row">
+                {SITUATIONS[row.situation] ?? row.situation}
+              </th>
+              <Cell label="You" approval={row.person} />
+              {MODES.map(([key, label]) => (
+                <Cell key={key} label={label} approval={row[key]} />
               ))}
             </tr>
           ))}
@@ -84,7 +87,11 @@ export function Approvals() {
   )
 }
 
-function Cell({ approval }: { approval: Approval }) {
+function Cell({ label, approval }: { label: string; approval: Approval }) {
   const { text, tone } = APPROVALS[approval]
-  return <td data-tone={tone}>{text}</td>
+  return (
+    <td role="cell" data-label={label} data-tone={tone}>
+      {text}
+    </td>
+  )
 }

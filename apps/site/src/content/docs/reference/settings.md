@@ -9,23 +9,24 @@ Open the settings with `Ctrl+,`, or `Cmd+,` on macOS, and type a word to find on
 
 ## Groups
 
-| Group      | Contains                                                                      |
-| ---------- | ----------------------------------------------------------------------------- |
-| General    | Project at startup, language, updates, notifications, backup location         |
-| Appearance | Theme, density, font size, zoom, motion, layout, columns                      |
-| Editor     | Line wrap, invisible characters, indentation, formatting, syntax colors       |
-| Shortcuts  | Preset, your own keys, conflicts, import and export                           |
-| Proxy      | Listeners, protocols, upstream proxy, certificates, pass-through, body limits |
-| Scope      | Rules, rates, number of requests at once, hours, headers, blocked tests       |
-| Browser    | Installation, profiles, extensions, proxy and recording                       |
-| AI         | Providers, choice of model, local only, budgets, redaction and agent mode     |
-| MCP        | Server, clients, permissions, end dates and outside servers                   |
-| Packs      | Sources, permissions, versions, script runtime and external tools             |
-| Callbacks  | Listener, retention, responses and known bots                                 |
-| Privacy    | Stored traffic, secret detection, removal on export and automatic lock        |
-| Storage    | Location, retention, cleanup, encryption and integrity check                  |
-| Remote     | Engines, people, roles and trusted devices                                    |
-| Advanced   | Performance, logs, diagnostics and reset by section                           |
+| Group       | Contains                                                                          |
+| ----------- | --------------------------------------------------------------------------------- |
+| General     | Project at startup, language, updates, notifications, backup location             |
+| Appearance  | Theme, density, font size, zoom, motion, layout, columns                          |
+| Editor      | Line wrap, invisible characters, indentation, formatting, syntax colors           |
+| Shortcuts   | Preset, your own keys, conflicts, import and export                               |
+| Proxy       | Listeners, protocols, upstream proxy, certificates, pass-through, body limits     |
+| Scope       | Rules, rates, number of requests at once, hours, headers, blocked tests           |
+| Browser     | Installation, profiles, extensions, proxy and recording                           |
+| AI          | Providers, choice of model, local only, budgets, redaction and agent mode         |
+| MCP         | Server, clients, permissions, end dates and outside servers                       |
+| Permissions | Standard mode, active rules with **Revoke**, connected clients and latest answers |
+| Packs       | Sources, permissions, versions, script runtime and external tools                 |
+| Callbacks   | Listener, retention, responses and known bots                                     |
+| Privacy     | Stored traffic, secret detection, removal on export and automatic lock            |
+| Storage     | Location, retention, cleanup, encryption and integrity check                      |
+| Remote      | Engines, people, roles and trusted devices                                        |
+| Advanced    | Performance, logs, diagnostics and reset by section                               |
 
 ## Where a value comes from
 
@@ -42,7 +43,7 @@ Use a project value when one client needs something special, such as a lower rat
 
 Most changes apply at once. Changes to certificates, the network, privacy and permissions, and those that need a restart, show their effect first. Nothing happens until you choose to apply them.
 
-An agent or a connected program can ask to change a setting that concerns security. You confirm each change in a system window.
+An agent or a connected program can ask to change a setting that concerns security. You confirm each change in the app.
 
 ## Appearance
 

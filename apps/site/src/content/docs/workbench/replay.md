@@ -2,7 +2,8 @@
 title: Replay
 description: Edit and resend a request, keep every version with its answer, compare results, and send groups of requests.
 section: Workbench
-order: 6
+order: 1
+group: Test by hand
 ---
 
 Replay is the place to change one request, send it again, and see what changed in the answer.

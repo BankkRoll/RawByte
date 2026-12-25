@@ -3,6 +3,7 @@ title: Connect an MCP client
 description: Let Claude Code, Codex or another MCP client work in a Rawbyte project, with its own permissions, limits and end date.
 section: Guides
 order: 4
+nav: Connect MCP clients
 ---
 
 MCP, the Model Context Protocol, lets an AI client use tools of another program. This guide connects a client such as Claude Code or Codex to an open project. The client gets the same tools as the built-in agent, limited to what you grant.
@@ -51,7 +52,7 @@ With the grant to send and the mode **Ask**, the confirmation appears in the Raw
 
 ## What a client may ask for
 
-A client has the same abilities as the built-in agent, within your grant. It may also ask to change the scope or a limit, to see a secret, or to delete something for good. You then confirm each case in Rawbyte, in a window of the system, and there is no "allow all" for a change of scope, limits or permissions, or for deletion. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the table.
+A client has the same abilities as the built-in agent, within your grant. It may also ask to change the scope or a limit, to see a secret, or to delete something for good. You then confirm each case in Rawbyte, and there is no "allow all" for a change of scope, limits or permissions, or for deletion. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the table.
 
 A client can never answer a confirmation or submit a report. A tool that you did not grant is missing from its list. [Agent and MCP tools](/docs/reference/agent-tools/) lists all of them.
 

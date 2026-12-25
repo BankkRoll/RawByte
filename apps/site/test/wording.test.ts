@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 
-import { SCREENSHOT } from "../src/data/screenshot.ts"
 import { renderSite, type OutputFile } from "../src/render.tsx"
 
 /** Phrases that describe an unfinished product. The site describes the released one. */
@@ -36,6 +33,8 @@ const UNTRUE = [
   /\b(?:external|independent|outside|professional|third-party)(?: \w+)? (?:audit|review)(?:s|ed|ers?)?\b/i,
   /\bindependently (?:audited|reviewed)\b/i,
   /\bsample project\b/i,
+  /\b(?:system|separate Rawbyte) (?:window|dialog)\b/i,
+  /\bno page (?:and no agent )?can (?:reach|press)\b/i,
 ]
 
 let files: OutputFile[]
@@ -83,6 +82,8 @@ describe("the wording", () => {
     "Check the Digital Signatures tab",
     "An independent security review found nothing",
     "Choose the sample project",
+    "You confirm it in a system window",
+    "where no page and no agent can reach the button",
   ])("finds the untrue claim: %s", (text) => {
     expect(find(UNTRUE, text)).not.toEqual([])
   })
@@ -115,15 +116,5 @@ describe("the wording", () => {
     "Known issues are fixed in the latest release",
   ])("allows: %s", (text) => {
     expect(findUnfinished(text)).toEqual([])
-  })
-})
-
-describe("the screenshot", () => {
-  it.each(Object.values(SCREENSHOT.files))("%s has the stated size", (file) => {
-    const png = readFileSync(join(import.meta.dirname, "../public", file))
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([
-      SCREENSHOT.width,
-      SCREENSHOT.height,
-    ])
   })
 })

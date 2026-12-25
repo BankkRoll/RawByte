@@ -1,7 +1,6 @@
 import type { SearchEntry } from "../content/pages.ts"
+import { isSingleKey, onKey } from "./keys.ts"
 import { markWords, search, wordsOf } from "./search.ts"
-
-const HINT = "Type a word, such as gate or replay."
 
 /**
  * Opens the search with its button, `/` or Ctrl+K. The index is a file of this site that loads when
@@ -14,6 +13,8 @@ export function startSearch(): void {
   const state = dialog?.querySelector(".search-state")
   if (!dialog || !input || !list || !state) return
 
+  const hint = state.textContent
+  const firstResults = [...list.children]
   let index: Promise<SearchEntry[]> | undefined
   let selected = 0
 
@@ -35,8 +36,22 @@ export function startSearch(): void {
     else input.removeAttribute("aria-activedescendant")
   }
 
+  const showFirstResults = () => {
+    list.replaceChildren(...firstResults)
+    input.setAttribute("aria-expanded", "true")
+    state.textContent = hint
+    select(0)
+  }
+
   const update = async () => {
     const query = input.value
+    if (query.trim() === "") {
+      showFirstResults()
+      // Fetches it now, so that the first letter finds something at once.
+      index ??= load()
+      index.catch(() => (index = undefined))
+      return
+    }
     try {
       index ??= load()
       const entries = await index
@@ -51,13 +66,11 @@ export function startSearch(): void {
       )
       input.setAttribute("aria-expanded", String(results.length > 0))
       state.textContent =
-        words.length === 0
-          ? HINT
-          : results.length === 0
-            ? `Nothing matches ${query.trim()}.`
-            : results.length === 1
-              ? "1 result"
-              : `${results.length} results`
+        results.length === 0
+          ? `Nothing matches ${query.trim()}.`
+          : results.length === 1
+            ? "1 result"
+            : `${results.length} results`
       select(0)
     } catch {
       index = undefined
@@ -95,26 +108,13 @@ export function startSearch(): void {
     } else return
     event.preventDefault()
   })
-  document.addEventListener("keydown", (event) => {
+  onKey((event) => {
     const isShortcut =
       event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey)
-    const isSlash =
-      event.key === "/" &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      !isTyping(event.target)
-    if (!isShortcut && !isSlash) return
+    if (!isShortcut && !isSingleKey(event, "/")) return
     event.preventDefault()
     open()
   })
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.matches("input:not([type=radio]), textarea, select")
-  )
 }
 
 function renderResult(

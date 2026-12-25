@@ -3,6 +3,7 @@ title: A tour of the app window
 description: What each part of the Rawbyte window shows, how to arrange your workspace, and how to find any action quickly.
 section: Start
 order: 9
+nav: Tour of the window
 ---
 
 This page shows you around the window, so that you know where to look. The areas themselves have their own pages under **Workbench**.
@@ -22,13 +23,13 @@ The last step sums up your answers and links to these pages. You can change ever
 
 ## The five parts
 
-| Part       | Where  | What it shows                                                                                    |
-| ---------- | ------ | ------------------------------------------------------------------------------------------------ |
-| Top bar    | Top    | Project, scope, proxy, active identity, model, waiting approvals, the action search and **Stop** |
-| Left rail  | Left   | The areas of the workbench                                                                       |
-| Workspace  | Center | Open areas as tabs, in up to four panes                                                          |
-| Side panel | Right  | **Agent**, **Notes** and **Details**                                                             |
-| Bottom bar | Bottom | Running jobs, request rate, callbacks, storage and errors                                        |
+| Part       | Where  | What it shows                                                                                               |
+| ---------- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| Top bar    | Top    | The sidebar button, scope, proxy, active identity, model, waiting approvals, the action search and **Stop** |
+| Sidebar    | Left   | The open project in the first row, then the areas of the workbench                                          |
+| Workspace  | Center | Open areas as tabs, in up to four panes                                                                     |
+| Side panel | Right  | **Agent**, **Notes** and **Details**                                                                        |
+| Bottom bar | Bottom | Running jobs, request rate, callbacks, storage and errors                                                   |
 
 Three signals in the top bar deserve attention:
 
@@ -46,13 +47,14 @@ Three signals in the top bar deserve attention:
 | Prove          | [Findings](/docs/workbench/findings/)                                                                                               |
 | Under **More** | [Callbacks](/docs/workbench/callbacks/), [Browser](/docs/workbench/browser/), [Decoder](/docs/workbench/decoder/)                   |
 
-**Intercept** is a tab inside Traffic, and the **Access matrix** is a tab inside Identities. Settings are at the end of the rail.
+**Intercept** is a tab inside Traffic, and the **Access matrix** is a tab inside Identities. Settings are at the end of the sidebar.
 
 ## Arrange your workspace
 
-- Open an area from the rail, with a shortcut, or from the command palette.
+- Open an area from the sidebar, with a shortcut, or from the command palette.
 - Drag a tab to another pane, or choose **Split right** or **Split down**. Traffic on the left and Replay on the right is a good start.
 - Drag the line between two panes to change their size. Double-click it to reset the size.
+- Make room with the sidebar button in the top bar. It collapses the sidebar to icons, and so does `Ctrl+B`, or `Cmd+B` on macOS. **Show or hide the sidebar** in the command palette hides it completely.
 - Rawbyte remembers the arrangement for each project.
 
 ## Find any action
@@ -71,7 +73,7 @@ Only one tab is open here.
 
 Under **Settings**, then **Appearance**, choose the dark, light or system theme, and compact or comfortable rows. You can also set the font size, zoom and motion.
 
-The window can shrink to 960 by 600. When it gets narrower, the side panel lies over the workspace instead of beside it, and then the rail hides its labels. `F6` moves between panes. More is in [Design and accessibility](/docs/project/design-and-accessibility/).
+The window can shrink to 960 by 600. When it gets narrower, the side panel lies over the workspace instead of beside it. Below 1050 pixels the sidebar shows icons only, and its button opens it with names over the workspace. `Esc` closes it. `F6` moves between panes. More is in [Design and accessibility](/docs/project/design-and-accessibility/).
 
 ## Messages you will meet
 

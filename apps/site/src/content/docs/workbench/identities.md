@@ -2,7 +2,8 @@
 title: Identities
 description: Add test accounts, record their login, check and refresh sessions, and note which account owns which object.
 section: Workbench
-order: 10
+order: 3
+group: Test by hand
 ---
 
 Here you store your test accounts, so that every tool can act as one of them. Why you need several is explained in [Identities](/docs/concepts/identities/) under Concepts.

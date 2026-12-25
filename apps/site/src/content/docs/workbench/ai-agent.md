@@ -2,7 +2,8 @@
 title: Agent
 description: Give the built-in AI agent a task, approve its plan, follow each action, take over at any time, and read its result.
 section: Workbench
-order: 19
+order: 4
+group: Automate
 ---
 
 The built-in agent tests alongside you, with the same commands as you, and asks where you have to decide. This page describes the panel and a run. Read [Working with an agent](/docs/concepts/working-with-an-agent/) for how to direct one safely.
@@ -40,7 +41,7 @@ A confirmation appears in the conversation. Rawbyte writes it from the real acti
 - **Allow all of this kind** also adds a rule. You see it in words first, with its limit and its end. The rules that apply are listed beside the message box, where you can revoke them.
 - **Decline** refuses it. With a message, you tell the agent what to do instead.
 
-Changes of the scope, limits and permissions, and deletion for good, have no "all of this kind". You confirm each one in a window of the system. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the full table.
+Changes of the scope, limits and permissions, and deletion for good, have no "all of this kind". You confirm each one in the conversation. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the full table.
 
 The agent can also ask a question with choices. Your answer is information and allows nothing.
 

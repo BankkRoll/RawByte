@@ -1,5 +1,5 @@
 /**
- * Output of Rawbyte's own code: the gate, the query parser, the transforms and the approval table.
+ * Output of Rawbyte's own code: the gate, the query parser and its fields, the transforms and the approval table.
  *
  * Never edit `samples.json` by hand. The pages only show it.
  */
@@ -55,8 +55,6 @@ export interface ApprovalRow {
   breadth: Breadth | null
   /** Whether a rule may last until a date, and not only for the run. */
   beyond_run: boolean
-  /** Whether allowing it needs a window outside the web view. */
-  dialog: boolean
 }
 
 /** One query with its normal form, or with the mistake and a correction. */
@@ -69,6 +67,17 @@ export interface QuerySample {
   fix?: string | null
 }
 
+/** One field of the query language. */
+export interface QueryField {
+  name: string
+  value_type: { kind: string; detail?: unknown }
+  is_list: boolean
+  is_sortable: boolean
+  /** Names of the areas, as the app shows them. */
+  areas: string[]
+  description: string
+}
+
 /** The whole file. */
 export interface Samples {
   gate: {
@@ -77,6 +86,7 @@ export interface Samples {
     cases: { id: string; requests: GateRequest[] }[]
   }
   queries: QuerySample[]
+  fields: QueryField[]
   transforms: {
     count: number
     chain: { input: string; outputs: { transform: string; output: string }[] }

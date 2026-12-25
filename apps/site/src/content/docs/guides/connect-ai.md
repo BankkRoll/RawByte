@@ -3,6 +3,7 @@ title: Connect an AI provider
 description: Connect a local model or a cloud provider, choose a model for each job, set a spending limit and start a first agent run.
 section: Guides
 order: 2
+nav: Connect an AI
 ---
 
 Rawbyte works without AI. If you want an agent to help, connect a model of your choice. This guide covers local models and cloud providers. Read [AI and your data](/docs/guides/ai-privacy/) before you use it on a client's system.

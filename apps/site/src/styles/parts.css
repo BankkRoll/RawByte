@@ -1,0 +1,580 @@
+/* What a page can use besides text. `src/markdown/parts.ts` lists the parts. */
+
+.part-label,
+.callout-label {
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+/* Steps: a number at each heading, and one line from the first to the last. */
+
+.prose .steps {
+  max-width: none;
+  counter-reset: step;
+}
+
+.prose > .steps {
+  margin-top: 1.75rem;
+}
+
+.steps > li {
+  position: relative;
+  padding: 0 0 2.5rem 2.75rem;
+  counter-increment: step;
+}
+
+.steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.steps > li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--muted-foreground);
+  background: var(--background);
+  font-size: var(--text-small);
+  line-height: calc(1.75rem - 2px);
+  text-align: center;
+  content: counter(step);
+}
+
+.steps > li:not(:last-child)::after {
+  position: absolute;
+  inset: 1.75rem auto 0 0.875rem;
+  border-left: 1px solid var(--border);
+  content: "";
+}
+
+.prose .steps > li > :first-child {
+  font-size: 1.0625rem;
+  letter-spacing: normal;
+  line-height: 1.75rem;
+}
+
+@media (width < 40rem) {
+  .steps > li {
+    padding-left: 2.25rem;
+  }
+
+  .steps > li::before {
+    width: 1.5rem;
+    height: 1.5rem;
+    top: 0.125rem;
+    line-height: calc(1.5rem - 2px);
+  }
+
+  .steps > li:not(:last-child)::after {
+    inset: 1.625rem auto -0.125rem 0.75rem;
+  }
+}
+
+/* The operating systems. Without scripts, all of them are visible with their names. */
+
+.tabs {
+  border-width: 1px;
+}
+
+.tab-list {
+  display: flex;
+  border-bottom-width: 1px;
+}
+
+.tab-list button {
+  height: 2.5rem;
+  padding-inline: 1rem;
+  border-block: 2px solid transparent;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.tab-list button:hover {
+  color: var(--foreground);
+}
+
+.tab-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+html[data-system="windows"] .tab-list [data-system="windows"],
+html[data-system="macos"] .tab-list [data-system="macos"],
+html[data-system="linux"] .tab-list [data-system="linux"] {
+  border-bottom-color: var(--link);
+  color: var(--foreground);
+}
+
+.tab-panel {
+  padding: 1rem;
+}
+
+.prose .tab-panel + .tab-panel {
+  border-top-width: 1px;
+}
+
+.has-script .tab-panel > .part-label {
+  display: none;
+}
+
+.prose .tab-panel > .part-label + * {
+  margin-top: 0;
+}
+
+.has-script .prose .tab-panel {
+  border-top-width: 0;
+}
+
+html[data-system="windows"] .tab-panel:not([data-system="windows"]),
+html[data-system="macos"] .tab-panel:not([data-system="macos"]),
+html[data-system="linux"] .tab-panel:not([data-system="linux"]) {
+  display: none;
+}
+
+/* Remarks. The color of the edge says which kind it is, and the first line says it in words. */
+
+.callout,
+.result {
+  padding: 0.75rem 1rem;
+  border-width: 1px;
+  border-left-width: 4px;
+}
+
+.prose :is(.callout, .result) > :is(.part-label, .callout-label) + * {
+  margin-top: 0.25rem;
+}
+
+.callout-label,
+.result > .part-label {
+  font-weight: 600;
+}
+
+.callout[data-kind="note"] {
+  border-left-color: var(--info);
+}
+
+.callout[data-kind="note"] .callout-label {
+  color: var(--info);
+}
+
+.callout[data-kind="warning"] {
+  border-left-color: var(--warning);
+}
+
+.callout[data-kind="warning"] .callout-label {
+  color: var(--warning);
+}
+
+.result {
+  border-left-color: var(--success);
+}
+
+.result > .part-label {
+  color: var(--success);
+}
+
+/* Names with their meaning. */
+
+.facts {
+  border-top-width: 1px;
+}
+
+.facts > div {
+  padding-block: 0.625rem;
+  display: grid;
+  gap: 0 1.5rem;
+  border-bottom-width: 1px;
+}
+
+.facts dt {
+  font-weight: 500;
+}
+
+.facts dd {
+  color: var(--muted-foreground);
+}
+
+/* Two pieces of code. */
+
+.pair {
+  display: grid;
+  gap: 1rem;
+}
+
+.pair > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pair .part-label {
+  padding: 0.375rem 1rem;
+  border-width: 1px 1px 0;
+}
+
+.pair .code {
+  flex: 1;
+}
+
+.more {
+  border-width: 1px;
+}
+
+.more summary {
+  padding: 0.625rem 1rem;
+  list-style: none;
+}
+
+.more summary::-webkit-details-marker {
+  display: none;
+}
+
+.more summary::before {
+  margin-right: 0.75rem;
+  color: var(--muted-foreground);
+  content: "+" / "";
+}
+
+.more[open] summary::before {
+  content: "-" / "";
+}
+
+.more summary:hover {
+  background: var(--sidebar);
+}
+
+.more > div {
+  padding: 1rem;
+  border-top-width: 1px;
+}
+
+.prose .tree {
+  max-width: none;
+  padding: 0.75rem 1rem;
+  border-width: 1px;
+}
+
+.tree li {
+  padding-block: 0.125rem;
+  display: grid;
+  gap: 0 1rem;
+}
+
+.prose .tree code {
+  padding: 0;
+  background: none;
+}
+
+.tree span {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.tree [data-depth="1"] {
+  padding-left: 1.5rem;
+}
+
+.tree [data-depth="2"] {
+  padding-left: 3rem;
+}
+
+.tree [data-depth="3"] {
+  padding-left: 4.5rem;
+}
+
+.tree [data-depth="4"] {
+  padding-left: 6rem;
+}
+
+/* Drawings, with one version for each width of the page. */
+
+.diagram > div {
+  padding: 1.5rem 0.75rem;
+  display: grid;
+  justify-items: center;
+  border-width: 1px;
+}
+
+.drawing.is-wide {
+  display: none;
+}
+
+.drawing text {
+  fill: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.drawing .box-name {
+  fill: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.box rect {
+  fill: var(--background);
+  stroke: var(--muted-foreground);
+}
+
+.box[data-tone="main"] rect {
+  fill: var(--accent);
+  stroke: var(--link);
+}
+
+.box[data-tone="good"] rect {
+  stroke: var(--success);
+}
+
+.box[data-tone="bad"] rect {
+  stroke: var(--scope-expired);
+}
+
+.line polyline {
+  fill: none;
+  stroke: var(--muted-foreground);
+}
+
+.line[data-dotted="true"] polyline {
+  stroke-dasharray: 2 3;
+}
+
+.line path {
+  fill: var(--muted-foreground);
+}
+
+/* The field above long tables. */
+
+.filter-bar {
+  position: sticky;
+  z-index: 1;
+  top: var(--sticky-top);
+  height: 2.5rem;
+  padding-inline: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-width: 1px;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.filter-bar input {
+  min-width: 0;
+  padding-inline: 0.5rem;
+  flex: 1;
+  align-self: stretch;
+  color: var(--foreground);
+  /* Smaller text makes phones zoom in when the field gets focus. */
+  font-size: var(--text-large);
+}
+
+.filter-bar input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+.filter-bar input:focus-visible {
+  outline-offset: -2px;
+}
+
+.filter-bar span {
+  font-size: var(--text-small);
+}
+
+.filter section {
+  margin-top: 2rem;
+}
+
+.filter [hidden] {
+  display: none;
+}
+
+/* Tables on a page. The head stays in view while a long table passes. */
+
+.prose .table-box {
+  overflow: visible;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.prose .table-box thead th {
+  position: sticky;
+  top: var(--sticky-top);
+  background: var(--background);
+}
+
+.has-script .prose .filter .table-box thead th {
+  top: calc(var(--sticky-top) + 2.5rem);
+}
+
+/* Words stay whole. Only code may break anywhere, except for the names in the first column. */
+.prose .table-box td {
+  overflow-wrap: break-word;
+}
+
+.prose .table-box td:not(:first-child) code {
+  overflow-wrap: anywhere;
+}
+
+.prose .table-box td:first-child {
+  min-width: 8rem;
+}
+
+.prose tr:target {
+  background: var(--accent);
+}
+
+.prose .table-box tr[id] {
+  scroll-margin-top: 4.5rem;
+}
+
+/* The tables of the query fields stand below one filter, so their columns line up. */
+.prose .filter section .table-box[data-columns="6"] table {
+  table-layout: fixed;
+}
+
+.prose .filter section .table-box[data-columns="6"] th {
+  width: 20%;
+
+  &:nth-child(2) {
+    width: 25%;
+  }
+
+  &:is(:nth-child(4), :nth-child(5)) {
+    width: 7%;
+  }
+}
+
+/* A page narrower than its table shows each row as a block of its own. */
+@container (width < 44rem) {
+  .prose .table-box[data-columns] {
+    border-top-width: 1px;
+  }
+
+  .prose .table-box[data-columns] :is(table, tbody, tr, td) {
+    display: block;
+  }
+
+  .prose .table-box[data-columns] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .prose .table-box[data-columns] tr {
+    padding-block: 0.75rem;
+    border-bottom-width: 1px;
+  }
+
+  .prose .table-box[data-columns] tr[hidden] {
+    display: none;
+  }
+
+  .prose .table-box[data-columns] td {
+    padding: 0;
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: 0 1rem;
+    border-bottom-width: 0;
+    text-align: left;
+  }
+
+  .prose .table-box[data-columns] td + td {
+    margin-top: 0.25rem;
+  }
+
+  .prose .table-box[data-columns] td::before {
+    color: var(--muted-foreground);
+    content: attr(data-label);
+  }
+
+  /* The first cell names the row, and a second one alone explains it. */
+  .prose .table-box[data-columns] td:first-child,
+  .prose .table-box[data-columns="2"] td {
+    display: block;
+  }
+
+  .prose .table-box[data-columns] td:first-child {
+    font-weight: 500;
+  }
+
+  .prose .table-box[data-columns] td:first-child::before,
+  .prose .table-box[data-columns="2"] td::before {
+    content: none;
+  }
+
+  .prose .table-box[data-columns="2"] td + td {
+    color: var(--muted-foreground);
+  }
+}
+
+/* Few columns still fit beside each other. */
+@container (30rem <= width < 44rem) {
+  .prose .table-box:is([data-columns="2"], [data-columns="3"]) {
+    border-top-width: 0;
+
+    & table {
+      display: table;
+    }
+
+    & thead {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      display: table-header-group;
+      clip-path: none;
+    }
+
+    & tbody {
+      display: table-row-group;
+    }
+
+    & tr {
+      display: table-row;
+    }
+
+    & td:nth-child(n) {
+      padding: 0.5rem 1rem 0.5rem 0;
+      display: table-cell;
+      border-bottom-width: 1px;
+      color: inherit;
+      font-weight: 400;
+    }
+
+    & td:nth-child(n)::before {
+      content: none;
+    }
+  }
+}
+
+@container (width >= 36rem) {
+  .facts > div {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+
+  .tree li {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .pair {
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+  }
+
+  .pair > div + div > * {
+    border-left-width: 0;
+  }
+}
+
+@container (width >= 43rem) {
+  .drawing.is-wide {
+    display: block;
+  }
+
+  .drawing.is-narrow {
+    display: none;
+  }
+}

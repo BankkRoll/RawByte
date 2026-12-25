@@ -1,7 +1,10 @@
 /* Pieces that the start page and the documentation share. */
 
+/* The button has a place of its own, so it never covers a long line. */
 .code {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   border-width: 1px;
   background: var(--sidebar);
 }
@@ -18,9 +21,7 @@
 }
 
 .copy {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+  margin: 0.5rem 0.5rem 0.5rem 0;
   height: 1.75rem;
   padding-inline: 0.5rem;
   border-width: 1px;
@@ -82,4 +83,23 @@
 
 .table-box .is-right {
   text-align: right;
+}
+
+/* Pictures */
+
+.figure figcaption,
+.diagram figcaption {
+  margin-top: 0.75rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-small);
+  line-height: 1.25rem;
+}
+
+/* The class of the theme decides which of the two pictures is shown. */
+.picture {
+  border-width: 1px;
+}
+
+.picture img {
+  width: 100%;
 }

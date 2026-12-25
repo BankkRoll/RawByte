@@ -2,7 +2,8 @@
 title: Scripts
 description: Extend a project with small JavaScript or Python programs that work on requests, tables, checks and exports in a sandbox.
 section: Workbench
-order: 21
+order: 5
+group: Automate
 ---
 
 A script does what no button offers: compute a signature, add a column, or change the format of an export. You write it in JavaScript or Python, and it belongs to the project.

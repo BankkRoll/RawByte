@@ -96,27 +96,6 @@
   padding-bottom: 0;
 }
 
-.showcase figure a {
-  display: block;
-}
-
-html.dark .showcase figure .only-light,
-html:not(.dark) .showcase figure .only-dark {
-  display: none;
-}
-
-.showcase figure img {
-  border-width: 1px;
-}
-
-.showcase figcaption {
-  max-width: 80ch;
-  margin-top: 1rem;
-  color: var(--muted-foreground);
-  font-size: var(--text-small);
-  line-height: 1.25rem;
-}
-
 .showcase dl + p {
   padding-top: 0.75rem;
   border-top-width: 1px;
@@ -497,22 +476,51 @@ html:not(.dark) .showcase figure .only-dark {
   }
 }
 
+/* On a phone, each action is a block with its four answers. */
 @media (width < 48rem) {
   .approvals table {
-    min-width: 42rem;
+    min-width: 0;
   }
 
-  /* Keeps the action readable while the modes scroll past it. */
-  .approvals tr:not(tr + tr) th:first-child,
+  .approvals :is(table, tbody, tr, th, td) {
+    display: block;
+  }
+
+  .approvals thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .approvals tbody tr {
+    padding: 0.75rem var(--gutter);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem 1rem;
+    border-bottom-width: 1px;
+  }
+
+  .approvals tbody :is(th, td):nth-child(n) {
+    padding: 0;
+    border-width: 0;
+  }
+
   .approvals tbody th {
-    position: sticky;
-    left: 0;
-    width: 9.5rem;
-    border-right-width: 1px;
-    background: var(--background);
+    grid-column: 1 / -1;
+    font-weight: 500;
   }
 
-  .approvals td:nth-child(2) {
-    border-left-width: 0;
+  .approvals td {
+    font-size: 0.8125rem;
+  }
+
+  .approvals td::before {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
+    line-height: 1rem;
+    content: attr(data-label);
   }
 }

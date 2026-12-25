@@ -1,22 +1,8 @@
+import { recall, remember } from "./storage.ts"
+
 const DARK = matchMedia("(prefers-color-scheme: dark)")
 const KEY = "theme"
 const DEFAULT = "dark"
-
-function read(): string {
-  try {
-    return localStorage.getItem(KEY) ?? DEFAULT
-  } catch {
-    return DEFAULT
-  }
-}
-
-function save(choice: string): void {
-  try {
-    localStorage.setItem(KEY, choice)
-  } catch {
-    // Storage can be blocked. The choice then lasts until the next page.
-  }
-}
 
 function apply(choice: string): void {
   const isDark = choice === "system" ? DARK.matches : choice !== "light"
@@ -34,12 +20,12 @@ export function startTheme(): void {
   const inputs = [
     ...document.querySelectorAll<HTMLInputElement>('input[name="theme"]'),
   ]
-  let choice = read()
+  let choice = recall(KEY) ?? DEFAULT
   for (const input of inputs) {
     input.checked = input.value === choice
     input.addEventListener("change", () => {
       choice = input.value
-      save(choice)
+      remember(KEY, choice)
       apply(choice)
     })
   }

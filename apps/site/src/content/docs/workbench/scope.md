@@ -3,6 +3,7 @@ title: Scope
 description: Enter targets, exclusions, limits, hours and required headers, test a URL, import a program's scope, and stop all traffic.
 section: Workbench
 order: 2
+group: Prepare
 ---
 
 The scope tells Rawbyte what it may contact. Set it before anything else, because no tool can send a request without it. The ideas behind it are in [Scope and the gate](/docs/concepts/scope-and-gate/).
@@ -24,7 +25,7 @@ pay.example.com
 ```
 
 4. Add the source of each rule, such as the page of the program, as a note.
-5. Save. If the change makes the scope wider, Rawbyte shows exactly what becomes reachable, in a window of the system. Nothing changes before you confirm it there.
+5. Save. If the change makes the scope wider, Rawbyte shows exactly what becomes reachable. Nothing changes before you confirm it.
 
 An exclusion always wins, no matter how the inclusion is written. [Scope rule syntax](/docs/reference/scope-rules/) has every form.
 

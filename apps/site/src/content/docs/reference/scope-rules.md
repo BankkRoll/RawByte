@@ -3,6 +3,7 @@ title: Scope rule syntax
 description: How to write inclusions and exclusions for hosts, addresses, ports and paths, with tested examples of what they allow and block.
 section: Reference
 order: 5
+nav: Scope rules
 ---
 
 This page gives the exact syntax of scope rules and shows what they match. [Scope and the gate](/docs/concepts/scope-and-gate/) explains the ideas behind them.

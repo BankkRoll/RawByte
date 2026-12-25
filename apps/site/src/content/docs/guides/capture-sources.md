@@ -3,6 +3,7 @@ title: Capture phones, terminals and other programs
 description: Record traffic from a browser, terminal, desktop app, container, Android or iOS device, and undo every change afterwards.
 section: Guides
 order: 1
+nav: Capture sources
 ---
 
 The test browser is the easiest source of traffic, but not the only one. This guide shows how to record other programs and devices. Each source starts from one button, and Rawbyte reverses its changes when you stop it.

@@ -78,6 +78,70 @@ describe("Markdown", () => {
   })
 })
 
+describe("the parts", () => {
+  it("numbers steps and keeps parts inside them", () => {
+    const html = render(
+      "::::steps\n## One\n\nText\n\n:::result\nA row.\n:::\n\n## Two\n::::"
+    )
+    expect(html).toMatch(/^<ol class="steps"><li><h2 id="one">/)
+    expect(html).toContain("You should see")
+    expect(html.match(/<li>/g)).toHaveLength(2)
+  })
+
+  it("renders keys, facts, pairs and details", () => {
+    expect(render("Press [[Mod+R]].")).toContain(">Cmd+R</kbd>")
+    expect(render(":::facts\n- **Name** Text\n:::")).toMatch(
+      /<dt>Name<\/dt><dd>\s*Text<\/dd>/
+    )
+    const code = "```json\n{}\n```"
+    expect(render(`:::pair Left | Right\n${code}\n\n${code}\n:::`)).toMatch(
+      />Left<.*>Right</s
+    )
+    expect(render(":::details More\nText\n:::")).toContain(
+      "<summary>More</summary>"
+    )
+  })
+
+  it("shows every system without scripts", () => {
+    const html = render(
+      "::::tabs\n:::tab Windows\nA\n:::\n:::tab macOS\nB\n:::\n:::tab Linux\nC\n:::\n::::"
+    )
+    for (const text of ["<p>A</p>", "<p>B</p>", "<p>C</p>"]) {
+      expect(html).toContain(text)
+    }
+  })
+
+  it("gives rows an address below a filter", () => {
+    const table = "| a | b |\n| --- | --- |\n| `host` | x |"
+    expect(render(`:::filter fields\n## Group\n\n${table}\n:::`)).toContain(
+      'id="row-host"'
+    )
+    expect(render(table)).not.toContain('id="row-host"')
+  })
+
+  it("adds a filter to a long table", () => {
+    const table = (rows: number) => `| a |\n| --- |\n${"| x |\n".repeat(rows)}`
+    expect(render(table(14))).not.toContain("<input")
+    expect(render(table(15))).toContain("<input")
+  })
+
+  it.each([
+    ["an unknown part", ":::note\nx\n:::"],
+    ["a part without an end", ":::result\nx"],
+    ["a missing label", ":::details\nx\n:::"],
+    ["a label that is not used", ":::result x\nx\n:::"],
+    ["steps without a heading", ":::steps\nx\n:::"],
+    ["a missing system", "::::tabs\n:::tab Windows\nx\n:::\n::::"],
+    ["a fact without a name", ":::facts\n- x\n:::"],
+    ["one half of a pair", ":::pair A | B\n```json\n{}\n```\n:::"],
+    ["an unknown picture", ":::figure none\nx\n:::"],
+    ["an unknown drawing", ":::diagram none\nx\n:::"],
+    ["a picture without a caption", ":::figure traffic\n:::"],
+  ])("refuse %s", (_name, body) => {
+    expect(() => render(body)).toThrow()
+  })
+})
+
 describe("pages", () => {
   it("gives headings the anchors that GitHub gives them", () => {
     const { headings } = parse(

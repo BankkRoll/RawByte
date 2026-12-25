@@ -3,6 +3,7 @@ title: Projects and storage
 description: What a Rawbyte project contains, how it is stored on your disk, how cleanup, backups and encryption work, and how to share it.
 section: Concepts
 order: 5
+nav: Projects and storage
 ---
 
 This page explains what a project is, where its data lives and what happens when you clean up, copy or delete it.
@@ -68,7 +69,7 @@ If you receive a bundle, Rawbyte treats it as untrusted. Its scripts stay off un
 
 ## Deleting
 
-Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step, which you confirm in a system window each time. On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
+Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step, which you confirm each time. On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
 
 ## Limits
 

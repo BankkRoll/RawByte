@@ -3,6 +3,7 @@ title: Architecture and trust boundaries
 description: How the parts of Rawbyte fit together, which part trusts which, and what the design cannot protect against.
 section: Concepts
 order: 8
+nav: Architecture
 ---
 
 This page describes the parts of Rawbyte and the lines between them. It helps you judge the security design, or find your way in the source code.

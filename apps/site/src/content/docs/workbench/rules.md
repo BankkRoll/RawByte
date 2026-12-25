@@ -2,7 +2,8 @@
 title: Traffic rules
 description: Change, map, mock, block or slow down matching traffic automatically, with a preview first and a record on every message.
 section: Workbench
-order: 7
+order: 4
+group: Record
 ---
 
 A traffic rule changes messages automatically while they pass. Use one to add a header everywhere, to answer a request yourself, or to see how an app behaves on a slow line.

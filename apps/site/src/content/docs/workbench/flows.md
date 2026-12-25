@@ -2,7 +2,8 @@
 title: Flows
 description: Record a process with several steps, such as a login or checkout, clean it up, debug it and repeat it exactly.
 section: Workbench
-order: 15
+order: 2
+group: Automate
 ---
 
 A flow describes a process with several steps, so that you can repeat it exactly: a login, a checkout, the setup of test data, or a check that a fixed problem stays fixed.

@@ -5,68 +5,13 @@ section: Reference
 order: 2
 ---
 
-This page lists all fields that a query can use. The table is generated from the field list in the source code. The [query language](/docs/reference/query-language/) page explains the syntax.
+Write a field, an operator and a value, as in `status:200` or `path~admin`. This page lists the 50 fields. The [query language](/docs/reference/query-language/) page explains how to combine them.
 
-## All fields
+## Pick an operator
 
-"Several values" means that one record can hold more than one, and a test matches when any of them does. "All" areas are Traffic, Map, Findings, Rules, Scanner and Coverage.
+What a field holds decides what you can write after it:
 
-| Field               | Holds                                                                  | Several values | Sort | Areas                                     | Description                                                    |
-| ------------------- | ---------------------------------------------------------------------- | -------------- | ---- | ----------------------------------------- | -------------------------------------------------------------- |
-| `method`            | Text                                                                   | No             | Yes  | All                                       | Request method                                                 |
-| `scheme`            | One of `http`, `https`, `ws`, `wss`                                    | No             | Yes  | All                                       | URL scheme                                                     |
-| `host`              | Host or address                                                        | No             | Yes  | All                                       | Host name or address, without the port                         |
-| `port`              | Number, 0 to 65535                                                     | No             | Yes  | All                                       | Port of the target                                             |
-| `path`              | Text                                                                   | No             | Yes  | All                                       | URL path, without the query string                             |
-| `query`             | Text                                                                   | No             | No   | Traffic, Rules, Scanner                   | Raw query string, without the question mark                    |
-| `param`             | Name and value, joined by `=`                                          | Yes            | No   | All                                       | Query, form or path parameter, by name or as name=value        |
-| `header`            | Name and value, joined by `:`                                          | Yes            | No   | Traffic, Rules, Scanner                   | Header of the request or response, by name or as "name: value" |
-| `cookie`            | Name and value, joined by `=`                                          | Yes            | No   | Traffic, Rules, Scanner                   | Cookie sent or set, by name or as name=value                   |
-| `body`              | Text                                                                   | Yes            | No   | Traffic, Rules, Scanner                   | Body of the request or response                                |
-| `type`              | Content type                                                           | Yes            | No   | Traffic, Map, Rules, Scanner              | Content type of the request or response                        |
-| `request.header`    | Name and value, joined by `:`                                          | Yes            | No   | Traffic, Rules, Scanner                   | Request header, by name or as "name: value"                    |
-| `request.body`      | Text                                                                   | No             | No   | Traffic, Rules, Scanner                   | Request body                                                   |
-| `request.type`      | Content type                                                           | No             | Yes  | Traffic, Map, Rules, Scanner              | Content type of the request                                    |
-| `request.size`      | Size                                                                   | No             | Yes  | Traffic, Rules, Scanner                   | Size of the request body                                       |
-| `status`            | Number, 0 to 999                                                       | No             | Yes  | Traffic, Map, Rules, Scanner              | Response status                                                |
-| `response.header`   | Name and value, joined by `:`                                          | Yes            | No   | Traffic, Rules, Scanner                   | Response header, by name or as "name: value"                   |
-| `response.body`     | Text                                                                   | No             | No   | Traffic, Rules, Scanner                   | Response body                                                  |
-| `response.type`     | Content type                                                           | No             | Yes  | Traffic, Map, Rules, Scanner              | Content type of the response                                   |
-| `response.size`     | Size                                                                   | No             | Yes  | Traffic, Rules, Scanner                   | Size of the response body                                      |
-| `title`             | Text                                                                   | No             | Yes  | Traffic, Map, Rules, Scanner              | Title of an HTML response                                      |
-| `redirect`          | Text                                                                   | No             | Yes  | Traffic, Rules, Scanner                   | Where the response redirects to                                |
-| `size`              | Size                                                                   | No             | Yes  | Traffic, Rules, Scanner                   | Size of the response body, or of one stream message            |
-| `time`              | Time                                                                   | No             | Yes  | All                                       | When the record was made                                       |
-| `duration`          | Duration                                                               | No             | Yes  | Traffic, Rules, Scanner                   | Time from sending the request to the end of the response       |
-| `count`             | Number from 0                                                          | No             | Yes  | Traffic, Map                              | How many near-identical requests the row stands for            |
-| `protocol`          | Text                                                                   | No             | Yes  | Traffic, Map, Rules, Scanner              | Protocol of the connection                                     |
-| `tls`               | Text                                                                   | No             | Yes  | Traffic, Map, Rules, Scanner              | TLS version. Missing on a plain connection                     |
-| `ip`                | IP address or network                                                  | No             | Yes  | Traffic, Map, Rules, Scanner              | Address of the target, or a network such as 10.0.0.0/8         |
-| `process`           | Text                                                                   | No             | Yes  | Traffic, Rules                            | Program that sent the request                                  |
-| `device`            | Text                                                                   | No             | Yes  | Traffic, Rules                            | Device that sent the request                                   |
-| `source`            | Text                                                                   | No             | Yes  | Traffic, Findings, Scanner, Coverage      | Who caused the record                                          |
-| `identity`          | Text                                                                   | No             | Yes  | All                                       | Identity that was used                                         |
-| `role`              | Text                                                                   | No             | Yes  | All                                       | Role of the identity                                           |
-| `tenant`            | Text                                                                   | No             | Yes  | All                                       | Tenant of the identity                                         |
-| `scope`             | One of `in`, `out`                                                     | No             | Yes  | All                                       | Whether the target is in scope                                 |
-| `rule`              | Text                                                                   | Yes            | No   | Traffic                                   | Traffic rule that changed the exchange                         |
-| `run`               | Text                                                                   | No             | Yes  | Traffic, Findings, Scanner, Coverage      | Run that produced the record                                   |
-| `check`             | Text                                                                   | Yes            | No   | Traffic, Findings, Scanner, Coverage      | Pack check, such as WEB-C01                                    |
-| `tag`               | Text                                                                   | Yes            | No   | Traffic, Map, Findings, Scanner, Coverage | Tag                                                            |
-| `color`             | Text                                                                   | No             | Yes  | Traffic, Map                              | Color mark                                                     |
-| `comment`           | Text                                                                   | Yes            | No   | Traffic, Map, Findings, Scanner, Coverage | Comment                                                        |
-| `collection`        | Text                                                                   | Yes            | No   | Traffic                                   | Collection that holds the record                               |
-| `finding`           | One of `lead`, `reproduced`, `challenged`, `confirmed`, `reported`     | Yes            | No   | Traffic, Map, Findings, Scanner, Coverage | State of a linked finding                                      |
-| `coverage`          | One of `not-started`, `not-applicable`, `blocked`, `tested`, `finding` | Yes            | No   | Traffic, Map, Findings, Scanner, Coverage | Coverage state                                                 |
-| `graphql.operation` | Text                                                                   | Yes            | No   | Traffic, Map, Rules, Scanner              | GraphQL operation name                                         |
-| `grpc.method`       | Text                                                                   | No             | Yes  | Traffic, Map, Rules, Scanner              | gRPC method, as package.Service/Method                         |
-| `ws.direction`      | One of `sent`, `received`                                              | No             | Yes  | Traffic, Rules, Scanner                   | Direction of a WebSocket message, seen from the client         |
-| `event`             | Text                                                                   | No             | Yes  | Traffic, Rules, Scanner                   | Name of a server-sent event                                    |
-| `auth`              | Present or absent                                                      | No             | No   | Traffic, Map, Rules, Scanner              | Whether the request carries credentials. Use `has:auth`        |
-
-## Operators by type
-
-| Type                                     | Accepts                                                                                         |
+| The field holds                          | Operators                                                                                       |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Text, host, content type, name and value | `:`, `~`, `=/pattern/`, lists                                                                   |
 | One of a fixed set                       | `:`, lists                                                                                      |
@@ -75,6 +20,112 @@ This page lists all fields that a query can use. The table is generated from the
 | Present or absent                        | Only `has:`                                                                                     |
 
 `has:` works with every field.
+
+## All fields
+
+The tables use the field list of the source code.
+
+:::facts
+
+- **Many** One record can hold several values. A test matches when any of them does
+- **Sort** `sort:` accepts the field
+- **Areas** Where the field works. "All" means Traffic, Map, Findings, Rules, Scanner and Coverage
+
+:::
+
+:::filter fields
+
+### Target and URL
+
+| Field    | Description                                             | Holds                               | Many | Sort | Areas                        |
+| -------- | ------------------------------------------------------- | ----------------------------------- | ---- | ---- | ---------------------------- |
+| `method` | Request method                                          | Text                                | No   | Yes  | All                          |
+| `scheme` | URL scheme                                              | One of `http`, `https`, `ws`, `wss` | No   | Yes  | All                          |
+| `host`   | Host name or address, without the port                  | Host or address                     | No   | Yes  | All                          |
+| `port`   | Port of the target                                      | Number, 0 to 65535                  | No   | Yes  | All                          |
+| `path`   | URL path, without the query string                      | Text                                | No   | Yes  | All                          |
+| `query`  | Raw query string, without the question mark             | Text                                | No   | No   | Traffic, Rules, Scanner      |
+| `param`  | Query, form or path parameter, by name or as name=value | Name and value, joined by `=`       | Yes  | No   | All                          |
+| `ip`     | Address of the target, or a network such as 10.0.0.0/8  | IP address or network               | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `scope`  | Whether the target is in scope                          | One of `in`, `out`                  | No   | Yes  | All                          |
+
+### Request and response together
+
+| Field    | Description                                                    | Holds                         | Many | Sort | Areas                        |
+| -------- | -------------------------------------------------------------- | ----------------------------- | ---- | ---- | ---------------------------- |
+| `header` | Header of the request or response, by name or as "name: value" | Name and value, joined by `:` | Yes  | No   | Traffic, Rules, Scanner      |
+| `cookie` | Cookie sent or set, by name or as name=value                   | Name and value, joined by `=` | Yes  | No   | Traffic, Rules, Scanner      |
+| `body`   | Body of the request or response                                | Text                          | Yes  | No   | Traffic, Rules, Scanner      |
+| `type`   | Content type of the request or response                        | Content type                  | Yes  | No   | Traffic, Map, Rules, Scanner |
+| `size`   | Size of the response body, or of one stream message            | Size                          | No   | Yes  | Traffic, Rules, Scanner      |
+
+### Only the request
+
+| Field            | Description                                             | Holds                         | Many | Sort | Areas                        |
+| ---------------- | ------------------------------------------------------- | ----------------------------- | ---- | ---- | ---------------------------- |
+| `request.header` | Request header, by name or as "name: value"             | Name and value, joined by `:` | Yes  | No   | Traffic, Rules, Scanner      |
+| `request.body`   | Request body                                            | Text                          | No   | No   | Traffic, Rules, Scanner      |
+| `request.type`   | Content type of the request                             | Content type                  | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `request.size`   | Size of the request body                                | Size                          | No   | Yes  | Traffic, Rules, Scanner      |
+| `auth`           | Whether the request carries credentials. Use `has:auth` | Present or absent             | No   | No   | Traffic, Map, Rules, Scanner |
+
+### Only the response
+
+| Field             | Description                                  | Holds                         | Many | Sort | Areas                        |
+| ----------------- | -------------------------------------------- | ----------------------------- | ---- | ---- | ---------------------------- |
+| `status`          | Response status                              | Number, 0 to 999              | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `response.header` | Response header, by name or as "name: value" | Name and value, joined by `:` | Yes  | No   | Traffic, Rules, Scanner      |
+| `response.body`   | Response body                                | Text                          | No   | No   | Traffic, Rules, Scanner      |
+| `response.type`   | Content type of the response                 | Content type                  | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `response.size`   | Size of the response body                    | Size                          | No   | Yes  | Traffic, Rules, Scanner      |
+| `title`           | Title of an HTML response                    | Text                          | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `redirect`        | Where the response redirects to              | Text                          | No   | Yes  | Traffic, Rules, Scanner      |
+
+### Connection and time
+
+| Field      | Description                                              | Holds         | Many | Sort | Areas                        |
+| ---------- | -------------------------------------------------------- | ------------- | ---- | ---- | ---------------------------- |
+| `time`     | When the record was made                                 | Time          | No   | Yes  | All                          |
+| `duration` | Time from sending the request to the end of the response | Duration      | No   | Yes  | Traffic, Rules, Scanner      |
+| `count`    | How many near-identical requests the row stands for      | Number from 0 | No   | Yes  | Traffic, Map                 |
+| `protocol` | Protocol of the connection                               | Text          | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `tls`      | TLS version. Missing on a plain connection               | Text          | No   | Yes  | Traffic, Map, Rules, Scanner |
+
+### Who sent it
+
+| Field      | Description                            | Holds | Many | Sort | Areas                                |
+| ---------- | -------------------------------------- | ----- | ---- | ---- | ------------------------------------ |
+| `source`   | Who caused the record                  | Text  | No   | Yes  | Traffic, Findings, Scanner, Coverage |
+| `process`  | Program that sent the request          | Text  | No   | Yes  | Traffic, Rules                       |
+| `device`   | Device that sent the request           | Text  | No   | Yes  | Traffic, Rules                       |
+| `identity` | Identity that was used                 | Text  | No   | Yes  | All                                  |
+| `role`     | Role of the identity                   | Text  | No   | Yes  | All                                  |
+| `tenant`   | Tenant of the identity                 | Text  | No   | Yes  | All                                  |
+| `run`      | Run that produced the record           | Text  | No   | Yes  | Traffic, Findings, Scanner, Coverage |
+| `check`    | Pack check, such as WEB-C01            | Text  | Yes  | No   | Traffic, Findings, Scanner, Coverage |
+| `rule`     | Traffic rule that changed the exchange | Text  | Yes  | No   | Traffic                              |
+
+### Your marks and results
+
+| Field        | Description                      | Holds                                                                  | Many | Sort | Areas                                     |
+| ------------ | -------------------------------- | ---------------------------------------------------------------------- | ---- | ---- | ----------------------------------------- |
+| `tag`        | Tag                              | Text                                                                   | Yes  | No   | Traffic, Map, Findings, Scanner, Coverage |
+| `color`      | Color mark                       | Text                                                                   | No   | Yes  | Traffic, Map                              |
+| `comment`    | Comment                          | Text                                                                   | Yes  | No   | Traffic, Map, Findings, Scanner, Coverage |
+| `collection` | Collection that holds the record | Text                                                                   | Yes  | No   | Traffic                                   |
+| `finding`    | State of a linked finding        | One of `lead`, `reproduced`, `challenged`, `confirmed`, `reported`     | Yes  | No   | Traffic, Map, Findings, Scanner, Coverage |
+| `coverage`   | Coverage state                   | One of `not-started`, `not-applicable`, `blocked`, `tested`, `finding` | Yes  | No   | Traffic, Map, Findings, Scanner, Coverage |
+
+### Streams and APIs
+
+| Field               | Description                                            | Holds                     | Many | Sort | Areas                        |
+| ------------------- | ------------------------------------------------------ | ------------------------- | ---- | ---- | ---------------------------- |
+| `graphql.operation` | GraphQL operation name                                 | Text                      | Yes  | No   | Traffic, Map, Rules, Scanner |
+| `grpc.method`       | gRPC method, as package.Service/Method                 | Text                      | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `ws.direction`      | Direction of a WebSocket message, seen from the client | One of `sent`, `received` | No   | Yes  | Traffic, Rules, Scanner      |
+| `event`             | Name of a server-sent event                            | Text                      | No   | Yes  | Traffic, Rules, Scanner      |
+
+:::
 
 ## Request, response or both
 
@@ -88,8 +139,12 @@ This page lists all fields that a query can use. The table is generated from the
 
 ## Fields that look alike
 
-- `size` is the response body in Traffic, or the size of one message in a stream. `response.size` is always the response body.
-- `query` is the raw text after the question mark. `param` reads single parameters, also from forms and paths.
-- `source` says who caused a record: `browser`, `user`, `script`, `pack`, `agent` or `mcp`. `process` names the program that sent the request.
-- `identity` is one account, `role` its role, and `tenant` the customer it belongs to.
-- `time` is the moment of the request. `duration` is how long the answer took.
+:::facts
+
+- **`size` and `response.size`** `size` is the response body in Traffic, or one message in a stream. `response.size` is always the response body
+- **`query` and `param`** `query` is the raw text after the question mark. `param` reads single parameters, also from forms and paths
+- **`source` and `process`** `source` says who caused a record: `browser`, `user`, `script`, `pack`, `agent` or `mcp`. `process` names the program that sent the request
+- **`identity`, `role` and `tenant`** One account, its role, and the customer it belongs to
+- **`time` and `duration`** The moment of the request, and how long the answer took
+
+:::

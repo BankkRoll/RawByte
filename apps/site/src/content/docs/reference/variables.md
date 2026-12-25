@@ -3,6 +3,7 @@ title: Variables and templates
 description: How to put variables, defaults and transforms into a request with double braces, in which order they are looked up, and what fails.
 section: Reference
 order: 3
+nav: Variables
 ---
 
 A template is text with variables in double braces. This page describes the syntax, the lookup order and the errors.

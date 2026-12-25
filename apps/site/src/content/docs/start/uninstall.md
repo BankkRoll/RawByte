@@ -3,6 +3,7 @@ title: Uninstall completely
 description: Remove Rawbyte from Windows, macOS or Linux, and decide about its settings, passwords, certificate and projects.
 section: Start
 order: 11
+nav: Uninstall
 ---
 
 Removing the app is quick. Your data stays until you decide otherwise, because a project can be the only evidence of a test. This page explains each decision.

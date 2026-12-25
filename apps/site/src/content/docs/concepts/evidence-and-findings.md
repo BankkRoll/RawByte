@@ -3,6 +3,7 @@ title: Evidence and findings
 description: How a suspicion becomes a confirmed finding in Rawbyte, what counts as proof, and why a tool result is only a lead.
 section: Concepts
 order: 4
+nav: Evidence
 ---
 
 Rawbyte separates a suspicion from a proven problem. This page explains the steps between them, and what good evidence looks like. [Findings and reports](/docs/workbench/findings/) shows how to work with them.

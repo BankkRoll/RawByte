@@ -2,7 +2,9 @@
 title: MCP server and client
 description: How other AI clients use a Rawbyte project through MCP, what each may do, and how the agent uses outside MCP servers.
 section: Workbench
-order: 20
+order: 1
+group: Connect
+nav: MCP
 ---
 
 MCP, the Model Context Protocol, lets an AI client use tools from another program. Rawbyte is a server for such clients, and a client of other servers. For a step-by-step setup, see [Connect an MCP client](/docs/guides/connect-an-mcp-client/).
@@ -39,7 +41,7 @@ A tool that was not granted is missing from the client's list. That is better th
 A client has the same abilities as the built-in agent and gets the same questions. The [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) decides, not the client.
 
 - The confirmation appears in the Rawbyte window with the name of the client. You can allow it once, allow all of this kind, or decline with a message.
-- A change of the scope, a limit or a permission, and deletion for good, ask every time. You confirm them in a window of the system.
+- A change of the scope, a limit or a permission, and deletion for good, ask every time. You confirm them in Rawbyte.
 - The client cannot answer, and an "always allow" in the client does not count in Rawbyte.
 - If Rawbyte is minimized, a notification tells you. If it is closed, the call is refused.
 

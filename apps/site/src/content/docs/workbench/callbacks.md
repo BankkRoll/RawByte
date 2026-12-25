@@ -2,7 +2,8 @@
 title: Callbacks
 description: Detect weaknesses that show themselves only when the target contacts another server, and link each contact to its test.
 section: Workbench
-order: 16
+order: 3
+group: Automate
 ---
 
 Some weaknesses give no visible answer. The server fetches an address or sends a mail, and you see nothing. Callbacks make such contacts visible.

@@ -3,6 +3,7 @@ title: Move from Burp Suite
 description: Find the Rawbyte counterpart of each familiar Burp Suite tool, import your existing traffic, and see what does not transfer.
 section: Guides
 order: 5
+nav: Move from Burp
 ---
 
 If you know Burp Suite, most of Rawbyte will look familiar. This guide shows where to find each tool, how to bring your traffic along, and what works differently.

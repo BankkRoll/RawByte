@@ -2,7 +2,9 @@
 title: Scanner and crawler
 description: Run passive and active checks, crawl an app, find hidden paths, and keep a scan inside its budget and scope.
 section: Workbench
-order: 13
+order: 1
+group: Automate
+nav: Scanner
 ---
 
 The scanner looks for known kinds of weaknesses, and the crawler finds pages to test. Both work inside the scope and a budget that you set.

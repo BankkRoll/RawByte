@@ -1,9 +1,11 @@
 /** Every page written in Markdown: loading, order, headings and the text for search. */
 
-import { Marked, type Token, type Tokens } from "marked"
+import type { Token, Tokens } from "marked"
 
+import { flatten, readMarkdown } from "../markdown/parts.ts"
 import { collapse, createSlugger, plainText } from "../markdown/plain-text.ts"
 import {
+  GROUPS,
   SECTIONS,
   readLegalPage,
   readPage,
@@ -26,6 +28,8 @@ export interface Article {
   path: string
   /** File below its content folder, such as `start/updates.md`. */
   file: string
+  /** The text as it is written in the file. */
+  source: string
   tokens: Token[]
   /** Headings in reading order. */
   headings: Heading[]
@@ -45,8 +49,6 @@ export interface SearchEntry {
   heading: string
   text: string
 }
-
-const marked = new Marked({ gfm: true })
 
 /**
  * Reads one page.
@@ -73,10 +75,12 @@ export function parsePage(file: string, source: string): DocPage {
   }
 }
 
-function readText(body: string): Pick<Article, "tokens" | "headings"> {
-  const tokens = marked.lexer(body)
+function readText(
+  body: string
+): Pick<Article, "source" | "tokens" | "headings"> {
+  const tokens = readMarkdown(body)
   const slug = createSlugger()
-  const headings = tokens
+  const headings = flatten(tokens)
     .filter((token): token is Tokens.Heading => token.type === "heading")
     .map(({ depth, tokens }): Heading => {
       if (depth !== 2 && depth !== 3) {
@@ -85,22 +89,28 @@ function readText(body: string): Pick<Article, "tokens" | "headings"> {
       const text = collapse(plainText(tokens))
       return { id: slug(text), text, level: depth }
     })
-  return { tokens, headings }
+  return { source: body, tokens, headings }
 }
 
 /**
  * Puts pages in reading order.
  *
- * @throws {Error} When two pages of a section have the same place.
+ * @throws {Error} When two pages of a section or group have the same place.
  */
 export function sortPages(pages: readonly DocPage[]): DocPage[] {
-  const place = (page: DocPage) => SECTIONS.indexOf(page.section)
+  const place = ({ section, group }: DocPage) =>
+    SECTIONS.indexOf(section) * GROUPS.length +
+    (group === null ? 0 : GROUPS.indexOf(group))
   const sorted = pages.toSorted(
     (a, b) => place(a) - place(b) || a.order - b.order
   )
   sorted.forEach((page, index) => {
     const next = sorted[index + 1]
-    if (next?.section === page.section && next.order === page.order) {
+    if (
+      next?.section === page.section &&
+      next.group === page.group &&
+      next.order === page.order
+    ) {
       throw new Error(`${page.file} and ${next.file} have the same order`)
     }
   })
@@ -157,7 +167,7 @@ export function searchEntries(page: Article, section: string): SearchEntry[] {
     if (last) last.text = collapse(`${last.text} ${plainText(parts)}`)
     parts = []
   }
-  for (const token of page.tokens) {
+  for (const token of flatten(page.tokens)) {
     const heading = token.type === "heading" ? page.headings[next] : undefined
     if (heading === undefined) {
       parts.push(token)

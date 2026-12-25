@@ -1,4 +1,5 @@
 import { Contents } from "../components/contents.tsx"
+import { DocsBar } from "../components/docs-bar.tsx"
 import { Frame } from "../components/frame.tsx"
 import type { LegalPage as Page } from "../content/pages.ts"
 import type { Highlight } from "../markdown/highlight.ts"
@@ -16,6 +17,7 @@ export function LegalPage(props: { page: Page; highlight: Highlight }) {
   return (
     <Frame>
       <div className="docs legal">
+        <DocsBar title={page.title} hasPages={false} hasContents />
         <main id="main-content" tabIndex={-1}>
           <article className="prose">
             <div className="page-head">
@@ -33,14 +35,11 @@ export function LegalPage(props: { page: Page; highlight: Highlight }) {
                   Earlier versions
                 </a>
               </p>
-              <Contents headings={page.headings} />
             </div>
             <Markdown page={page} highlight={highlight} />
           </article>
         </main>
-        <aside className="contents">
-          <Contents headings={page.headings} />
-        </aside>
+        <Contents headings={page.headings} />
       </div>
     </Frame>
   )

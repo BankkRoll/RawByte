@@ -2,7 +2,9 @@
 title: Browser workspace
 description: Control a separate test browser, see what each click causes, trace input through a page, and build a proof page.
 section: Workbench
-order: 9
+order: 5
+group: Record
+nav: Browser
 ---
 
 The browser workspace runs a real browser from the Chromium family inside your project. It links what you do on a page with the traffic, storage and messages that follow.

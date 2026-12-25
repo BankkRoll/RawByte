@@ -21,7 +21,7 @@ describe("the check of the finished site", () => {
   it("accepts links to pages, anchors and other sites", () => {
     expect(
       check(
-        '<link rel="canonical" href="https://example.com/base/"><p id="a"></p><a href="#a"></a><a href="/base/docs/#known"></a><a class="x" href="https://other.test/"></a>'
+        '<link rel="canonical" href="https://example.com/base/"><p id="a"></p><a href="#a"></a><a href="/base/docs/#known"></a><a class="x" href="https://other.test/"></a><img srcset="/base/docs/ 1x, /base/ 2x" src="/base/docs/">'
       )
     ).toEqual([])
   })
@@ -29,6 +29,11 @@ describe("the check of the finished site", () => {
   it.each([
     ["a remote script", '<script src="https://cdn.test/x.js"></script>'],
     ["a remote image", '<img alt="" src="//cdn.test/x.png">'],
+    [
+      "a remote image in the second attribute",
+      '<source srcset="/base/docs/ 1x, https://cdn.test/x 2x" src="/base/docs/">',
+    ],
+    ["a missing image", '<img src="/base/docs/" srcset="/base/none.webp 2x">'],
     ["a remote style", '<link rel="stylesheet" href="https://cdn.test/x">'],
     ["embedded data", '<img src="data:image/png;base64,x">'],
     ["a missing page", '<a href="/base/none/"></a>'],

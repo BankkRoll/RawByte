@@ -2,7 +2,9 @@
 title: Findings and reports
 description: Turn a lead into a confirmed finding, review it, export a report without secrets, and test again after the fix.
 section: Workbench
-order: 17
+order: 3
+group: Judge
+nav: Findings
 ---
 
 Findings is where a lead becomes a proven problem, and a proven problem becomes a report. The reasons behind the process are in [Evidence and findings](/docs/concepts/evidence-and-findings/).

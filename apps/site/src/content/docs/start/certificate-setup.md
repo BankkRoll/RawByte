@@ -18,10 +18,29 @@ The private key of the authority stays in the keychain of your system. It is nev
 
 ## The easy way: the test browser
 
-1. Choose **Start proxy** in the command palette.
-2. Choose **Install certificate**. Rawbyte first tells you what it adds, where, and how to remove it. Your system then asks for permission.
-3. Choose **Open target browser**. A separate browser profile opens with the proxy already set. Your everyday browser stays as it is.
-4. Open any page in the test browser. The request appears in **Traffic**.
+::::steps
+
+### Start the proxy
+
+Press [[Mod+K]] and choose **Start proxy**.
+
+### Install the certificate
+
+Choose **Install certificate**. Rawbyte first tells you what it adds, where, and how to remove it. Your system then asks for permission.
+
+### Open the test browser
+
+Choose **Open target browser**. A separate browser profile opens with the proxy already set. Your everyday browser stays as it is.
+
+### Open a page of your target
+
+:::result
+
+The request with its response in **Traffic**.
+
+:::
+
+::::
 
 ## What the setup checker tests
 

@@ -7,7 +7,7 @@ const ORIGIN = "http://127.0.0.1:4174"
 export default defineConfig({
   testDir: "e2e",
   outputDir: "node_modules/.cache/playwright",
-  workers: 4,
+  workers: 2,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   reporter: "list",

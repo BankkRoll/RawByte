@@ -16,6 +16,8 @@ export function plainText(tokens: readonly Token[]): string {
         case "code":
         case "codespan":
           return `${(token as Tokens.Code).text} `
+        case "keys":
+          return keysOf((token as Tokens.Text).text)
         case "list":
           return (token as Tokens.List).items
             .map((item) => `${plainText(item.tokens)} `)
@@ -39,6 +41,9 @@ export function plainText(tokens: readonly Token[]): string {
     })
     .join("")
 }
+
+/** Keys as they are on Windows and Linux. */
+export const keysOf = (text: string): string => text.replace("Mod", "Ctrl")
 
 const isBlock = (type: string) =>
   type === "paragraph" || type === "heading" || type === "blockquote"

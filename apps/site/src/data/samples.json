@@ -496,6 +496,527 @@
       "fix": "status:500"
     }
   ],
+  "fields": [
+    {
+      "name": "method",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Request method"
+    },
+    {
+      "name": "scheme",
+      "value_type": {
+        "kind": "keyword",
+        "detail": ["http", "https", "ws", "wss"]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "URL scheme"
+    },
+    {
+      "name": "host",
+      "value_type": {
+        "kind": "host"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Host name or address, without the port"
+    },
+    {
+      "name": "port",
+      "value_type": {
+        "kind": "number",
+        "detail": [0, 65535]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Port of the target"
+    },
+    {
+      "name": "path",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "URL path, without the query string"
+    },
+    {
+      "name": "query",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Raw query string, without the question mark"
+    },
+    {
+      "name": "param",
+      "value_type": {
+        "kind": "pair",
+        "detail": "="
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Query, form or path parameter, by name or as name=value"
+    },
+    {
+      "name": "header",
+      "value_type": {
+        "kind": "pair",
+        "detail": ":"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Header of the request or response, by name or as \"name: value\""
+    },
+    {
+      "name": "cookie",
+      "value_type": {
+        "kind": "pair",
+        "detail": "="
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Cookie sent or set, by name or as name=value"
+    },
+    {
+      "name": "body",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Body of the request or response"
+    },
+    {
+      "name": "type",
+      "value_type": {
+        "kind": "media"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Content type of the request or response"
+    },
+    {
+      "name": "request.header",
+      "value_type": {
+        "kind": "pair",
+        "detail": ":"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Request header, by name or as \"name: value\""
+    },
+    {
+      "name": "request.body",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Request body"
+    },
+    {
+      "name": "request.type",
+      "value_type": {
+        "kind": "media"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Content type of the request"
+    },
+    {
+      "name": "request.size",
+      "value_type": {
+        "kind": "size"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Size of the request body"
+    },
+    {
+      "name": "status",
+      "value_type": {
+        "kind": "number",
+        "detail": [0, 999]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Response status"
+    },
+    {
+      "name": "response.header",
+      "value_type": {
+        "kind": "pair",
+        "detail": ":"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Response header, by name or as \"name: value\""
+    },
+    {
+      "name": "response.body",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": false,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Response body"
+    },
+    {
+      "name": "response.type",
+      "value_type": {
+        "kind": "media"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Content type of the response"
+    },
+    {
+      "name": "response.size",
+      "value_type": {
+        "kind": "size"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Size of the response body"
+    },
+    {
+      "name": "title",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Title of an HTML response"
+    },
+    {
+      "name": "redirect",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Where the response redirects to"
+    },
+    {
+      "name": "size",
+      "value_type": {
+        "kind": "size"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Size of the response body, or of one stream message"
+    },
+    {
+      "name": "time",
+      "value_type": {
+        "kind": "time"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "When the record was made"
+    },
+    {
+      "name": "duration",
+      "value_type": {
+        "kind": "duration"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Time from sending the request to the end of the response"
+    },
+    {
+      "name": "count",
+      "value_type": {
+        "kind": "number",
+        "detail": [0, 9007199254740991]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map"],
+      "description": "How many near-identical requests the row stands for"
+    },
+    {
+      "name": "protocol",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Protocol of the connection"
+    },
+    {
+      "name": "tls",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "TLS version. Missing on a plain connection"
+    },
+    {
+      "name": "ip",
+      "value_type": {
+        "kind": "address"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Address of the target, or a network such as 10.0.0.0/8"
+    },
+    {
+      "name": "process",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules"],
+      "description": "Program that sent the request"
+    },
+    {
+      "name": "device",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules"],
+      "description": "Device that sent the request"
+    },
+    {
+      "name": "source",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Findings", "Scanner", "Coverage"],
+      "description": "Who caused the record"
+    },
+    {
+      "name": "identity",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Identity that was used"
+    },
+    {
+      "name": "role",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Role of the identity"
+    },
+    {
+      "name": "tenant",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Tenant of the identity"
+    },
+    {
+      "name": "scope",
+      "value_type": {
+        "kind": "keyword",
+        "detail": ["in", "out"]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Findings", "Rules", "Scanner", "Coverage"],
+      "description": "Whether the target is in scope"
+    },
+    {
+      "name": "rule",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic"],
+      "description": "Traffic rule that changed the exchange"
+    },
+    {
+      "name": "run",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Findings", "Scanner", "Coverage"],
+      "description": "Run that produced the record"
+    },
+    {
+      "name": "check",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Findings", "Scanner", "Coverage"],
+      "description": "Pack check, such as WEB-C01"
+    },
+    {
+      "name": "tag",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Findings", "Scanner", "Coverage"],
+      "description": "Tag"
+    },
+    {
+      "name": "color",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map"],
+      "description": "Color mark"
+    },
+    {
+      "name": "comment",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Findings", "Scanner", "Coverage"],
+      "description": "Comment"
+    },
+    {
+      "name": "collection",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic"],
+      "description": "Collection that holds the record"
+    },
+    {
+      "name": "finding",
+      "value_type": {
+        "kind": "keyword",
+        "detail": ["lead", "reproduced", "challenged", "confirmed", "reported"]
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Findings", "Scanner", "Coverage"],
+      "description": "State of a linked finding"
+    },
+    {
+      "name": "coverage",
+      "value_type": {
+        "kind": "keyword",
+        "detail": [
+          "not-started",
+          "not-applicable",
+          "blocked",
+          "tested",
+          "finding"
+        ]
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Findings", "Scanner", "Coverage"],
+      "description": "Coverage state"
+    },
+    {
+      "name": "graphql.operation",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": true,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "GraphQL operation name"
+    },
+    {
+      "name": "grpc.method",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "gRPC method, as package.Service/Method"
+    },
+    {
+      "name": "ws.direction",
+      "value_type": {
+        "kind": "keyword",
+        "detail": ["sent", "received"]
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Direction of a WebSocket message, seen from the client"
+    },
+    {
+      "name": "event",
+      "value_type": {
+        "kind": "text"
+      },
+      "is_list": false,
+      "is_sortable": true,
+      "areas": ["Traffic", "Rules", "Scanner"],
+      "description": "Name of a server-sent event"
+    },
+    {
+      "name": "auth",
+      "value_type": {
+        "kind": "flag"
+      },
+      "is_list": false,
+      "is_sortable": false,
+      "areas": ["Traffic", "Map", "Rules", "Scanner"],
+      "description": "Whether the request carries credentials. Use has:auth"
+    }
+  ],
   "transforms": {
     "count": 116,
     "chain": {
@@ -524,8 +1045,7 @@
       "ask": "allow",
       "auto_in_scope": "allow",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "ask_person",
@@ -534,8 +1054,7 @@
       "ask": "allow",
       "auto_in_scope": "allow",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "stop_own_job",
@@ -544,8 +1063,7 @@
       "ask": "allow",
       "auto_in_scope": "allow",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "change_local",
@@ -554,8 +1072,7 @@
       "ask": "allow",
       "auto_in_scope": "allow",
       "breadth": "same_command",
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "change_local_for_good",
@@ -564,8 +1081,7 @@
       "ask": "ask",
       "auto_in_scope": "ask",
       "breadth": "same_command",
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "send_read",
@@ -574,8 +1090,7 @@
       "ask": "ask",
       "auto_in_scope": "within_budget",
       "breadth": "same_place",
-      "beyond_run": true,
-      "dialog": false
+      "beyond_run": true
     },
     {
       "situation": "send_change",
@@ -584,8 +1099,7 @@
       "ask": "ask",
       "auto_in_scope": "in_plan",
       "breadth": "same_target",
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "other_identity",
@@ -594,8 +1108,7 @@
       "ask": "ask",
       "auto_in_scope": "identity_in_plan",
       "breadth": "same_place",
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "high_risk",
@@ -604,8 +1117,7 @@
       "ask": "ask",
       "auto_in_scope": "ask",
       "breadth": "same_action",
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "denial_of_service",
@@ -614,8 +1126,7 @@
       "ask": "blocked_by_default",
       "auto_in_scope": "blocked_by_default",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "out_of_scope",
@@ -624,18 +1135,16 @@
       "ask": "blocked",
       "auto_in_scope": "blocked",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     },
     {
       "situation": "reveal_secret",
-      "person": "allow",
+      "person": "confirm_own",
       "watch": "blocked",
       "ask": "ask",
       "auto_in_scope": "ask",
       "breadth": "same_action",
-      "beyond_run": false,
-      "dialog": true
+      "beyond_run": false
     },
     {
       "situation": "change_controls",
@@ -644,8 +1153,7 @@
       "ask": "ask",
       "auto_in_scope": "ask",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": true
+      "beyond_run": false
     },
     {
       "situation": "delete_for_good",
@@ -654,8 +1162,7 @@
       "ask": "ask",
       "auto_in_scope": "ask",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": true
+      "beyond_run": false
     },
     {
       "situation": "answer_person",
@@ -664,8 +1171,7 @@
       "ask": "person_only",
       "auto_in_scope": "person_only",
       "breadth": null,
-      "beyond_run": false,
-      "dialog": false
+      "beyond_run": false
     }
   ]
 }

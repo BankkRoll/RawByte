@@ -20,7 +20,7 @@ const page = (changes: Record<string, string | undefined> = {}) => {
 describe("the head of a page", () => {
   it("is read together with the text", () => {
     expect(readPage(page())).toEqual({
-      head: { ...HEAD, order: 1 },
+      head: { ...HEAD, order: 1, group: null, nav: HEAD.title },
       body: "\nText\n",
     })
   })
@@ -41,6 +41,16 @@ describe("the head of a page", () => {
     ["a long description", { description: "x".repeat(160) }, "160 characters"],
   ])("refuses %s", (_name, changes, message) => {
     expect(() => readPage(page(changes))).toThrow(message)
+  })
+
+  it("has a group in Workbench and nowhere else", () => {
+    const workbench = { section: "Workbench", group: "Record", nav: "Short" }
+    expect(readPage(page(workbench)).head).toMatchObject(workbench)
+    expect(() => readPage(page({ section: "Workbench" }))).toThrow("group")
+    expect(() => readPage(page({ group: "Record" }))).toThrow("group")
+    expect(() => readPage(page({ ...workbench, group: "Other" }))).toThrow(
+      "group"
+    )
   })
 
   it("refuses nesting, repeated keys and a missing head", () => {

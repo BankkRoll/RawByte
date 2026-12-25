@@ -1,10 +1,10 @@
 /** Name below the output folder, and the text of each text file. */
 export type SiteFiles = ReadonlyMap<string, string>
 
-/** Attributes that make a browser load something. A link that a person clicks is not one. */
-const LOADS =
-  /<(?:script|img|source|iframe|video|audio|embed|object|input|track|use|image)\b[^>]*?\s(?:src|srcset|href|data|poster)="([^"]*)"/g
-const LINK_TAG = /<link\b[^>]*>/g
+/** Elements that make a browser load something. A link that a person clicks is not one. */
+const LOADING_TAG =
+  /<(?:script|img|source|iframe|video|audio|embed|object|input|track|use|image|link)\b[^>]*>/g
+const ADDRESS = /\s(src|srcset|href|data|poster)="([^"]*)"/g
 const ANCHOR = /<a\b[^>]*?\shref="([^"]*)"/g
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i
 /** Addresses in the head that only name something. */
@@ -42,13 +42,10 @@ function checkPage(
   const problems: string[] = []
   const report = (problem: string) => problems.push(`${name}: ${problem}`)
 
-  const loaded = [
-    ...[...html.matchAll(LOADS)].map((match) => match[1] ?? ""),
-    ...[...html.matchAll(LINK_TAG)]
-      .map((match) => match[0])
-      .filter((tag) => !NAMING_LINK.test(tag))
-      .map((tag) => /\shref="([^"]*)"/.exec(tag)?.[1] ?? ""),
-  ]
+  const loaded = [...html.matchAll(LOADING_TAG)]
+    .map((match) => match[0])
+    .filter((tag) => !NAMING_LINK.test(tag))
+    .flatMap(addressesOf)
   for (const address of loaded) {
     if (REMOTE.test(address)) report(`loads ${address}`)
     else if (!exists(address, files, base)) report(`${address} does not exist`)
@@ -74,6 +71,14 @@ function checkPage(
   }
   return problems
 }
+
+/** Every address of one element. A `srcset` holds several, each with its size. */
+const addressesOf = (tag: string) =>
+  [...tag.matchAll(ADDRESS)].flatMap(([, name, value = ""]) =>
+    name === "srcset"
+      ? value.split(",").map((part) => part.trim().split(/\s/)[0] ?? "")
+      : [value]
+  )
 
 /** Whether an address below the base path leads to a file, and to a place in it. */
 function exists(address: string, files: SiteFiles, base: string): boolean {

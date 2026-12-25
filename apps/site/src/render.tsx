@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import { SITE_URL } from "../site.config.ts"
 import { loadLegalPages, loadPages, searchEntries } from "./content/pages.ts"
+import { plainMarkdown } from "./content/plain-markdown.ts"
 import { renderDocument, type PageInfo, type SiteAssets } from "./document.ts"
 import { createHighlight } from "./markdown/highlight.ts"
-import { DocsIndex, DocsPage } from "./pages/docs.tsx"
+import { DocsPage } from "./pages/docs.tsx"
+import { DocsIndex } from "./pages/docs-index.tsx"
 import { Landing } from "./pages/landing.tsx"
 import { LegalPage } from "./pages/legal.tsx"
 import { NotFound } from "./pages/not-found.tsx"
@@ -111,6 +113,10 @@ export async function renderSite(
   ]
   return [
     ...files,
+    ...pages.map((entry) => ({
+      path: `${entry.path.slice(1, -1)}.md`,
+      contents: plainMarkdown(entry),
+    })),
     {
       path: "search.json",
       contents: JSON.stringify([

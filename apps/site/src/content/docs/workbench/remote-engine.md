@@ -2,7 +2,8 @@
 title: Remote engine
 description: Run the engine on your own server while you control it from the desktop, alone or as a team with roles.
 section: Workbench
-order: 23
+order: 3
+group: Connect
 ---
 
 The engine can run on your own server while you control it from your desktop. This page explains when that is useful and what changes. [Host a remote engine](/docs/guides/self-host-engine/) has the setup.
