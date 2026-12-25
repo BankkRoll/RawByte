@@ -69,6 +69,7 @@ const DEFINITIONS = [
   { id: "go.project", group: "go" },
   { id: "go.scope", group: "go" },
   { id: "go.settings", group: "go", keys: "Mod+," },
+  { id: "go.agent", group: "go" },
 
   { id: "view.palette", group: "view", keys: "Mod+K" },
   { id: "view.rail", group: "view", keys: "Mod+B" },
@@ -146,6 +147,14 @@ const DEFINITIONS = [
     keys: "Mod+Shift+C",
     ...engine,
   },
+  { id: "traffic.latest", group: "traffic", ...engine },
+  { id: "traffic.tag", group: "traffic", ...engine },
+  { id: "traffic.color", group: "traffic", ...engine },
+  { id: "traffic.comment", group: "traffic", ...engine },
+  { id: "traffic.copyUrl", group: "traffic", ...engine },
+  { id: "traffic.copyCurlBash", group: "traffic", ...engine },
+  { id: "traffic.copyCurlCmd", group: "traffic", ...engine },
+  { id: "traffic.copyCurlPowerShell", group: "traffic", ...engine },
   { id: "traffic.toReplay", group: "traffic", keys: "Mod+R", ...engine },
   { id: "traffic.toFuzz", group: "traffic", keys: "Mod+I", ...engine },
 
@@ -174,6 +183,11 @@ const DEFINITIONS = [
   { id: "intercept.forwardAll", group: "intercept", ...engine },
 
   { id: "message.find", group: "message", keys: "Mod+F", ...engine },
+  { id: "message.findNext", group: "message", keys: "F3", ...engine },
+  { id: "message.findPrevious", group: "message", keys: "Shift+F3", ...engine },
+  { id: "message.wrap", group: "message", ...engine },
+  { id: "message.showHidden", group: "message", ...engine },
+  { id: "message.stack", group: "message", ...engine },
   { id: "message.saveEvidence", group: "message", keys: "Mod+E", ...engine },
 
   { id: "replay.send", group: "replay", keys: "Mod+Enter", ...engine },
@@ -235,6 +249,7 @@ const DEFINITIONS = [
   { id: "decoder.save", group: "decoder", ...engine },
 
   { id: "agent.ask", group: "agent", ...engine },
+  { id: "agent.review", group: "agent", keys: "Mod+Shift+A", ...engine },
 ] as const satisfies readonly ActionDefinition[]
 
 type Definition = (typeof DEFINITIONS)[number]

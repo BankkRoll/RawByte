@@ -26,6 +26,9 @@ importers:
       '@phosphor-icons/react':
         specifier: 2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@rawbyte/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       '@rawbyte/ui':
         specifier: workspace:*
         version: link:../../packages/ui

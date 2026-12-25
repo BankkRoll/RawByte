@@ -4,6 +4,7 @@ import "@rawbyte/ui/globals.css"
 
 import { App } from "@/app"
 import { AppearanceProvider } from "@/settings/appearance-context"
+import { WelcomeGate } from "@/welcome/welcome-gate"
 
 /** Shows every component and state. Release builds do not contain it. */
 const Gallery =
@@ -11,8 +12,25 @@ const Gallery =
     ? null
     : React.lazy(() => import("@/gallery/gallery"))
 
-const isGallery =
-  Gallery !== null && window.location.hash.startsWith("#gallery")
+/** The whole app with made-up traffic. Release builds do not contain it either. */
+const LabApp =
+  import.meta.env.MODE === "production"
+    ? null
+    : React.lazy(() => import("@/gallery/lab-app"))
+
+/** Picks what the address asks for. */
+function Root() {
+  const { hash } = window.location
+  if (Gallery && hash.startsWith("#gallery")) return <Gallery />
+  if (LabApp && hash.startsWith("#lab")) return <LabApp />
+  return (
+    <WelcomeGate>
+      {(destination) => (
+        <App startIn={destination === "ai_settings" ? "ai" : undefined} />
+      )}
+    </WelcomeGate>
+  )
+}
 
 // A file or link dropped outside a drop target must not replace the page.
 for (const type of ["dragover", "drop"]) {
@@ -25,13 +43,9 @@ if (!container) throw new Error("index.html has no root element")
 createRoot(container).render(
   <React.StrictMode>
     <AppearanceProvider>
-      {isGallery ? (
-        <React.Suspense>
-          <Gallery />
-        </React.Suspense>
-      ) : (
-        <App />
-      )}
+      <React.Suspense>
+        <Root />
+      </React.Suspense>
     </AppearanceProvider>
   </React.StrictMode>
 )

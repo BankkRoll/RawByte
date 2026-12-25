@@ -7,7 +7,7 @@ import {
   TabsTrigger,
 } from "@rawbyte/ui/components/tabs"
 
-import { CommandButton } from "@/actions/command-button"
+import { AgentPane } from "@/agent/agent-pane"
 import { t } from "@/messages"
 import { EmptyState } from "@/states/screen-states"
 
@@ -22,10 +22,13 @@ export function RightPanel({
   view,
   onViewChange,
   onClose,
+  onOpenModels,
 }: {
   view: PanelView
   onViewChange: (view: PanelView) => void
   onClose: () => void
+  /** Opens the settings for models. */
+  onOpenModels: () => void
 }) {
   return (
     <aside aria-label={t("panel.label")} className="h-full min-w-0 bg-sidebar">
@@ -57,11 +60,14 @@ export function RightPanel({
         </div>
         {PANEL_VIEWS.map((id) => (
           <TabsContent key={id} value={id} className="flex min-h-0">
-            <EmptyState
-              title={t(`panel.${id}Title`)}
-              description={t(`panel.${id}Description`)}
-              action={id === "agent" && <CommandButton action="agent.ask" />}
-            />
+            {id === "agent" ? (
+              <AgentPane isPanel onSettings={onOpenModels} />
+            ) : (
+              <EmptyState
+                title={t(`panel.${id}Title`)}
+                description={t(`panel.${id}Description`)}
+              />
+            )}
           </TabsContent>
         ))}
       </Tabs>

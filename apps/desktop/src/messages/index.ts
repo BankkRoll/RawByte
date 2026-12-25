@@ -1,4 +1,5 @@
 import { en, type MessageKey } from "./en.ts"
+import { fill } from "./fill.ts"
 
 export type { MessageKey }
 
@@ -13,7 +14,5 @@ export function t(
   key: MessageKey,
   values: Readonly<Record<string, string | number>> = {}
 ): string {
-  return en[key].replace(/\{(\w+)\}/g, (placeholder, name: string) =>
-    Object.hasOwn(values, name) ? String(values[name]) : placeholder
-  )
+  return fill(en[key], values)
 }

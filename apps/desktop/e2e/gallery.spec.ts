@@ -3,8 +3,11 @@ import { readdirSync } from "node:fs"
 import { audit, expect, measure, test, THEMES, WIDTHS } from "./app-page.ts"
 
 const COMPONENTS = readdirSync(
-  new URL("../../../packages/ui/src/components", import.meta.url)
-).map((file) => file.replace(/\.tsx?$/, ""))
+  new URL("../../../packages/ui/src/components", import.meta.url),
+  { recursive: true, encoding: "utf8" }
+)
+  .filter((file) => file.endsWith(".tsx"))
+  .map((file) => file.replace(/\.tsx$/, "").replaceAll("\\", "/"))
 
 /** Samples that start open, and what must then be on screen. */
 const OVERLAYS: Readonly<Record<string, string>> = {
@@ -21,6 +24,7 @@ const OVERLAYS: Readonly<Record<string, string>> = {
   sheet: "[role=dialog]",
   sonner: "[data-sonner-toast]",
   tooltip: "[data-slot=tooltip-content]",
+  "ai/model-selector": "[data-slot=popover-content]",
 }
 
 for (const theme of THEMES) {

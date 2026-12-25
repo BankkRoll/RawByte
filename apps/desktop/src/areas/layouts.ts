@@ -63,8 +63,8 @@ export type ViewSpec = {
   layout: LayoutSpec
 }
 
-/** Areas made of panes. Settings has its own screen. */
-export type PaneArea = Exclude<AreaId, "settings">
+/** Areas made of panes. Settings and the agent have their own screens. */
+export type PaneArea = Exclude<AreaId, "settings" | "agent">
 
 const pane = (
   id: PaneId,

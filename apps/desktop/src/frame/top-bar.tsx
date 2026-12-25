@@ -25,6 +25,7 @@ import { Kbd } from "@rawbyte/ui/components/kbd"
 import { useActions } from "@/actions/action-context"
 import { CommandButton } from "@/actions/command-button"
 import { CommandMenuItem } from "@/actions/command-menu-item"
+import { useAgent } from "@/agent/agent-context"
 import { type MessageKey, t } from "@/messages"
 import type { SettingsGroup } from "@/settings/groups"
 
@@ -54,6 +55,7 @@ export function TopBar({
   onOpenApprovals: () => void
 }) {
   const { run, shortcutFor } = useActions()
+  const waiting = useAgent()?.waiting ?? 0
   const status: StatusItem[] = [
     {
       id: "scope",
@@ -146,12 +148,19 @@ export function TopBar({
           </Kbd>
         </Button>
         <ActionButton
-          label={`${t("topBar.approvals")}. ${t("topBar.openApprovals")}`}
+          label={`${
+            waiting === 0
+              ? t("topBar.approvals")
+              : t("topBar.approvalsWaiting", { count: waiting })
+          }. ${t("topBar.openApprovals")}`}
           variant="ghost"
-          size="icon"
+          size={waiting === 0 ? "icon" : "default"}
           onClick={onOpenApprovals}
         >
           <CheckSquareOffsetIcon />
+          {waiting > 0 && (
+            <span className="text-warning tabular-nums">{waiting}</span>
+          )}
         </ActionButton>
         <CommandButton action="view.agent" variant="ghost" size="icon">
           <SquareSplitHorizontalIcon />

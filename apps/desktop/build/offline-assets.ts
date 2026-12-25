@@ -15,6 +15,8 @@ const INERT_HOSTS: ReadonlySet<string> = new Set([
   "redux-toolkit.js.org",
   "bit.ly",
   "github.com",
+  // The website of Rawbyte. Its pages open in the browser of the system.
+  "bankkroll.github.io",
 ])
 
 /**

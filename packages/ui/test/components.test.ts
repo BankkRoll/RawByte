@@ -5,20 +5,40 @@ import { describe, expect, it } from "vitest"
 import { methodTone } from "../src/components/tag.tsx"
 
 const FOLDER = join(import.meta.dirname, "../src/components")
-const files = readdirSync(FOLDER)
-const sources = files.map((file) => ({
-  file,
-  text: readFileSync(join(FOLDER, file), "utf8"),
-}))
+/** The chat components, all written for Rawbyte. */
+const AI_FOLDER = "ai"
+const files = readdirSync(FOLDER).filter((file) => file !== AI_FOLDER)
+const aiFiles = readdirSync(join(FOLDER, AI_FOLDER))
+const sources = [...files, ...aiFiles.map((file) => join(AI_FOLDER, file))].map(
+  (file) => ({
+    file,
+    text: readFileSync(join(FOLDER, file), "utf8"),
+  })
+)
 
 /** Rawbyte's own components. The other 62 come from the shadcn preset. */
-const OWN = ["action-button.tsx", "tag.tsx", "theme-provider.tsx"]
+const OWN = [
+  "action-button.tsx",
+  "message-viewer.tsx",
+  "tag.tsx",
+  "theme-provider.tsx",
+  "untrusted-text.tsx",
+  "virtual-table.tsx",
+]
 
 describe("component files", () => {
   it("keeps the generated set without the browser's own select", () => {
     expect(files.filter((file) => !OWN.includes(file))).toHaveLength(62)
     // Left out on purpose. `select.tsx` is the only select, so do not add this one again.
     expect(files).not.toContain("native-select.tsx")
+  })
+
+  it("covers the chat components and gives them no select of their own", () => {
+    expect(aiFiles.length).toBeGreaterThan(0)
+    expect(aiFiles).not.toContain("native-select.tsx")
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/<select[\s>]/)
+    }
   })
 
   it("imports nothing from an app and no second theme system", () => {

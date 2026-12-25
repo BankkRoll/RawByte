@@ -6,6 +6,12 @@ import AxeBuilder from "@axe-core/playwright"
 import { test as base, expect, type Page } from "@playwright/test"
 
 import type { Appearance } from "../src/platform/appearance.ts"
+import {
+  acceptance,
+  NEW_STATE,
+  type WelcomeState,
+} from "../src/welcome/state.ts"
+import { STORAGE_KEY } from "../src/welcome/store.ts"
 
 /** The window widths where the frame changes, and the common sizes between them. */
 export const WIDTHS = [960, 1050, 1200, 1440, 1920, 2560] as const
@@ -16,8 +22,23 @@ export const THEMES = ["dark", "light"] as const
 type Fixtures = {
   /** Problems seen so far. Every test fails if one is left at its end. */
   problems: string[]
-  /** Opens the app or, with a hash, the gallery. */
-  open: (options?: Partial<Appearance> & { hash?: string }) => Promise<void>
+  /** Opens the app or, with a hash, the gallery. With `isNew` as after an installation. */
+  open: (
+    options?: Partial<Appearance> & { hash?: string; isNew?: boolean }
+  ) => Promise<void>
+}
+
+/** Stores a finished first start, so that the app opens at once. */
+async function finishWelcome(page: Page): Promise<void> {
+  const state: WelcomeState = {
+    ...NEW_STATE,
+    accepted: acceptance(new Date()),
+    isFinished: true,
+  }
+  await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
+    STORAGE_KEY,
+    JSON.stringify(state),
+  ] as const)
 }
 
 /** The Playwright test with the fixtures of this suite. */
@@ -57,10 +78,11 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
   open: async ({ page }, provide) => {
-    await provide(async ({ hash = "", ...appearance } = {}) => {
+    await provide(async ({ hash = "", isNew = false, ...appearance } = {}) => {
       await page.addInitScript((value) => {
         Object.defineProperty(globalThis, "__RAWBYTE_APPEARANCE__", { value })
       }, appearance)
+      if (!isNew) await finishWelcome(page)
       await page.goto(`/${hash}`)
       await page.evaluate(() => document.fonts.ready)
     })

@@ -89,6 +89,8 @@ import { useHighlightedCode } from "@rawbyte/ui/hooks/use-highlighted-code"
 import { Line, LineChart } from "recharts"
 import { toast } from "sonner"
 
+import { TableSample, TextSample, ViewerSample } from "./viewer-samples"
+
 const REQUEST = `{
   "id": 1042,
   "status": "open", // sample
@@ -1010,4 +1012,7 @@ export const COMPONENT_SAMPLES: Readonly<
       </Tr.TraceCollapsible>
     </Tr.Trace>
   ),
+  "message-viewer": () => <ViewerSample />,
+  "untrusted-text": () => <TextSample />,
+  "virtual-table": () => <TableSample />,
 }

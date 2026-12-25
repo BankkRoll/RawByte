@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "bundle": "node build/bundle.ts",
     "build:browser": "vite build --mode browser",
     "preview:browser": "vite preview --mode browser",
     "lint": "eslint .",
@@ -17,6 +18,7 @@
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",
+    "@rawbyte/protocol": "workspace:*",
     "@rawbyte/ui": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "cn": "0.5.2",

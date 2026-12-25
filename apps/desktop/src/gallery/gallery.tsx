@@ -4,19 +4,23 @@ import { TooltipProvider } from "@rawbyte/ui/components/tooltip"
 import { ActionContext } from "@/actions/action-context"
 import { unavailableReason } from "@/actions/availability"
 import { defaultBindings } from "@/actions/bindings"
+import { ScreenActions } from "@/actions/screen-actions"
 import { ENGINE_STATUS } from "@/engine/status"
 
+import { AI_SAMPLES } from "./agent/ai-samples"
 import { COMPONENT_SAMPLES } from "./component-samples"
 import { STATE_SAMPLES } from "./state-samples"
 
 const SAMPLES: Readonly<Record<string, () => React.ReactNode>> = {
   ...COMPONENT_SAMPLES,
+  ...AI_SAMPLES,
   ...STATE_SAMPLES,
 }
 
 const ACTIONS_WITHOUT_EFFECT: React.ContextType<typeof ActionContext> = {
   bindings: defaultBindings("linux"),
   setBindings: () => undefined,
+  screenActions: new ScreenActions(),
   run: () => undefined,
   reasonFor: (id) =>
     unavailableReason(id, {

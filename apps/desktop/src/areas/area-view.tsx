@@ -11,6 +11,9 @@ import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 import { useActions } from "@/actions/action-context"
 import { t } from "@/messages"
 
+import { TrafficScreen } from "@/traffic/traffic-screen"
+import { useTraffic } from "@/traffic/traffic-context"
+
 import { areaTitle } from "./areas"
 import { LAYOUTS, type PaneArea, type ViewId } from "./layouts"
 import { PaneTree } from "./pane-tree"
@@ -34,6 +37,8 @@ export function AreaView({
   const current = views.find(({ id }) => id === view) ?? views[0]
   const name = t(areaTitle(area))
   const panelId = React.useId()
+  const traffic = useTraffic()
+  const hasTraffic = traffic !== null && current.id === "history"
 
   return (
     <div className="flex size-full min-h-0 flex-col">
@@ -62,18 +67,22 @@ export function AreaView({
         )}
         <Toolbar key={current.id} actions={current.actions} name={name} />
       </div>
-      {current.hasQueryBar && <QueryBar />}
+      {current.hasQueryBar && !hasTraffic && <QueryBar />}
       <div
         id={panelId}
         role={views.length > 1 ? "tabpanel" : undefined}
         aria-label={views.length > 1 ? t(`view.${current.id}`) : undefined}
         className="min-h-0 flex-1"
       >
-        <PaneTree
-          key={current.id}
-          spec={current.layout}
-          name={t(`view.${current.id}`)}
-        />
+        {hasTraffic ? (
+          <TrafficScreen traffic={traffic} />
+        ) : (
+          <PaneTree
+            key={current.id}
+            spec={current.layout}
+            name={t(`view.${current.id}`)}
+          />
+        )}
       </div>
     </div>
   )

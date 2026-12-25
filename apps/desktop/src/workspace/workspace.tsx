@@ -9,6 +9,7 @@ import { cn } from "cn"
 
 import { useActions } from "@/actions/action-context"
 import { CommandButton } from "@/actions/command-button"
+import { AgentPane } from "@/agent/agent-pane"
 import { AreaView } from "@/areas/area-view"
 import type { ViewId } from "@/areas/layouts"
 import { useElementSize } from "@/frame/use-element-size"
@@ -147,7 +148,7 @@ function PaneFrame({
   isDragging,
   onDragChange,
 }: { pane: Pane } & PaneProps) {
-  const { shortcutFor } = useActions()
+  const { run, shortcutFor } = useActions()
   const [place, setPlace] = React.useState<DropPlace | null>(null)
   const panelId = `${pane.id}-content`
   const tab = activeTabOf(pane)
@@ -201,7 +202,16 @@ function PaneFrame({
             />
           </React.Suspense>
         )}
-        {tab && tab.area !== "settings" && (
+        {tab?.area === "agent" && (
+          <AgentPane
+            isPanel={false}
+            onSettings={() => {
+              onSettingsGroupChange("ai")
+              run("go.settings")
+            }}
+          />
+        )}
+        {tab && tab.area !== "settings" && tab.area !== "agent" && (
           <AreaView
             key={tab.id}
             area={tab.area}

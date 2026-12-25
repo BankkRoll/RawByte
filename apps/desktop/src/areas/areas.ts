@@ -13,6 +13,7 @@ import {
   ListChecksIcon,
   PackageIcon,
   PulseIcon,
+  RobotIcon,
   ShuffleIcon,
   TargetIcon,
   TextAaIcon,
@@ -39,8 +40,8 @@ export const RAIL_AREAS = [
 /** The areas in the More group at the end of the rail. */
 export const MORE_AREAS = ["callbacks", "browser", "decoder"] as const
 
-/** The areas opened from the top bar or the bottom of the rail. */
-export const OTHER_AREAS = ["project", "scope", "settings"] as const
+/** The areas opened from the top bar, the bottom of the rail or the side panel. */
+export const OTHER_AREAS = ["project", "scope", "settings", "agent"] as const
 
 /** Every area of the app. */
 export const AREAS = [...RAIL_AREAS, ...MORE_AREAS, ...OTHER_AREAS] as const
@@ -67,6 +68,7 @@ export const AREA_ICONS: Readonly<Record<AreaId, Icon>> = {
   project: FolderOpenIcon,
   scope: TargetIcon,
   settings: GearSixIcon,
+  agent: RobotIcon,
 }
 
 /** Returns the message that names an area. */

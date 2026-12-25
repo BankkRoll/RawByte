@@ -11,8 +11,8 @@ const views = Object.entries(LAYOUTS).flatMap(([area, specs]) =>
   specs.map((view) => ({ area, view }))
 )
 
-it("lays out every area except settings", () => {
-  expect([...Object.keys(LAYOUTS), "settings"].sort()).toEqual(
+it("lays out every area except the ones with a screen of their own", () => {
+  expect([...Object.keys(LAYOUTS), "agent", "settings"].sort()).toEqual(
     [...AREAS].sort()
   )
 })
