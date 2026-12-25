@@ -4,7 +4,7 @@ const BROWSER_SUITE_URL = "http://127.0.0.1:4173"
 
 export default defineConfig({
   testDir: "e2e",
-  outputDir: "test-results",
+  outputDir: "node_modules/.cache/playwright",
   workers: process.env.CI ? 4 : 1,
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),

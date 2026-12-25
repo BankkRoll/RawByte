@@ -16,7 +16,7 @@ import { plugin } from "./rules.js"
  */
 export function configure({ root, react = false }) {
   return defineConfig([
-    globalIgnores(["dist", "dist-browser", "src-tauri", "test-results"]),
+    globalIgnores(["dist", "dist-browser", "src-tauri"]),
     { linterOptions: { reportUnusedDisableDirectives: "error" } },
     js.configs.recommended,
     tseslint.configs.strictTypeChecked,

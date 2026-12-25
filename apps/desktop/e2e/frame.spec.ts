@@ -197,7 +197,9 @@ test("the stop shortcut never pretends to work", async ({ page, open }) => {
   await open()
   const stop = page.getByRole("button", { name: en["action.scope.stopAll"] })
   await expect(stop).toHaveAttribute("aria-disabled", "true")
-  await page.keyboard.press("Control+Shift+Backspace")
+  // Windows keeps Ctrl+Shift+Esc for the Task Manager, so the app uses another key there.
+  const key = process.platform === "win32" ? "Backspace" : "Escape"
+  await page.keyboard.press(`ControlOrMeta+Shift+${key}`)
   await expect(page.locator("[data-sonner-toast]")).toContainText(
     en["action.scope.stopAll"]
   )
