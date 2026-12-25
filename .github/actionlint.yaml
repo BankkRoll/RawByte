@@ -1,0 +1,10 @@
+# Both entries are newer than actionlint 1.7.12. Remove them when a release knows them.
+self-hosted-runner:
+  labels:
+    # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+    - ubuntu-26.04
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+      - 'specifying action "\$/\.github/actions/prepare" in invalid format because ref is missing'

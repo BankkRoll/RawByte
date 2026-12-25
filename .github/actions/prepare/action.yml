@@ -1,0 +1,53 @@
+name: Prepare
+description: Installs the pinned Rust toolchain and, when asked, everything needed to build the app.
+
+inputs:
+  app:
+    description: Whether to install system libraries, Node, pnpm and all packages.
+    default: "false"
+  cache-key:
+    description: Separates caches of systems that report the same name.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # The list comes from https://v2.tauri.app/start/prerequisites/#linux
+    - name: Install Linux libraries
+      if: inputs.app == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends \
+          build-essential curl file libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+          libwebkit2gtk-4.1-dev libxdo-dev pkg-config wget
+
+    - name: Install Rust from rust-toolchain.toml
+      shell: bash
+      run: rustup toolchain install
+
+    # Only the main branch writes the cache, so a pull request can never change what others read.
+    # A release job must not use this action's cache at all.
+    - name: Restore the build cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        key: ${{ inputs.cache-key }}
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+    - name: Install Node
+      if: inputs.app == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "22"
+        package-manager-cache: false
+
+    # Corepack installs the exact pnpm version from package.json and checks its signature.
+    - name: Install pnpm
+      if: inputs.app == 'true'
+      shell: bash
+      run: corepack enable pnpm
+
+    - name: Install packages from the lockfiles
+      if: inputs.app == 'true'
+      shell: bash
+      run: cargo xtask setup

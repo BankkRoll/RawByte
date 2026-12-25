@@ -30,6 +30,40 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
+/// Tools that only the security scans need: program, version command, task and home page.
+const SCANNERS: &[(&str, &[&str], &str, &str)] = &[
+    (
+        "cargo-deny",
+        &["--version"],
+        "audit",
+        "https://github.com/EmbarkStudios/cargo-deny",
+    ),
+    (
+        "gitleaks",
+        &["version"],
+        "secrets",
+        "https://github.com/gitleaks/gitleaks",
+    ),
+    (
+        "actionlint",
+        &["-version"],
+        "workflows",
+        "https://github.com/rhysd/actionlint",
+    ),
+    (
+        "zizmor",
+        &["--version"],
+        "workflows",
+        "https://github.com/zizmorcore/zizmor",
+    ),
+    (
+        "syft",
+        &["version"],
+        "sbom",
+        "https://github.com/anchore/syft",
+    ),
+];
+
 pub(crate) fn setup() -> Result<(), Failure> {
     let mut missing = Vec::new();
     for tool in TOOLS {
@@ -66,9 +100,10 @@ pub(crate) fn setup() -> Result<(), Failure> {
             ),
         }
     }
-    if capture("cargo", &["deny", "--version"]).is_err() {
-        println!("optional cargo-deny is not installed; `cargo xtask audit` needs it");
-        println!("         cargo install --locked cargo-deny");
+    for (program, args, task, address) in SCANNERS {
+        if capture(program, args).is_err() {
+            println!("optional {program} is missing; `cargo xtask {task}` needs it: {address}");
+        }
     }
     if !missing.is_empty() {
         return Err(Failure::new(format!(

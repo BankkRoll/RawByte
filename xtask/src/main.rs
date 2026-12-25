@@ -8,14 +8,19 @@
 )]
 
 mod commits;
+mod configuration;
 mod layers;
 mod network;
 mod process;
+mod repository;
+mod scans;
 mod setup;
+mod unsafe_code;
+mod workflows;
 
 use std::process::ExitCode;
 
-use process::{Failure, run};
+use process::{Failure, capture, run};
 
 const HELP: &str = "\
 Usage: cargo xtask <task>
@@ -24,30 +29,24 @@ Usage: cargo xtask <task>
   dev              Run the desktop app with live reload
   test             Run all tests
   lint             Run formatting, lint, type and structure checks
-  audit            Check dependencies for advisories, licenses and sources
+  rules            Run only the quick structure checks from lint
   build            Build the release app
-  commits <range>  Check commit subjects and sign-off, such as origin/main..HEAD";
+  commits <range>  Check commit messages, such as origin/main..HEAD
+  commits --message <file>
+                   Check one message, for the commit hook
+
+Security scans, which need the tools that `setup` lists:
+
+  audit            Check dependencies for advisories, licenses and sources
+  secrets          Search the whole Git history for secrets
+  workflows        Check the workflows for injection and excess permissions
+  unsafe-report    Count unsafe code in each dependency
+  sbom             Write the bill of materials to target/sbom";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let result = match args.as_slice() {
-        ["setup"] => setup::setup(),
-        ["dev"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "dev"]),
-        ["test"] => test(),
-        ["lint"] => lint(),
-        ["audit"] => audit(),
-        ["build"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "build"]),
-        ["commits", range] => commits::check_range(range),
-        [] | ["help" | "--help" | "-h"] => {
-            println!("{HELP}");
-            Ok(())
-        }
-        other => Err(Failure::new(format!(
-            "unknown task: {}\n\n{HELP}",
-            other.join(" ")
-        ))),
-    };
+    let result = enter_root().and_then(|()| start(&args));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
@@ -57,34 +56,77 @@ fn main() -> ExitCode {
     }
 }
 
+/// Every task uses paths from the repository root, wherever it was started.
+fn enter_root() -> Result<(), Failure> {
+    let root = capture("git", &["rev-parse", "--show-toplevel"])?;
+    std::env::set_current_dir(root.trim_end_matches(['\r', '\n']))
+        .map_err(|error| Failure::new(format!("cannot open the repository root: {error}")))
+}
+
+fn start(args: &[&str]) -> Result<(), Failure> {
+    match args {
+        ["setup"] => setup::setup(),
+        ["dev"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "dev"]),
+        ["test"] => test(),
+        ["lint"] => lint(),
+        ["rules"] => rules(),
+        ["build"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "build"]),
+        ["commits", "--message", file] => commits::check_file(file),
+        ["commits", range] => commits::check_range(range),
+        ["audit"] => scans::audit(),
+        ["secrets"] => scans::secrets(),
+        ["workflows"] => scans::workflows(),
+        ["unsafe-report"] => unsafe_code::print_report(),
+        ["sbom"] => scans::inventory(),
+        [] | ["help" | "--help" | "-h"] => {
+            println!("{HELP}");
+            Ok(())
+        }
+        other => Err(Failure::new(format!(
+            "unknown task: {}\n\n{HELP}",
+            other.join(" ")
+        ))),
+    }
+}
+
+/// Builds the interface, because the desktop crate embeds it when it is compiled.
+fn build_interface() -> Result<(), Failure> {
+    run("pnpm", &["-r", "--if-present", "build"])
+}
+
 fn test() -> Result<(), Failure> {
+    build_interface()?;
     run("cargo", &["test", "--workspace", "--locked"])?;
     run("pnpm", &["-r", "--if-present", "test"])
 }
 
 fn lint() -> Result<(), Failure> {
     run("cargo", &["fmt", "--all", "--check"])?;
+    build_interface()?;
     run(
         "cargo",
         &[
             "clippy",
             "--workspace",
             "--all-targets",
+            "--all-features",
             "--locked",
             "--",
             "-D",
             "warnings",
         ],
     )?;
-    layers::check()?;
-    network::check()?;
+    rules()?;
     run("pnpm", &["format:check"])?;
     run("pnpm", &["-r", "--if-present", "typecheck"])?;
     run("pnpm", &["-r", "--if-present", "lint"])
 }
 
-fn audit() -> Result<(), Failure> {
-    run("cargo", &["deny", "--locked", "check"])?;
-    run("pnpm", &["audit", "--audit-level", "moderate"])?;
-    run("pnpm", &["licenses:check"])
+/// Checks what no ordinary linter knows about this repository. Needs no build.
+fn rules() -> Result<(), Failure> {
+    layers::check()?;
+    configuration::check()?;
+    network::check()?;
+    repository::check()?;
+    workflows::check()
 }

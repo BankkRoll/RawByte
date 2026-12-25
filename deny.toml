@@ -1,0 +1,95 @@
+# Rules for Rust dependencies. Run them with `cargo xtask audit`.
+
+[graph]
+# Only the systems that Rawbyte supports. Tauri also lists crates for phones.
+targets = [
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Each entry needs an ID and a reason, and is removed when a fixed version exists.
+ignore = []
+
+[licenses]
+version = 2
+# Every license here can be combined with AGPL-3.0-or-later.
+# Keep this list the same as the npm list in packages/config/src/licenses.js.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+unused-allowed-license = "allow"
+confidence-threshold = 0.93
+# One crate and license at a time, each with a reason.
+exceptions = [
+  # Apache-2.0 with an added permission. Used by Tauri's Linux build scripts, not shipped.
+  { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
+
+[licenses.private]
+# Workspace crates are AGPL-3.0-or-later. `cargo xtask lint` checks them, and the SDK, separately.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # Outgoing connections belong in crates/gate, which uses hyper on a connection it has checked.
+  # A client that connects by itself would skip the scope and address checks.
+  { crate = "async-std", reason = "opens its own sockets; use tokio through crates/gate" },
+  { crate = "attohttpc", reason = "opens its own connections; use crates/gate" },
+  { crate = "curl", reason = "opens its own connections; use crates/gate" },
+  { crate = "isahc", reason = "opens its own connections; use crates/gate" },
+  { crate = "minreq", reason = "opens its own connections; use crates/gate" },
+  { crate = "reqwest", reason = "opens its own connections; use crates/gate" },
+  { crate = "surf", reason = "opens its own connections; use crates/gate" },
+  { crate = "ureq", reason = "opens its own connections; use crates/gate" },
+  # A second resolver could give another answer than the one that was checked.
+  { crate = "dns-lookup", reason = "resolve names in crates/gate" },
+  { crate = "trust-dns-resolver", reason = "renamed and unmaintained; resolve names in crates/gate" },
+  # One TLS library, in Rust, that behaves the same on every system.
+  { crate = "native-tls", reason = "use rustls" },
+  { crate = "openssl", reason = "use rustls" },
+  { crate = "openssl-sys", reason = "use rustls" },
+]
+
+[bans.build]
+# A ready-made program inside a crate cannot be reviewed as source.
+executables = "deny"
+include-dependencies = true
+
+# Microsoft's WebView2 loader, which Tauri links on Windows. The three files carry a valid
+# Microsoft signature. Check it again before changing a checksum.
+[[bans.build.bypass]]
+crate = "webview2-com-sys"
+allow = [
+  { path = "arm64/WebView2Loader.dll", checksum = "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025" },
+  { path = "x64/WebView2Loader.dll", checksum = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5" },
+  { path = "x86/WebView2Loader.dll", checksum = "161dc6673084a31f64670ace8e61cb0e1b55af815b6c7c8217a0cdd8503454e2" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

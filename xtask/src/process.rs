@@ -18,6 +18,19 @@ impl fmt::Display for Failure {
     }
 }
 
+/// Prints a passed check, or fails with every problem it found.
+pub(crate) fn report(check: &str, problems: &[String]) -> Result<(), Failure> {
+    if problems.is_empty() {
+        println!("ok       {check}");
+        return Ok(());
+    }
+    Err(Failure::new(format!(
+        "{check}: {} to fix\n  - {}",
+        problems.len(),
+        problems.join("\n  - ")
+    )))
+}
+
 fn command(program: &str) -> Command {
     // COMPAT: npm installs pnpm as a `.cmd` shim, which Windows does not find by bare name.
     if cfg!(windows) && program == "pnpm" {

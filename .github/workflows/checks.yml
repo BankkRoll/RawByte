@@ -1,0 +1,106 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    permissions:
+      contents: read # to read the code
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - ubuntu-26.04
+          - macos-15
+          - macos-15-intel
+          - windows-2025
+          - windows-11-arm
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+        with:
+          app: "true"
+          cache-key: ${{ matrix.os }}
+
+      - name: Lint
+        shell: bash
+        run: cargo xtask lint
+
+      - name: Test
+        shell: bash
+        run: cargo xtask test 2>&1 | tee "$RUNNER_TEMP/test-results.txt"
+
+      # This image has Chrome installed. The suite never downloads a browser.
+      - name: Test in a browser
+        if: matrix.os == 'ubuntu-24.04'
+        run: pnpm test:browser
+
+      - name: Publish the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: ${{ runner.temp }}/test-results.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # to read the commits
+    steps:
+      - name: Check out every commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare
+        uses: $/.github/actions/prepare
+
+      - name: Check the messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: cargo xtask commits "$BASE..$HEAD"
+
+  # Branch protection needs one fixed name, whatever the matrix contains.
+  passed:
+    name: Checks passed
+    if: always()
+    needs: [test, commits]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job
+        env:
+          TEST: ${{ needs.test.result }}
+          COMMITS: ${{ needs.commits.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          test "$TEST" = success
+          test "$COMMITS" = success || { test "$EVENT" = push && test "$COMMITS" = skipped; }

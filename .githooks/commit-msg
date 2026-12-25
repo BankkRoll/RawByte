@@ -1,0 +1,3 @@
+#!/bin/sh
+# Optional. Turn on with: git config core.hooksPath .githooks
+exec cargo xtask commits --message "$1"

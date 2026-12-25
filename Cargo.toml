@@ -25,6 +25,8 @@ tokio-util = { version = "0.7.17", default-features = false }
 url = "2.5.7"
 uuid = { version = "1.18.1", features = ["v7", "serde"] }
 proptest = "1.9.0"
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
