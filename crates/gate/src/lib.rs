@@ -48,8 +48,10 @@ pub use host::{Host, HostError};
 pub use hours::{Day, HoursError, TestingHours, Window};
 pub use limits::{LimitError, Limits};
 pub use policy::{Header, HeaderError, RequiredHeader, TestKind};
-pub use scope::{Block, Decision, Rule, RuleError, Scope};
+pub use scope::{Block, Decision, Rule, RuleError, RuleHasPath, Scope};
 pub use stop::{StartState, StopStore, Stopped};
-pub use stream::{GateStream, RequestPermit, Requests};
+pub use stream::{GateStream, MessagePermit, RequestPermit, Requests};
 pub use target::{Scheme, Target, UrlError};
-pub use upstream::{ProxyProtocol, ReducedChecks, Upstream};
+pub use upstream::{
+    ProxyProtocol, ReducedChecks, SignIn, SignInError, Upstream, UpstreamProblem, Upstreams, Way,
+};

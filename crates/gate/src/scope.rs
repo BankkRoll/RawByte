@@ -50,6 +50,11 @@ pub enum RuleError {
     Host(#[from] HostError),
 }
 
+/// A rule with a path cannot choose settings for a connection, which carries every path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error("remove the path from this rule, because one connection carries every path")]
+pub struct RuleHasPath;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum HostPattern {
     Exact(String),
@@ -122,6 +127,17 @@ impl Rule {
     /// The rule as written.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Whether the rule is about a part of a server only.
+    pub const fn has_path(&self) -> bool {
+        self.path.is_some()
+    }
+
+    /// Whether a connection to this target is meant by the rule, read like an inclusion. This says
+    /// nothing about the scope. It is for settings that a person writes for some hosts.
+    pub fn covers(&self, target: &Target) -> bool {
+        self.includes(target, None)
     }
 
     /// What this rule opens as an inclusion, in words for a person.

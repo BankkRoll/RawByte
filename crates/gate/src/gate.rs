@@ -21,7 +21,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
     Block, GateStream, Host, LimitError, Limits, Resolve, Scheme, Scope, StartState, StopStore,
-    Stopped, Target, TestKind, Upstream,
+    Stopped, Target, TestKind, Upstream, UpstreamProblem, Upstreams, Way,
     connect::{Dialed, Socket, dial, is_this_machine, stays_here},
     limits::{ConnectionSlot, Limiter, Permit},
     upstream::{Destination, open_tunnel},
@@ -105,6 +105,15 @@ const NO_BUFFERS: i32 = if cfg!(windows) {
 };
 
 impl GateError {
+    /// What went wrong at the upstream proxy. `None` for every other error.
+    pub fn upstream_problem(&self) -> Option<UpstreamProblem> {
+        let Self::Upstream(source) = self else {
+            return None;
+        };
+        // Anything without a name is a connection to the proxy that failed or ended.
+        Some(UpstreamProblem::of(source).unwrap_or(UpstreamProblem::Unreachable))
+    }
+
     /// Keeps a fault of this computer apart from one of the target.
     fn from_dial(error: io::Error) -> Self {
         use io::ErrorKind::{AddrInUse, AddrNotAvailable};
@@ -263,7 +272,7 @@ pub(crate) struct State {
     pub(crate) next_id: u64,
     pub(crate) open: HashMap<u64, Open>,
     pub(crate) own_ports: OwnPorts,
-    pub(crate) upstream: Option<Arc<Upstream>>,
+    pub(crate) upstreams: Arc<Upstreams>,
 }
 
 impl State {
@@ -445,7 +454,7 @@ impl Gate {
                 next_id: 0,
                 open: HashMap::new(),
                 own_ports: OwnPorts::default(),
-                upstream: None,
+                upstreams: Arc::new(Upstreams::new(Way::Direct)),
             }),
             limiter: Limiter::new(setup.limits),
             resolver: setup.resolver,
@@ -504,11 +513,7 @@ impl Gate {
 
     /// Whether a proxy looks up names itself, which a person accepted. Show it next to the scope.
     pub fn has_reduced_checks(&self) -> bool {
-        let state = self.0.state();
-        state
-            .upstream
-            .as_ref()
-            .is_some_and(|upstream| upstream.has_reduced_checks())
+        self.0.state().upstreams.has_reduced_checks()
     }
 
     /// Opens a connection to a target in scope, after every check has passed.
@@ -552,58 +557,113 @@ impl Gate {
             ConnectionClass::Target => Some(self.reserve(&target.host)?),
             ConnectionClass::UserBrowsing => None,
         };
-        let upstream = self.0.state().upstream.clone();
-        let proxies = match upstream.as_deref() {
-            Some(upstream) => self.find_proxy(upstream).await?,
-            None => Vec::new(),
+        let upstreams = Arc::clone(&self.0.state().upstreams);
+        let attempt = |route| Attempt {
+            run,
+            class,
+            kind,
+            target,
+            route,
+            upstreams: &upstreams,
         };
-        let addresses = self
-            .find_addresses(class, target, upstream.as_deref())
-            .await?;
-
-        let mut last_error = GateError::Connect(io::ErrorKind::AddrNotAvailable.into());
-        for (index, address) in addresses.into_iter().take(MAX_ATTEMPTS).enumerate() {
-            if index > 0
-                && let Some(reserved) = &mut reserved
-            {
-                self.pay_for_retry(reserved, &target.host).await?;
-            }
-            // Resuming replaces the state's own token, so this attempt has to look at its own.
-            if run.is_cancelled() {
-                return Err(GateError::Stopped);
-            }
-            self.0.state().check(class, target, kind)?;
-            let reached = match (upstream.as_deref(), address) {
-                (None, Some(address)) => {
+        let proxies = match upstreams.way_to(target) {
+            Way::Through(proxies) => proxies,
+            Way::Direct => {
+                let addresses = self.find_addresses(class, target).await?;
+                let mut last_error = GateError::Connect(io::ErrorKind::AddrNotAvailable.into());
+                for (index, address) in addresses.into_iter().take(MAX_ATTEMPTS).enumerate() {
+                    if index > 0 {
+                        self.pay_for_retry(&mut reserved, &target.host).await?;
+                    }
+                    self.may_go_on(run, class, target, kind)?;
                     let endpoint = SocketAddr::new(address, target.port);
-                    dial(endpoint)
-                        .await
-                        .map(|dialed| (endpoint, dialed))
-                        .map_err(GateError::from_dial)
+                    match dial(endpoint).await {
+                        Ok(dialed) => {
+                            let address = Some(address);
+                            let attempt = attempt(Route { address, endpoint });
+                            return self.register(&attempt, dialed, reserved);
+                        }
+                        Err(error) => last_error = GateError::from_dial(error),
+                    }
                 }
-                (Some(upstream), address) => tunnel(upstream, &proxies, target, address)
-                    .await
-                    .map_err(GateError::Upstream),
-                // Only a proxy with reduced checks leaves out the address.
-                (None, None) => Err(GateError::UpstreamChanged),
+                return Err(last_error);
+            }
+        };
+
+        // The name is looked up once, whichever proxy answers in the end.
+        let mut checked = None;
+        let mut last_error = GateError::Upstream(UpstreamProblem::Unreachable.into());
+        for upstream in proxies {
+            let endpoints = match self.find_proxy(upstream).await {
+                Ok(endpoints) => endpoints,
+                Err(error @ GateError::Upstream(_)) => {
+                    last_error = error;
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
-            match reached {
-                Ok((endpoint, dialed)) => {
-                    let route = Route { address, endpoint };
-                    let attempt = Attempt {
-                        run,
-                        class,
-                        kind,
-                        target,
-                        route,
-                        upstream: upstream.as_ref(),
-                    };
-                    return self.register(&attempt, dialed, reserved);
+            let addresses = if target.host.name().is_some() && upstream.has_reduced_checks() {
+                // The name could lead back to this machine, so the port alone decides.
+                if self.0.state().own_ports.contains(target.port) {
+                    return Err(GateError::OwnListener);
                 }
-                Err(error) => last_error = error,
+                vec![None]
+            } else {
+                let found = match checked.take() {
+                    Some(found) => found,
+                    None => self.find_addresses(class, target).await?,
+                };
+                let all = found.iter().copied().map(Some).collect();
+                checked = Some(found);
+                all
+            };
+            let mut was_told = false;
+            for address in addresses.into_iter().take(MAX_ATTEMPTS) {
+                if was_told {
+                    self.pay_for_retry(&mut reserved, &target.host).await?;
+                }
+                self.may_go_on(run, class, target, kind)?;
+                match tunnel(upstream, &endpoints, target, address).await {
+                    Ok((endpoint, dialed)) => {
+                        let attempt = attempt(Route { address, endpoint });
+                        return self.register(&attempt, dialed, reserved);
+                    }
+                    Err(NoTunnel::Unreachable(error)) => {
+                        last_error = GateError::Upstream(error);
+                        break;
+                    }
+                    Err(NoTunnel::Refused(error)) => {
+                        was_told = true;
+                        let is_final = UpstreamProblem::of(&error)
+                            .is_some_and(UpstreamProblem::is_about_sign_in);
+                        last_error = GateError::Upstream(error);
+                        // Trying a wrong password again could lock the account.
+                        if is_final {
+                            return Err(last_error);
+                        }
+                    }
+                }
+            }
+            if was_told {
+                return Err(last_error);
             }
         }
         Err(last_error)
+    }
+
+    /// Whether an attempt may try the next address.
+    fn may_go_on(
+        &self,
+        run: &CancellationToken,
+        class: ConnectionClass,
+        target: &Target,
+        kind: TestKind,
+    ) -> Result<(), GateError> {
+        // Resuming replaces the state's own token, so this attempt has to look at its own.
+        if run.is_cancelled() {
+            return Err(GateError::Stopped);
+        }
+        self.0.state().check(class, target, kind)
     }
 
     fn reserve(&self, host: &Host) -> Result<Reserved, LimitError> {
@@ -615,7 +675,14 @@ impl Gate {
 
     /// Counts an attempt to a further address like any other request. It waits for its turn,
     /// because a refusal would make every name with two addresses fail.
-    async fn pay_for_retry(&self, reserved: &mut Reserved, host: &Host) -> Result<(), LimitError> {
+    async fn pay_for_retry(
+        &self,
+        reserved: &mut Option<Reserved>,
+        host: &Host,
+    ) -> Result<(), LimitError> {
+        let Some(reserved) = reserved else {
+            return Ok(());
+        };
         reserved.first.release();
         let mut waits = 0..MAX_WAITS;
         loop {
@@ -647,27 +714,18 @@ impl Gate {
             .collect())
     }
 
-    /// Returns every address of the target, all checked, or a single `None` when a proxy with
-    /// reduced checks looks up the name.
+    /// Returns every address of the target, all checked.
     async fn find_addresses(
         &self,
         class: ConnectionClass,
         target: &Target,
-        upstream: Option<&Upstream>,
-    ) -> Result<Vec<Option<IpAddr>>, GateError> {
-        if target.host.name().is_some() && upstream.is_some_and(Upstream::has_reduced_checks) {
-            // The name could lead back to this machine, so the port alone decides.
-            if self.0.state().own_ports.contains(target.port) {
-                return Err(GateError::OwnListener);
-            }
-            return Ok(vec![None]);
-        }
+    ) -> Result<Vec<IpAddr>, GateError> {
         let found = self.lookup(&target.host).await.map_err(GateError::Lookup)?;
         let state = self.0.state();
         for address in &found {
             state.check_address(class, target, *address)?;
         }
-        Ok(found.into_iter().map(Some).collect())
+        Ok(found)
     }
 
     pub(crate) async fn lookup(&self, host: &Host) -> io::Result<Vec<IpAddr>> {
@@ -704,18 +762,13 @@ impl Gate {
             kind,
             target,
             route,
-            upstream,
+            upstreams,
         } = attempt;
         let mut state = self.0.state();
         if run.is_cancelled() {
             return Err(GateError::Stopped);
         }
-        let same_upstream = match (upstream, &state.upstream) {
-            (Some(used), Some(current)) => Arc::ptr_eq(used, current),
-            (None, None) => true,
-            _ => false,
-        };
-        if !same_upstream {
+        if !Arc::ptr_eq(upstreams, &state.upstreams) {
             return Err(GateError::UpstreamChanged);
         }
         state.check(class, target, kind)?;
@@ -767,7 +820,15 @@ struct Attempt<'a> {
     kind: TestKind,
     target: &'a Target,
     route: Route,
-    upstream: Option<&'a Arc<Upstream>>,
+    upstreams: &'a Arc<Upstreams>,
+}
+
+/// Why a proxy opened no tunnel.
+enum NoTunnel {
+    /// It did not answer, or must not be told. The target was certainly not contacted.
+    Unreachable(io::Error),
+    /// It was told the target.
+    Refused(io::Error),
 }
 
 async fn tunnel(
@@ -775,28 +836,41 @@ async fn tunnel(
     proxies: &[SocketAddr],
     target: &Target,
     address: Option<IpAddr>,
-) -> io::Result<(SocketAddr, Dialed)> {
+) -> Result<(SocketAddr, Dialed), NoTunnel> {
     let destination = match (address, target.host.name()) {
         (Some(address), _) => Destination::Address(SocketAddr::new(address, target.port)),
         (None, Some(name)) => Destination::Name(name, target.port),
-        (None, None) => return Err(io::ErrorKind::InvalidInput.into()),
+        (None, None) => {
+            return Err(NoTunnel::Unreachable(io::ErrorKind::InvalidInput.into()));
+        }
     };
+    let is_here = address.map_or_else(
+        || target.host.always_means_this_machine(),
+        |address| stays_here(address) == Some(true),
+    );
     let mut last_error = io::Error::from(io::ErrorKind::AddrNotAvailable);
     for &proxy in proxies.iter().take(MAX_ATTEMPTS) {
+        // SECURITY: another computer would take an address of this one for its own, and the test
+        // would reach programs there that nobody put in scope.
+        if is_here && !is_this_machine(proxy.ip()) {
+            last_error = UpstreamProblem::OtherComputer.into();
+            continue;
+        }
         match dial(proxy).await {
             Ok(mut dialed) => {
                 // Another proxy address is not tried after this point, because the target may
                 // already have been contacted.
-                let opened = open_tunnel(upstream.protocol, &mut dialed, destination);
+                let opened = open_tunnel(upstream, &mut dialed, destination);
                 return timeout(TUNNEL_TIMEOUT, opened)
                     .await
                     .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
-                    .map(|()| (proxy, dialed));
+                    .map(|()| (proxy, dialed))
+                    .map_err(NoTunnel::Refused);
             }
             Err(error) => last_error = error,
         }
     }
-    Err(last_error)
+    Err(NoTunnel::Unreachable(last_error))
 }
 
 /// The engine's own handle. It can change the rules, and gives away the right to browse.
@@ -865,16 +939,23 @@ impl Control {
         Ok(())
     }
 
-    /// Sends all connections through this proxy, or directly. It closes every open connection,
-    /// because each one took the old route. Returns how many.
+    /// Sends all connections through this proxy, or directly. This is [`Control::set_upstreams`]
+    /// without rules.
     pub fn set_upstream(
         &self,
         actor: &Actor,
         upstream: Option<Upstream>,
     ) -> Result<usize, NotAPerson> {
+        let way = upstream.map_or(Way::Direct, |upstream| Way::Through(vec![upstream]));
+        self.set_upstreams(actor, Upstreams::new(way))
+    }
+
+    /// Chooses which connections go through which proxies. It closes every open connection,
+    /// because each one took the old route. Returns how many.
+    pub fn set_upstreams(&self, actor: &Actor, upstreams: Upstreams) -> Result<usize, NotAPerson> {
         require_person(actor)?;
         let mut state = self.gate.0.state();
-        state.upstream = upstream.map(Arc::new);
+        state.upstreams = Arc::new(upstreams);
         Ok(state.close_where(|_| true))
     }
 

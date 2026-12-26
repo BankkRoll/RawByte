@@ -3,7 +3,7 @@
 //! It calls the same functions as a real connection, in the same order, but opens nothing and
 //! counts nothing.
 
-use std::{net::IpAddr, time::Instant};
+use std::{net::IpAddr, sync::Arc, time::Instant};
 
 use rawbyte_core::Timestamp;
 use serde::Serialize;
@@ -156,7 +156,7 @@ impl Gate {
     pub async fn explain(&self, query: &Query) -> Explanation {
         let Query { target, path, .. } = query;
         let path = path.as_deref();
-        let (run, upstream, mut checks) = {
+        let (run, upstreams, mut checks) = {
             let state = self.0.state();
             let stopped = state.run.is_cancelled();
             let mut checks = vec![if stopped {
@@ -165,14 +165,14 @@ impl Gate {
                 Check::passed(Step::StopSwitch)
             }];
             checks.extend(check_scope(&state.scope, query, path));
-            (state.run.clone(), state.upstream.clone(), checks)
+            (state.run.clone(), Arc::clone(&state.upstreams), checks)
         };
         checks.push(Check::from_result(
             Step::Limits,
             self.0.limiter.check(&target.host, Instant::now()),
         ));
 
-        let reduced_checks = upstream.is_some_and(|upstream| upstream.has_reduced_checks());
+        let reduced_checks = upstreams.way_to(target).has_reduced_checks();
         let is_blocked =
             |checks: &[Check]| checks.iter().any(|check| check.outcome == Outcome::Blocked);
         if reduced_checks && target.host.name().is_some() {

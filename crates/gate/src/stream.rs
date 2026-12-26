@@ -17,7 +17,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::WaitForCancellationFutureOwned;
 
 use crate::{
-    ConnectionClass, Gate, GateError, Header, Target, connect::Socket, gate::Open, limits::Permit,
+    ConnectionClass, Gate, GateError, Header, Target, TestKind, connect::Socket, gate::Open,
+    limits::Permit,
 };
 
 type OnClose = Pin<Box<WaitForCancellationFutureOwned>>;
@@ -260,6 +261,29 @@ impl Requests {
         })
     }
 
+    /// Checks and counts one message that a tool adds to an open connection, such as a `WebSocket`
+    /// message. Keep the permit until it is sent.
+    ///
+    /// Unlike a request, it is a test of this kind also on a connection for the person's browsing,
+    /// because the person did not write it. The paths of that connection are not checked here, so
+    /// check them before.
+    pub fn count_message(&self, kind: TestKind) -> Result<MessagePermit, GateError> {
+        let state = self.gate.0.state();
+        if state.run.is_cancelled() {
+            return Err(GateError::Stopped);
+        }
+        let open = state.open.get(&self.id).ok_or(GateError::Closed)?;
+        let (target, scope) = (&open.target, &state.scope);
+        scope.check(target, None, kind, Timestamp::now())?;
+        if let Some(address) = open.route.address {
+            scope.check_address_for(target, address, None)?;
+        }
+        let limiter = &self.gate.0.limiter;
+        Ok(MessagePermit {
+            _counted: limiter.reserve(&[&target.host], Instant::now())?,
+        })
+    }
+
     /// A request for another host still arrives at this connection's server, so it counts for
     /// both. Otherwise a tool could multiply the rate by inventing host names.
     fn count(
@@ -281,6 +305,13 @@ impl Requests {
         };
         Ok(permit?)
     }
+}
+
+/// Permission for one message of a tool. It uses one of the requests at once until it is dropped.
+#[must_use = "the message no longer counts as running as soon as this is dropped"]
+#[derive(Debug)]
+pub struct MessagePermit {
+    _counted: Permit,
 }
 
 /// Permission for one request. Dropping it means that the request is over.

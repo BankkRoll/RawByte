@@ -3746,6 +3746,7 @@ name = "rawbyte-client"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
+ "base64 0.22.1",
  "brotli-decompressor",
  "flate2",
  "httparse",
@@ -3851,15 +3852,18 @@ dependencies = [
 name = "rawbyte-gate"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "jiff",
  "proptest",
  "rawbyte-core",
+ "rawbyte-secrets",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "url",
+ "zeroize",
 ]
 
 [[package]]

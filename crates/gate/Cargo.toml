@@ -9,13 +9,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 jiff.workspace = true
 rawbyte-core.workspace = true
+rawbyte-secrets.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
 tokio-util.workspace = true
 url.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

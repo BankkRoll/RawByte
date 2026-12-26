@@ -22,9 +22,10 @@ use rawbyte_core::{Actor, Timestamp, id::RunId};
 use rawbyte_gate::{
     Block, Browsing, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits,
     Lookup, NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError,
-    Scheme, Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict,
-    Window,
+    Scheme, Scope, Setup, SignIn, StartState, StopStore, Target, TestKind, TestingHours, Upstream,
+    UpstreamProblem, Upstreams, Verdict, Way, Window,
 };
+use rawbyte_secrets::{AccessLog, AccessReason, Label, Secret};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -1379,6 +1380,211 @@ async fn an_upstream_proxy_receives_only_the_checked_address() {
     assert!(client.write_u8(7).await.is_err());
 }
 
+/// A port of this machine that nothing listens on.
+async fn closed_port() -> u16 {
+    server().await.1
+}
+
+fn problem(result: Result<GateStream, GateError>) -> Option<UpstreamProblem> {
+    result.unwrap_err().upstream_problem()
+}
+
+#[tokio::test]
+async fn a_failed_proxy_never_leads_to_a_direct_connection() {
+    let (target_server, port) = server().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let here = target("127.0.0.1", port);
+    let dead = proxy(closed_port().await);
+    for way in [
+        Way::Through(vec![]),
+        Way::Through(vec![dead.clone()]),
+        Way::Through(vec![dead.clone(), dead.clone()]),
+    ] {
+        let ways = Upstreams::new(way);
+        control.set_upstreams(&Actor::User, ways).unwrap();
+        let problem = problem(open(&gate, &here).await);
+        assert_eq!(problem, Some(UpstreamProblem::Unreachable));
+        assert!(
+            control
+                .set_upstreams(&agent(), Upstreams::new(Way::Direct))
+                .is_err()
+        );
+    }
+    assert_no_connection(&target_server).await;
+
+    // The next proxy takes over.
+    let (working, mut asked) = http_proxy().await;
+    let ways = Upstreams::new(Way::Through(vec![dead, proxy(working)]));
+    control.set_upstreams(&Actor::User, ways).unwrap();
+    open(&gate, &here).await.unwrap();
+    let line = asked.recv().await.unwrap();
+    assert_eq!(line, format!("CONNECT 127.0.0.1:{port} HTTP/1.1"));
+    assert_no_connection(&target_server).await;
+}
+
+#[tokio::test]
+async fn rules_choose_between_proxies_and_the_direct_way() {
+    let (direct_server, port) = server().await;
+    let (first, mut first_asked) = http_proxy().await;
+    let (second, mut second_asked) = http_proxy().await;
+    let (gate, control) = start(
+        scope(&["a.test", "b.test", "c.test", "127.0.0.1"], &[]),
+        FAST,
+        Answers {
+            list: vec![vec!["127.0.0.1".parse().unwrap()]],
+            asked: Arc::default(),
+        },
+    );
+    let ways = Upstreams::new(Way::Through(vec![proxy(first)]))
+        .with_rule("b.test".parse().unwrap(), Way::Through(vec![proxy(second)]))
+        .unwrap()
+        .with_rule("c.test".parse().unwrap(), Way::Direct)
+        .unwrap();
+    control.set_upstreams(&Actor::User, ways).unwrap();
+    let expected = format!("CONNECT 127.0.0.1:{port} HTTP/1.1");
+    let first_open = open(&gate, &target("a.test", port)).await.unwrap();
+    assert_eq!(first_asked.try_recv().unwrap(), expected);
+    let _second_open = open(&gate, &target("b.test", port)).await.unwrap();
+    assert_eq!(second_asked.try_recv().unwrap(), expected);
+    let _direct = open(&gate, &target("c.test", port)).await.unwrap();
+    direct_server.accept().await.unwrap();
+    assert!(first_asked.try_recv().is_err() && second_asked.try_recv().is_err());
+
+    // New rules close what took the old way.
+    let closed = control.set_upstreams(&Actor::User, Upstreams::new(Way::Direct));
+    assert_eq!(closed, Ok(3));
+    drop(first_open);
+}
+
+#[tokio::test]
+async fn an_address_of_this_machine_is_not_sent_to_another_one() {
+    // 192.0.2.1 is reserved for documentation, and nothing may be sent there.
+    let elsewhere = Upstream::new(ProxyProtocol::Http, Host::parse("192.0.2.1").unwrap(), 9);
+    let (gate, control) = start(scope(&["127.0.0.1", "localhost"], &[]), FAST, Never);
+    let accepted = ReducedChecks::accept(&Actor::User).unwrap();
+    for (upstream, host) in [
+        (elsewhere.clone(), "127.0.0.1"),
+        (elsewhere.with_reduced_checks(accepted), "localhost"),
+    ] {
+        control.set_upstream(&Actor::User, Some(upstream)).unwrap();
+        let started = Instant::now();
+        let result = timeout(WAIT, open(&gate, &target(host, 80))).await.unwrap();
+        assert_eq!(
+            problem(result),
+            Some(UpstreamProblem::OtherComputer),
+            "{host}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "it was dialled");
+    }
+}
+
+/// Counts every use of the password.
+#[derive(Clone, Default)]
+struct Uses(Arc<AtomicUsize>);
+
+impl AccessLog for Uses {
+    fn record(&self, _: &Label, _: AccessReason) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn sign_in(uses: &Uses) -> SignIn {
+    let password = Secret::new(Label::new("office", "proxy").unwrap(), b"pass".to_vec());
+    SignIn::new("alex", password, Box::new(uses.clone())).unwrap()
+}
+
+#[tokio::test]
+async fn a_refused_password_is_not_tried_again() {
+    let (listener, port) = server().await;
+    let (backup, mut asked) = http_proxy().await;
+    // Two addresses, so a careless client would send the password twice.
+    let addresses = ["192.0.2.7", "192.0.2.8"].map(|text| text.parse().unwrap());
+    let (gate, control) = start(
+        scope(&["a.test", "192.0.2.0/24"], &[]),
+        FAST,
+        Answers {
+            list: vec![addresses.to_vec()],
+            asked: Arc::default(),
+        },
+    );
+    let uses = Uses::default();
+    let signed = Upstream::new(
+        ProxyProtocol::Socks5,
+        Host::parse("127.0.0.1").unwrap(),
+        port,
+    );
+    let ways = vec![signed.with_sign_in(sign_in(&uses)), proxy(backup)];
+    control
+        .set_upstreams(&Actor::User, Upstreams::new(Way::Through(ways)))
+        .unwrap();
+    let play = async {
+        let (mut accepted, _) = listener.accept().await.unwrap();
+        let mut offer = [0; 4];
+        accepted.read_exact(&mut offer).await.unwrap();
+        accepted.write_all(&[5, 2]).await.unwrap();
+        let mut message = [0; 11];
+        accepted.read_exact(&mut message).await.unwrap();
+        assert_eq!(&message, b"\x01\x04alex\x04pass");
+        accepted.write_all(&[1, 1]).await.unwrap();
+        let mut rest = Vec::new();
+        let _ = accepted.read_to_end(&mut rest).await;
+        assert!(rest.is_empty(), "the target was named");
+    };
+    let here = target("a.test", 443);
+    let (result, ()) = tokio::join!(open(&gate, &here), play);
+    assert_eq!(problem(result), Some(UpstreamProblem::SignInRefused));
+    assert_eq!(uses.0.load(Ordering::SeqCst), 1);
+    assert_no_connection(&listener).await;
+    assert!(
+        asked.try_recv().is_err(),
+        "a wrong password hid behind the next proxy"
+    );
+}
+
+/// Once a proxy knows the target, the target may have been contacted.
+#[tokio::test]
+async fn a_proxy_that_was_told_the_target_is_the_last_one() {
+    let (listener, port) = server().await;
+    let (backup, mut asked) = http_proxy().await;
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), FAST, Never);
+    let ways = Upstreams::new(Way::Through(vec![proxy(port), proxy(backup)]));
+    control.set_upstreams(&Actor::User, ways).unwrap();
+    let play = async {
+        let (mut accepted, _) = listener.accept().await.unwrap();
+        let mut buffer = [0; 1024];
+        assert!(accepted.read(&mut buffer).await.unwrap() > 0);
+        accepted
+            .write_all(b"HTTP/1.1 504 Gateway Timeout\r\n\r\n")
+            .await
+            .unwrap();
+    };
+    let here = target("127.0.0.1", 9);
+    let (result, ()) = tokio::join!(open(&gate, &here), play);
+    assert_eq!(problem(result), Some(UpstreamProblem::TargetUnreachable));
+    assert!(asked.try_recv().is_err());
+    assert_eq!(gate.used_requests(), 1);
+}
+
+#[tokio::test]
+async fn an_excluded_address_is_named_to_no_proxy() {
+    let (port, mut asked) = http_proxy().await;
+    let resolver = Answers {
+        list: vec![vec!["93.184.216.34".parse().unwrap()]],
+        asked: Arc::default(),
+    };
+    let rules = scope(&["a.test"], &["93.184.216.0/24"]);
+    let (gate, control) = start(rules, FAST, resolver);
+    let dead = proxy(closed_port().await);
+    let ways = Upstreams::new(Way::Through(vec![dead, proxy(port)]));
+    control.set_upstreams(&Actor::User, ways).unwrap();
+    let result = open(&gate, &target("a.test", 443)).await;
+    assert!(matches!(
+        result,
+        Err(GateError::Blocked(Block::Excluded { .. }))
+    ));
+    assert!(asked.try_recv().is_err());
+}
+
 #[tokio::test]
 async fn reduced_checks_send_names_and_are_visible() {
     let (port, mut asked) = http_proxy().await;
@@ -1571,4 +1777,35 @@ async fn an_explanation_lists_every_check_and_names_the_rule() {
             ]
         })
     );
+}
+
+#[tokio::test]
+async fn a_message_of_a_tool_counts_on_every_connection() {
+    let (_listener, port) = server().await;
+    let limits = Limits {
+        budget: Some(1),
+        ..FAST
+    };
+    let (gate, control) = start(scope(&["127.0.0.1"], &[]), limits, Never);
+    let here = target("127.0.0.1", port);
+    let stream = browsing_of(&control).connect(&here).await.unwrap();
+    let requests = stream.requests();
+    let banned = scope(&["127.0.0.1"], &[]).with_banned([TestKind::Scan]);
+    control.set_scope(&Actor::User, banned).unwrap();
+    let refused = requests.count_message(TestKind::Scan);
+    assert!(matches!(refused, Err(GateError::Blocked(_))));
+    assert_eq!(gate.used_requests(), 0);
+    let permit = requests.count_message(TestKind::Manual).unwrap();
+    assert_eq!(gate.used_requests(), 1);
+    drop(permit);
+    let refused = requests.count_message(TestKind::Manual);
+    assert!(matches!(refused, Err(GateError::Limit(LimitError::Budget))));
+    control
+        .set_scope(&Actor::User, scope(&["b.test"], &[]))
+        .unwrap();
+    let refused = requests.count_message(TestKind::Manual);
+    assert!(matches!(refused, Err(GateError::Blocked(_))));
+    let _ = gate.stop();
+    let refused = requests.count_message(TestKind::Manual);
+    assert!(matches!(refused, Err(GateError::Stopped)));
 }
