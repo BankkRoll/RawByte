@@ -12,10 +12,13 @@ use crate::{
     project::{Project, Reader},
 };
 
+/// Most stored trailers.
+pub const MAX_TRAILERS: usize = 8;
+
 /// Longest stored text of a connection, in bytes. Longer ones are cut and end with `…`.
 pub const MAX_CONNECTION_TEXT: usize = 256;
 
-/// Most stored names and most stored problems of one certificate.
+/// Most stored names and most stored problems of one certificate, and most interim responses.
 pub const MAX_CERTIFICATE_ENTRIES: usize = 16;
 
 /// Largest stored form. The limits above keep every value below it.
@@ -38,6 +41,36 @@ pub struct ConnectionDetails {
     /// The protected connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsFacts>,
+    /// How it ended: `complete`, `interrupted`, `dropped` or `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// Why it failed, in words for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+    /// Status of each interim response, such as 103. Their heads are not stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interim: Vec<u16>,
+    /// Trailers of an HTTP/2 response as name and value. Those of HTTP/1.1 are in its body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trailers: Vec<(String, String)>,
+    /// What is known of traffic that was not captured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<OutsideFacts>,
+}
+
+/// Facts about browsing that Rawbyte let pass without reading it.
+///
+/// SECURITY: there is no path, header or body, and there must never be one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutsideFacts {
+    /// Why it was not captured.
+    pub reason: String,
+    /// Method, or `None` for an encrypted tunnel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    /// Status, or `None` for a tunnel or without an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
 }
 
 /// Milliseconds from the start of the exchange to each step.
@@ -115,6 +148,18 @@ impl ConnectionDetails {
     /// being stored.
     pub(crate) fn stored(&self) -> Result<String> {
         let mut bounded = self.clone();
+        shorten_option(&mut bounded.outcome);
+        shorten_option(&mut bounded.failure);
+        bounded.interim.truncate(MAX_CERTIFICATE_ENTRIES);
+        bounded.trailers.truncate(MAX_TRAILERS);
+        for (name, value) in &mut bounded.trailers {
+            *name = shorten(name);
+            *value = shorten(value);
+        }
+        if let Some(outside) = &mut bounded.outside {
+            outside.reason = shorten(&outside.reason);
+            shorten_option(&mut outside.method);
+        }
         if let Some(tls) = &mut bounded.tls {
             for text in [&mut tls.cipher, &mut tls.key_exchange, &mut tls.protocol] {
                 shorten_option(text);

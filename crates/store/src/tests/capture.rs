@@ -63,6 +63,122 @@ fn a_response_is_added_once() {
 }
 
 #[test]
+fn an_exchange_is_completed_in_one_step_and_once() {
+    let (_parent, mut project) = project();
+    let id = add(&mut project, b"GET /a HTTP/1.1\r\n\r\n", None);
+    let bodies = project.bodies();
+    let sent = b"GET /b HTTP/1.1\r\n\r\n";
+    let delivered = b"HTTP/1.1 200 OK\r\n\r\nedited";
+    let completion = || crate::Completion {
+        duration: Some(Duration::from_millis(7)),
+        tls: Some("1.3".into()),
+        ip: Some("127.0.0.1".parse().unwrap()),
+        connection: Some(crate::ConnectionDetails::default()),
+        request: None,
+        response: Some(message(&bodies, b"HTTP/1.1 404 Not Found\r\n\r\ngone")),
+        sent: Some(message(&bodies, sent)),
+        delivered: Some(message(&bodies, delivered)),
+    };
+    let reader = project.reader().unwrap();
+    // The last message fails, so nothing of the others may stay.
+    let too_long = crate::Completion {
+        tls: Some("x".repeat(crate::MAX_TEXT_BYTES + 1)),
+        ..completion()
+    };
+    project.complete_exchange(id, &too_long, USER).unwrap_err();
+    assert_eq!(raw(&reader, id, Side::Response), None);
+
+    project.complete_exchange(id, &completion(), USER).unwrap();
+    let stored = reader.exchange(id).unwrap();
+    assert_eq!((stored.path.as_str(), stored.status), ("/a", Some(404)));
+    assert_eq!(stored.context.tls.as_deref(), Some("1.3"));
+    assert_eq!(raw(&reader, id, Side::Sent).unwrap(), sent);
+    assert_eq!(raw(&reader, id, Side::Delivered).unwrap(), delivered);
+    assert!(matches!(
+        project.complete_exchange(id, &completion(), USER),
+        Err(StoreError::AlreadyStored(_))
+    ));
+
+    // Evidence covers what was changed on the way as well.
+    project.pin_evidence(id, "proof", USER).unwrap();
+    assert!(project.verify().unwrap().is_healthy());
+    project
+        .connection
+        .execute_batch(
+            "DROP TRIGGER messages_never_change;
+             UPDATE messages SET head = x'00' WHERE side = 3",
+        )
+        .unwrap();
+    let report = project.verify().unwrap();
+    let is_named = |problem: &String| problem.contains("pinned");
+    assert!(report.problems.iter().any(is_named), "{report:?}");
+}
+
+#[test]
+fn the_body_of_a_request_can_follow_its_head_once() {
+    const HEAD: &[u8] = b"POST /a HTTP/1.1\r\nContent-Length: 4\r\n\r\n";
+    let (_parent, mut project) = project();
+    let bodies = project.bodies();
+    let with = |request: &[u8]| crate::Completion {
+        request: Some(message(&bodies, request)),
+        ..crate::Completion::default()
+    };
+    let mut writer = bodies.message_writer(None);
+    writer.push(HEAD).unwrap();
+    writer.push(b"bo").unwrap();
+    assert_eq!(writer.missing(), 2);
+    let new = NewExchange {
+        request: writer.unfinished(),
+        ..exchange(&bodies, b"", None)
+    };
+    let id = project.add_exchange(&new, USER).unwrap();
+    let reader = project.reader().unwrap();
+    let request = || reader.message(id, Side::Request).unwrap().unwrap();
+    assert_eq!(request().completeness, Completeness::Interrupted);
+    assert_eq!(raw(&reader, id, Side::Request).unwrap(), HEAD);
+    project.pin_evidence(id, "before its body", USER).unwrap();
+
+    let other = b"POST /b HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody";
+    assert!(matches!(
+        project.complete_exchange(id, &with(other), USER),
+        Err(StoreError::AlreadyStored(_))
+    ));
+    let whole = [HEAD, b"body"].concat();
+    project.complete_exchange(id, &with(&whole), USER).unwrap();
+    assert_eq!(raw(&reader, id, Side::Request).unwrap(), whole);
+    assert_eq!(request().completeness, Completeness::Complete);
+    assert_eq!(reader.exchange(id).unwrap().request_size, 4);
+    assert!(project.verify().unwrap().is_healthy(), "an addition");
+
+    let forged = [HEAD, b"evil"].concat();
+    assert!(matches!(
+        project.complete_exchange(id, &with(&forged), USER),
+        Err(StoreError::AlreadyStored(_))
+    ));
+    assert_eq!(raw(&reader, id, Side::Request).unwrap(), whole);
+}
+
+#[test]
+fn a_message_of_which_only_the_size_is_known_has_no_content() {
+    let (_parent, mut project) = project();
+    let new = crate::NewExchange {
+        request: crate::StoredMessage::size_only(12),
+        response: Some(crate::StoredMessage::size_only(3000)),
+        ..crate::testing::exchange(&project.bodies(), b"", None)
+    };
+    let id = project.add_exchange(&new, USER).unwrap();
+    let reader = project.reader().unwrap();
+    let stored = reader.exchange(id).unwrap();
+    assert_eq!(
+        (stored.request_size, stored.response_size),
+        (12, Some(3000))
+    );
+    assert_eq!((stored.method.as_str(), stored.path.as_str()), ("", ""));
+    assert_eq!(raw(&reader, id, Side::Response).unwrap(), b"");
+    assert!(project.verify().unwrap().is_healthy());
+}
+
+#[test]
 fn stored_messages_cannot_be_changed_in_the_database() {
     let (_parent, mut project) = project();
     add(&mut project, b"GET / HTTP/1.1\r\n\r\nx", None);
@@ -174,6 +290,7 @@ fn streams_keep_order_and_bytes() {
         kind: "binary",
         bytes,
         limit,
+        cut_from: None,
     };
     for (position, message) in [
         (1, sent(b"\x00\xff", None)),
@@ -181,6 +298,13 @@ fn streams_keep_order_and_bytes() {
         (3, sent(b"", None)),
         (4, sent(&large, Some(20_000))),
         (5, sent(b"12345", Some(3))),
+        (
+            6,
+            NewStreamMessage {
+                cut_from: Some(900),
+                ..sent(b"cut", None)
+            },
+        ),
     ] {
         let stored = project.add_stream_message(stream, &message, USER).unwrap();
         assert_eq!(stored, position);
@@ -206,6 +330,7 @@ fn streams_keep_order_and_bytes() {
             (Vec::new(), 0, Completeness::Complete),
             (large[..20_000].to_vec(), 100_000, Completeness::SizeLimit),
             (b"123".to_vec(), 5, Completeness::SizeLimit),
+            (b"cut".to_vec(), 900, Completeness::SizeLimit),
         ]
     );
     assert_eq!(reader.stream_messages(stream, 3, 1).unwrap()[0].position, 4);

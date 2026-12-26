@@ -62,7 +62,7 @@ fn message(seed: u64, side: Side) -> Vec<u8> {
         .fill(&mut body);
     let head = match side {
         Side::Request => format!("POST /{seed} HTTP/1.1\r\nHost: a\r\n\r\n"),
-        Side::Response => format!("HTTP/1.1 200 OK\r\nX: {seed}\r\n\r\n"),
+        _ => format!("HTTP/1.1 200 OK\r\nX: {seed}\r\n\r\n"),
     };
     [head.as_bytes(), &body].concat()
 }

@@ -18,7 +18,7 @@ pub struct Evidence {
     pub created: Timestamp,
     /// Who pinned it.
     pub actor: RecordedActor,
-    /// Hash over both messages at the time of pinning.
+    /// Hash over its messages at the time of pinning.
     pub content_hash: [u8; 32],
     /// Why it matters.
     pub note: String,
@@ -75,34 +75,51 @@ pub(crate) fn load(connection: &Connection, seq: i64) -> Result<Vec<Evidence>> {
     Ok(found)
 }
 
-/// Hash over both messages. Bodies count by their own hash, so nothing has to be read from disk.
+/// Hash over all its messages. Bodies count by their own hash, so nothing has to be read from disk.
 ///
 /// Each part is preceded by its length, so bytes cannot move between parts without a new hash.
 fn content_hash(connection: &Connection, seq: i64) -> Result<[u8; 32]> {
-    Ok(hash_of(&[
+    Ok(hash_of(&load_all(connection, seq)?))
+}
+
+fn load_all(connection: &Connection, seq: i64) -> Result<[Option<Message>; 4]> {
+    Ok([
         load_message(connection, seq, Side::Request)?,
         load_message(connection, seq, Side::Response)?,
-    ]))
+        load_message(connection, seq, Side::Sent)?,
+        load_message(connection, seq, Side::Delivered)?,
+    ])
 }
 
 /// Whether an exchange still holds what was pinned.
 ///
-/// A request can be pinned before its response arrives. The response is then an addition and not
-/// a change, so the hash without it also counts.
+/// A request can be pinned before its response arrives, or even before its body did. What comes
+/// later is then an addition and not a change, so the hash without it also counts.
 pub(crate) fn is_unchanged(connection: &Connection, seq: i64, pinned: [u8; 32]) -> Result<bool> {
-    let request = load_message(connection, seq, Side::Request)?;
-    let response = load_message(connection, seq, Side::Response)?;
-    let messages = [request, response];
+    let messages = load_all(connection, seq)?;
     if hash_of(&messages) == pinned {
         return Ok(true);
     }
-    let [request, _] = messages;
-    Ok(hash_of(&[request, None]) == pinned)
+    let [request, ..] = messages;
+    let head = request.clone().map(|request| Message {
+        body: None,
+        wire_size: u64::try_from(request.head.len()).unwrap_or(u64::MAX),
+        ..request
+    });
+    Ok(hash_of(&[request, None, None, None]) == pinned
+        || hash_of(&[head, None, None, None]) == pinned)
 }
 
-fn hash_of(messages: &[Option<Message>; 2]) -> [u8; 32] {
+fn hash_of(messages: &[Option<Message>; 4]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
-    for message in messages {
+    let [.., sent, delivered] = messages;
+    // Most exchanges were not changed on their way. Their hash covers two messages only.
+    let count = if sent.is_none() && delivered.is_none() {
+        2
+    } else {
+        messages.len()
+    };
+    for message in messages.iter().take(count) {
         let Some(message) = message else {
             hasher.update(b"\0");
             continue;

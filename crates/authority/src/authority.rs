@@ -74,6 +74,20 @@ impl Authority {
         Self::open_at(folder, keys, log, Timestamp::now(), PATIENCE)
     }
 
+    /// Opens the authority of this install like [`Authority::open_or_create`], but creates
+    /// nothing. `None` means that there is neither a certificate nor a key.
+    pub fn open(
+        folder: &Path,
+        keys: &dyn KeyStore,
+        log: &dyn AccessLog,
+    ) -> Result<Option<Self>, OpenError> {
+        if !folder.exists() && keys.load().map_err(OpenError::KeyStore)?.is_none() {
+            return Ok(None);
+        }
+        let folder = Folder::lock(folder, PATIENCE)?;
+        Self::find(&folder, keys, log, Timestamp::now())
+    }
+
     pub(crate) fn open_at(
         folder: &Path,
         keys: &dyn KeyStore,
@@ -82,17 +96,29 @@ impl Authority {
         patience: Duration,
     ) -> Result<Self, OpenError> {
         let folder = Folder::lock(folder, patience)?;
+        match Self::find(&folder, keys, log, now)? {
+            Some(authority) => Ok(authority),
+            None => Self::create(&folder, keys, log, now),
+        }
+    }
+
+    fn find(
+        folder: &Folder,
+        keys: &dyn KeyStore,
+        log: &dyn AccessLog,
+        now: Timestamp,
+    ) -> Result<Option<Self>, OpenError> {
         let current = folder.current()?;
         let Some(key) = PrivateKey::load(keys, log)? else {
             return match current {
                 Some(_) => Err(OpenError::KeyMissing),
-                None => Self::create(&folder, keys, log, now),
+                None => Ok(None),
             };
         };
         let problem = match current.map(|der| AuthorityCertificate::read(der, &key)) {
             Some(Ok(certificate)) => {
                 folder.discard_unfinished()?;
-                return Self::new(certificate, key, now);
+                return Self::new(certificate, key, now).map(Some);
             }
             Some(Err(problem)) => problem,
             None => OpenError::CertificateMissing,
@@ -104,7 +130,7 @@ impl Authority {
         {
             Some(Ok(certificate)) => {
                 folder.finish()?;
-                Self::new(certificate, key, now)
+                Self::new(certificate, key, now).map(Some)
             }
             _ => Err(problem),
         }

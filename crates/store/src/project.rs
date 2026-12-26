@@ -15,7 +15,9 @@ use crate::{
     disk::{Disk, Kind, ProjectLock, SystemDisk},
     error::{Result, StoreError},
     evidence,
-    exchange::{self, Exchange, LabelKind, NewExchange, Side, actor_text, check_text, to_u64},
+    exchange::{
+        self, Completion, Exchange, LabelKind, NewExchange, Side, actor_text, check_text, to_u64,
+    },
     index::{self, IndexStatus},
     manifest::Manifest,
     message::{Message, StoredMessage},
@@ -243,6 +245,22 @@ impl Project {
         self.change(|transaction| {
             let seq = exchange::find(transaction, id)?;
             exchange::insert_response(transaction, seq, response, duration, &actor)
+        })
+    }
+
+    /// Adds what became known after an exchange was stored: its response, how it was carried, and
+    /// the versions that were changed on the way. Either all of it is stored or nothing. Each
+    /// message can be set only once.
+    pub fn complete_exchange(
+        &mut self,
+        id: ExchangeId,
+        completion: &Completion,
+        actor: &Actor,
+    ) -> Result<()> {
+        let actor = actor_text(actor)?;
+        self.change(|transaction| {
+            let seq = exchange::find(transaction, id)?;
+            exchange::complete(transaction, seq, completion, &actor)
         })
     }
 

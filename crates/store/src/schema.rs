@@ -103,7 +103,7 @@ CREATE TABLE bodies (
 CREATE TABLE messages (
     id INTEGER PRIMARY KEY,
     exchange INTEGER NOT NULL REFERENCES exchanges (seq) ON DELETE CASCADE,
-    side INTEGER NOT NULL CHECK (side IN (0, 1)),
+    side INTEGER NOT NULL CHECK (side IN (0, 1, 2, 3)),
     created INTEGER NOT NULL,
     changed INTEGER NOT NULL,
     actor TEXT NOT NULL,

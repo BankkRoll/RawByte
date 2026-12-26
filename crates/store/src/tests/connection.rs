@@ -26,6 +26,11 @@ fn details() -> ConnectionDetails {
             }),
             ..TlsFacts::default()
         }),
+        outcome: Some("failed".into()),
+        failure: Some("the server closed the connection".into()),
+        interim: vec![103],
+        trailers: vec![("grpc-status".into(), "0".into())],
+        outside: None,
     }
 }
 
@@ -73,8 +78,17 @@ fn a_hostile_certificate_is_cut_and_stored() {
                     valid_from: Some(Timestamp::from_millis(i64::MIN)),
                     accepted_by_choice: Some(true),
                     valid_until: Some(Timestamp::from_millis(i64::MIN)),
-                    problems: Some(vec![long; 100]),
+                    problems: Some(vec![long.clone(); 100]),
                 }),
+            }),
+            outcome: Some(long.clone()),
+            failure: Some(long.clone()),
+            interim: vec![103; 1000],
+            trailers: vec![(long.clone(), long.clone()); 100],
+            outside: Some(crate::OutsideFacts {
+                reason: long.clone(),
+                method: Some(long),
+                status: Some(200),
             }),
             ..details()
         };

@@ -247,6 +247,7 @@ fn a_stream_that_goes_on_keeps_its_exchange() {
         kind: "text",
         bytes: b"after the preview",
         limit: None,
+        cut_from: None,
     };
     project.add_stream_message(stream, &message, USER).unwrap();
     assert_eq!(project.run_cleanup(&preview, "x", USER).unwrap().removed, 0);
@@ -268,6 +269,7 @@ fn streams_leave_with_their_exchange() {
         kind: "binary",
         bytes: &vec![1; 50_000],
         limit: None,
+        cut_from: None,
     };
     project.add_stream_message(stream, &message, USER).unwrap();
     assert_eq!(project.remove_unused_bodies().unwrap().bodies, 0);
@@ -305,6 +307,7 @@ fn streams_without_an_exchange_follow_the_rules_too() {
                 kind: "text",
                 bytes: &vec![b'x'; fill],
                 limit: None,
+                cut_from: None,
             };
             project.add_stream_message(id, &message, USER).unwrap();
         }
@@ -340,6 +343,7 @@ fn streams_without_an_exchange_follow_the_rules_too() {
         kind: "text",
         bytes: b"still alive",
         limit: None,
+        cut_from: None,
     };
     project
         .add_stream_message(long_running, &message, USER)
@@ -386,6 +390,7 @@ fn a_body_that_a_kept_stream_uses_is_not_counted_as_freed() {
             kind: "text",
             bytes: &vec![b'x'; 40_000],
             limit: None,
+            cut_from: None,
         };
         project.add_stream_message(stream, &message, USER).unwrap();
     };

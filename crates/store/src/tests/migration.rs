@@ -250,6 +250,7 @@ fn write_the_sample() {
         kind: "text",
         bytes: b"hello",
         limit: None,
+        cut_from: None,
     };
     project.add_stream_message(stream, &message, USER).unwrap();
     let first = entry(project.id(), None, "{\"sample\": true}");

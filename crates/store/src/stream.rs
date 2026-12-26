@@ -78,6 +78,8 @@ pub struct NewStreamMessage<'a> {
     pub bytes: &'a [u8],
     /// Most bytes to keep. A longer message is cut and marked.
     pub limit: Option<u64>,
+    /// Size as it was seen, when `bytes` were already cut. Such a message is marked too.
+    pub cut_from: Option<u64>,
 }
 
 /// A stored stream message.
@@ -151,7 +153,7 @@ pub(crate) fn insert_message(
     check_text("the kind", message.kind)?;
     let stream = find_stream(transaction, id)?;
     let now = Timestamp::now().as_millis();
-    let completeness = if kept.len() < message.bytes.len() {
+    let completeness = if message.cut_from.is_some() || kept.len() < message.bytes.len() {
         Completeness::SizeLimit
     } else {
         Completeness::Complete
@@ -177,7 +179,7 @@ pub(crate) fn insert_message(
                 body.is_none().then_some(kept),
                 body.map(|body| *body.hash.as_bytes()),
                 size(kept),
-                size(message.bytes),
+                message.cut_from.map_or_else(|| size(message.bytes), to_i64),
                 completeness.code()
             ],
             |row| Ok((row.get(0)?, row.get(1)?)),

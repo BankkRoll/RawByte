@@ -95,6 +95,51 @@ impl MessageWriter {
         result
     }
 
+    /// Counts bytes that passed but are not here, because someone before this dropped them.
+    pub const fn skip(&mut self, bytes: u64) {
+        self.wire_size = self.wire_size.saturating_add(bytes);
+    }
+
+    /// Bytes of the body that the head announces and that did not pass yet.
+    ///
+    /// Zero unless there is exactly one plain `Content-Length` and no `Transfer-Encoding`.
+    pub fn missing(&self) -> u64 {
+        let headers = Head::new(&self.head).headers();
+        let mut lengths = headers
+            .iter()
+            .filter(|header| header.name.eq_ignore_ascii_case(b"content-length"));
+        let (Some(length), None) = (lengths.next(), lengths.next()) else {
+            return 0;
+        };
+        let is_chunked = headers
+            .iter()
+            .any(|header| header.name.eq_ignore_ascii_case(b"transfer-encoding"));
+        let value = length.value.trim_ascii();
+        if is_chunked || !value.iter().all(u8::is_ascii_digit) {
+            return 0;
+        }
+        let announced = std::str::from_utf8(value)
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok());
+        let head = u64::try_from(self.head.len()).unwrap_or(u64::MAX);
+        announced
+            .unwrap_or(0)
+            .saturating_sub(self.wire_size.saturating_sub(head))
+    }
+
+    /// The message while its body still arrives: the head alone, marked as not fully stored.
+    ///
+    /// A request that was stored like this can get its body with
+    /// [`Completion::request`](crate::Completion::request).
+    pub fn unfinished(&self) -> StoredMessage {
+        StoredMessage {
+            head: self.head.clone(),
+            body: None,
+            wire_size: u64::try_from(self.head.len()).unwrap_or(u64::MAX),
+            completeness: Completeness::Interrupted,
+        }
+    }
+
     /// Whether bytes were dropped because of the body limit.
     pub fn is_over_limit(&self) -> bool {
         self.wire_size > self.kept()
@@ -210,6 +255,20 @@ pub struct StoredMessage {
 }
 
 impl StoredMessage {
+    /// A message of which only the size is known, because its content must not be stored.
+    pub const fn size_only(wire_size: u64) -> Self {
+        Self {
+            head: Vec::new(),
+            body: None,
+            wire_size,
+            completeness: if wire_size == 0 {
+                Completeness::Complete
+            } else {
+                Completeness::SizeLimit
+            },
+        }
+    }
+
     /// Whether every byte was stored.
     pub fn completeness(&self) -> Completeness {
         self.completeness
@@ -294,7 +353,13 @@ impl<'a> Head<'a> {
                     value.extend_from_slice(line.trim_ascii());
                 }
                 _ => {
-                    let colon = line.iter().position(|&byte| byte == b':');
+                    // The names of HTTP/2 pseudo-headers start with a colon.
+                    let colon = line
+                        .iter()
+                        .skip(1)
+                        .position(|&byte| byte == b':')
+                        .map(|colon| colon.saturating_add(1))
+                        .or_else(|| line.starts_with(b":").then_some(0));
                     let (name, value) = match colon {
                         Some(colon) => (
                             line.get(..colon).unwrap_or_default(),

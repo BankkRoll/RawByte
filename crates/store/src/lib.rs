@@ -74,14 +74,14 @@ pub use activity::ActivityEntry;
 pub use bodies::{Bodies, BodyHash, BodyReader, BodyRef, MAX_SMALL_BODY, Removal};
 pub use cleanup::{CleanupPreview, CleanupResult, CleanupRule};
 pub use connection::{
-    Certificate, ConnectionDetails, MAX_CERTIFICATE_ENTRIES, MAX_CONNECTION_TEXT, RedirectStep,
-    Timings, TlsFacts,
+    Certificate, ConnectionDetails, MAX_CERTIFICATE_ENTRIES, MAX_CONNECTION_TEXT, MAX_TRAILERS,
+    OutsideFacts, RedirectStep, Timings, TlsFacts,
 };
 pub use decode::Decoded;
 pub use error::{Result, StoreError};
 pub use evidence::Evidence;
 pub use exchange::{
-    Context, Exchange, LabelKind, MAX_TEXT_BYTES, NewExchange, RecordedActor, Side,
+    Completion, Context, Exchange, LabelKind, MAX_TEXT_BYTES, NewExchange, RecordedActor, Side,
 };
 pub use flag::SavedFlag;
 pub use index::IndexStatus;

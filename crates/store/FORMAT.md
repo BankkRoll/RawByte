@@ -94,6 +94,8 @@ A captured message is a sequence of bytes. It is split at one place only, and th
 
 `wire_size` counts the bytes that were seen, including dropped ones.
 
+A large request is stored before its body has arrived. Until its exchange ends it consists of the head alone, with `completeness` 2 and a `wire_size` equal to the length of the head. Its row is then replaced once by one with the same head and the body. No other stored message changes.
+
 Raw messages contain live sessions and passwords, because exact bytes are the purpose. Protect a project like a password store.
 
 ## The database
@@ -124,16 +126,23 @@ One row per request. `seq` gives the order of storage and is never used twice.
 | --- | --- |
 | `is_reused` | Whether an earlier request had already used the connection |
 | `timings` | Object with `connected`, `secured`, `first_sent`, `last_sent`, `first_received` and `finished`: milliseconds from `started` to each step |
+| `outcome` | How it ended: `complete`, `interrupted`, `dropped` or `failed` |
+| `failure` | Why it failed, as text |
+| `interim` | Status of each interim response, such as 103. Their heads are not stored |
+| `trailers` | Trailers of an HTTP/2 response, as a list of name and value. Those of HTTP/1.1 are in the body, where they were on the wire |
+| `outside` | For browsing outside the scope: object with `reason`, `method` and `status`. The project holds no path, header or body of it, and the messages of such an exchange have only a size |
 | `tls` | Object with `cipher`, `key_exchange`, `protocol` (agreed with the server, such as `h2`), `sent_name` (whether the handshake carried the server name) and `certificate`. The version is in the column `tls` |
 | `tls.certificate` | Object with `subject`, `names` (hosts and addresses that it is for), `issuer`, `valid_from` and `valid_until` (milliseconds since 1970), `problems` and `accepted_by_choice` (whether a person accepts any certificate of this host). `problems` is a list of texts. An empty list means that the certificate was checked and nothing was wrong |
 
-Each text in it has at most 256 bytes, and `names` and `problems` at most 16 entries each. A longer text is cut and ends with `…`, and control characters are replaced by U+FFFD, because a server chooses what its certificate says.
+Each text in it has at most 256 bytes, `names`, `problems` and `interim` at most 16 entries each, and `trailers` at most 8. A longer text is cut and ends with `…`, and control characters are replaced by U+FFFD, because a server chooses what its certificate says.
 
 Computed columns never replace the exact bytes and can be computed again from them. Bytes that are not valid UTF-8 appear in them as U+FFFD.
 
 ### `messages`
 
-The exact messages. `side` is 0 for the request and 1 for the response. `head` holds the head, and `body` the hash of the body or NULL. `body_size` is the stored size. A trigger refuses every change of a row. Rows leave only together with their exchange.
+The exact messages. `side` is 0 for the request and 1 for the response, each as its author wrote it. If traffic was changed on its way, 2 is the request as it was sent and 3 the response as the client got it. Both are missing if nothing was changed. `head` holds the head, and `body` the hash of the body or NULL. `body_size` is the stored size. A trigger refuses every change of a row. Rows leave only together with their exchange.
+
+HTTP/2 has no text form. Its head is written as one: `GET /path HTTP/2` or `HTTP/2 200`, then each field as `name: value` in its original order, including pseudo-headers that the first line does not show exactly (a missing one is `-` there), with CRLF after each line and an empty line at the end. A carriage return, line feed or zero byte inside a name or value is written as `\r`, `\n` or `\0`, because it could imitate the end of a line.
 
 ### `bodies`
 
@@ -149,7 +158,7 @@ Any number of values per exchange. `field` is `tag`, `comment`, `collection`, `r
 
 ### `evidence`
 
-Pinned exchanges. The database refuses to delete an exchange while a row here refers to it. `content_hash` is a BLAKE3 hash over the request, then the response. A missing message adds one zero byte. A present one adds: a byte 1, the length of the head as 8 bytes, the head, then a byte 1 and the body hash or a zero byte, then `wire_size` as 8 bytes. Numbers are little-endian. A request that was pinned before its response arrived has the hash of a missing response.
+Pinned exchanges. The database refuses to delete an exchange while a row here refers to it. `content_hash` is a BLAKE3 hash over the request, then the response, and then, if at least one of them exists, the sent request and the delivered response. A missing message adds one zero byte. A present one adds: a byte 1, the length of the head as 8 bytes, the head, then a byte 1 and the body hash or a zero byte, then `wire_size` as 8 bytes. Numbers are little-endian. A request that was pinned before its response arrived has the hash of a missing response, and one that was pinned before its body arrived has the hash of its head alone.
 
 ### `removed`
 

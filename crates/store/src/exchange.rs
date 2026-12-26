@@ -175,12 +175,19 @@ impl LabelKind {
 }
 
 /// One side of an exchange.
+///
+/// Traffic can be changed on its way through the proxy. The first two sides are then what each end
+/// wrote, and the other two are what the opposite end got. They are stored only when they differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
-    /// What was sent to the target.
+    /// The request as its author wrote it.
     Request,
-    /// What came back.
+    /// The response as the target sent it.
     Response,
+    /// The request as it was sent, when that is not [`Side::Request`].
+    Sent,
+    /// The response as the client got it, when that is not [`Side::Response`].
+    Delivered,
 }
 
 impl Side {
@@ -188,8 +195,33 @@ impl Side {
         match self {
             Self::Request => 0,
             Self::Response => 1,
+            Self::Sent => 2,
+            Self::Delivered => 3,
         }
     }
+}
+
+/// What became known after an exchange was stored. See
+/// [`Project::complete_exchange`](crate::Project::complete_exchange).
+#[derive(Debug, Default)]
+pub struct Completion {
+    /// Time from sending the request to the end of the response.
+    pub duration: Option<Duration>,
+    /// TLS version. `None` keeps what was stored.
+    pub tls: Option<String>,
+    /// Address of the target. `None` keeps what was stored.
+    pub ip: Option<IpAddr>,
+    /// How it was carried.
+    pub connection: Option<ConnectionDetails>,
+    /// The request with its body, when only its head was stored because the body still arrived
+    /// ([`MessageWriter::unfinished`](crate::MessageWriter::unfinished)).
+    pub request: Option<StoredMessage>,
+    /// The response of the target.
+    pub response: Option<StoredMessage>,
+    /// The request as it was sent, when that is not what was stored.
+    pub sent: Option<StoredMessage>,
+    /// The response that the client got, when that is not the one of the target.
+    pub delivered: Option<StoredMessage>,
 }
 
 pub(crate) fn actor_text(actor: &Actor) -> Result<String> {
@@ -363,6 +395,93 @@ pub(crate) fn insert_response(
         .execute(params![seq, to_millis(duration)])?;
     touch(transaction, seq, now, actor)?;
     queue(transaction, seq)
+}
+
+/// Adds everything that was missing, in one step.
+pub(crate) fn complete(
+    transaction: &Transaction<'_>,
+    seq: i64,
+    completion: &Completion,
+    actor: &str,
+) -> Result<()> {
+    check_text("the TLS version", completion.tls.as_deref().unwrap_or(""))?;
+    let connection = completion
+        .connection
+        .as_ref()
+        .map(ConnectionDetails::stored)
+        .transpose()?;
+    let now = Timestamp::now().as_millis();
+    if let Some(request) = &completion.request {
+        add_request_body(transaction, seq, request, now, actor)?;
+    }
+    for (side, what, message) in [
+        (Side::Response, "the response", &completion.response),
+        (Side::Sent, "the sent request", &completion.sent),
+        (
+            Side::Delivered,
+            "the delivered response",
+            &completion.delivered,
+        ),
+    ] {
+        let Some(message) = message else { continue };
+        let is_stored = transaction
+            .prepare_cached("SELECT 1 FROM messages WHERE exchange = ?1 AND side = ?2")?
+            .exists(params![seq, side.code()])?;
+        if is_stored {
+            return Err(StoreError::AlreadyStored(what));
+        }
+        if side == Side::Response {
+            add_response(transaction, seq, message, now, actor)?;
+        } else {
+            insert_message(transaction, seq, side, message, now, actor)?;
+        }
+    }
+    transaction
+        .prepare_cached(
+            "UPDATE exchanges SET duration_ms = coalesce(?2, duration_ms), tls = coalesce(?3, tls),
+                ip = coalesce(?4, ip), connection = coalesce(?5, connection) WHERE seq = ?1",
+        )?
+        .execute(params![
+            seq,
+            to_millis(completion.duration),
+            completion.tls,
+            completion.ip.map(|ip| ip.to_canonical().to_string()),
+            connection,
+        ])?;
+    touch(transaction, seq, now, actor)?;
+    queue(transaction, seq)
+}
+
+/// Puts a request with its body in the place of its head.
+///
+/// SECURITY: a stored message never changes. So this works only while there is nothing but the head,
+/// marked as not whole, and only for exactly the same head.
+fn add_request_body(
+    transaction: &Transaction<'_>,
+    seq: i64,
+    request: &StoredMessage,
+    now: i64,
+    actor: &str,
+) -> Result<()> {
+    let removed = transaction
+        .prepare_cached(
+            "DELETE FROM messages WHERE exchange = ?1 AND side = ?2 AND completeness = ?3
+                AND body IS NULL AND wire_size = length(head) AND head = ?4",
+        )?
+        .execute(params![
+            seq,
+            Side::Request.code(),
+            Completeness::Interrupted.code(),
+            request.head,
+        ])?;
+    if removed == 0 {
+        return Err(StoreError::AlreadyStored("the request"));
+    }
+    insert_message(transaction, seq, Side::Request, request, now, actor)?;
+    transaction
+        .prepare_cached("UPDATE exchanges SET request_size = ?2 WHERE seq = ?1")?
+        .execute(params![seq, body_wire_size(request)])?;
+    Ok(())
 }
 
 fn add_response(

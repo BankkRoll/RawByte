@@ -846,6 +846,22 @@ fn found_messages(reader: &Reader, query: &str, page_size: u32) -> Vec<(StreamId
     }
 }
 
+fn whole_message<'a>(
+    time: i64,
+    direction: Direction,
+    kind: &'a str,
+    text: &'a str,
+) -> NewStreamMessage<'a> {
+    NewStreamMessage {
+        time: Timestamp::from_millis(time),
+        direction,
+        kind,
+        bytes: text.as_bytes(),
+        limit: None,
+        cut_from: None,
+    }
+}
+
 #[test]
 fn stream_messages_are_found_by_what_they_say() {
     let (_parent, mut project) = project();
@@ -876,13 +892,7 @@ fn stream_messages_are_found_by_what_they_say() {
     let events = stream(None, "sse");
     let large = format!("{} late needle", "x".repeat(30_000));
     let mut say = |stream, time, direction, kind, text: &str| {
-        let message = NewStreamMessage {
-            time: Timestamp::from_millis(time),
-            direction,
-            kind,
-            bytes: text.as_bytes(),
-            limit: None,
-        };
+        let message = whole_message(time, direction, kind, text);
         let position = project.add_stream_message(stream, &message, USER).unwrap();
         (stream, position)
     };
@@ -1177,6 +1187,7 @@ proptest! {
                 kind,
                 bytes: text.as_bytes(),
                 limit: None,
+                cut_from: None,
             };
             project.add_stream_message(streams[*stream], &message, USER).unwrap();
         }
