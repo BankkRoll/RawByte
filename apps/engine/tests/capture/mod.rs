@@ -88,6 +88,14 @@ async fn serve(mut stream: Box<dyn Stream>) {
         let Some(path) = head.split(' ').nth(1) else {
             return;
         };
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .map_or(0, |length| length.parse().unwrap());
+        let body = &mut (&mut stream).take(length);
+        if tokio::io::copy(body, &mut tokio::io::sink()).await.ok() != Some(length) {
+            return;
+        }
         let is_socket = head.contains("Upgrade: websocket");
         let answer = if is_socket {
             format!(
@@ -354,6 +362,40 @@ async fn plain_and_encrypted_traffic_is_recorded_while_it_happens() {
         tls["version"].is_string() && tls["cipher"].is_string(),
         "{details}"
     );
+}
+
+/// It does not fit into the memory for requests, so it is sent while it arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_upload_is_whole_only_when_all_of_it_arrived() {
+    const LENGTH: usize = 65 * 1024 * 1024;
+    let (home, site) = (Home::new(), Site::new(false).await);
+    let mut lab = Lab::new(&home, &[]).await;
+    for (path, sent) in [("/whole", LENGTH), ("/cut", LENGTH / 2)] {
+        let (mut browser, port) = (lab.browser().await, site.port);
+        let head = format!(
+            "POST http://127.0.0.1:{port}{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {LENGTH}\r\n\r\n"
+        );
+        write(&mut browser, head.as_bytes()).await.unwrap();
+        write(&mut browser, &vec![b'a'; sent]).await.unwrap();
+        if sent == LENGTH {
+            assert!(answer(&mut browser).await.starts_with("HTTP/1.1 200 OK"));
+        }
+        drop(browser);
+        let row = lab.row(&format!("path~{path}")).await;
+        lab.ended(&row["id"]).await;
+        let input = json!({ "id": row["id"], "body": { "side": "request", "length": 1 } });
+        let stored = lab.call("traffic.get", input).await;
+        let completeness = if sent == LENGTH {
+            "complete"
+        } else {
+            "interrupted"
+        };
+        let request = &stored["request"];
+        assert_eq!(request["completeness"], completeness, "{path}: {request}");
+        if sent == LENGTH {
+            assert_eq!(request["body_size"], LENGTH, "{request}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
