@@ -80,6 +80,8 @@ export class ReplayStore {
     active: null,
     plans: new Map(),
   }
+  /** Counts changes that this window made to the list. */
+  #changes = 0
   readonly #checking = new Map<GroupId, AbortController>()
   readonly #runs = new Map<GroupId, Run<unknown>>()
 
@@ -90,10 +92,15 @@ export class ReplayStore {
   /** Reads the list and follows its changes until `dispose`. It can start again after that. */
   start(): void {
     this.#closing = new AbortController()
-    this.#stopWatching = this.source.watch((tab) => {
-      if (tab === null) void this.load()
-      else void this.#works.get(tab)?.readVersions()
-    })
+    this.#stopWatching = this.source.watch(
+      (tab) => {
+        if (tab === null) void this.load()
+        else void this.#works.get(tab)?.readVersions()
+      },
+      () => {
+        for (const work of this.#works.values()) work.recheck()
+      }
+    )
     void this.load()
   }
 
@@ -113,7 +120,14 @@ export class ReplayStore {
     const { signal } = this.#closing
     if (this.#state.status === "failed") this.#set({ status: "loading" })
     try {
-      const { active, ...list } = await this.source.load(signal)
+      let changes: number
+      let found: Workspace
+      do {
+        changes = this.#changes
+        found = await this.source.load(signal)
+        // What was read before a change of this window would take that change back.
+      } while (changes !== this.#changes && !signal.aborted)
+      const { active, ...list } = found
       const isFirst = this.#state.status !== "ready"
       this.#set({ status: "ready", error: null })
       this.#take(list)
@@ -132,6 +146,7 @@ export class ReplayStore {
       (active.kind === "tab"
         ? tabs.some(({ id }) => id === active.id)
         : groups.some(({ id }) => id === active.id))
+    this.#changes += 1
     this.#set({ groups, tabs, ...(!isOpen && { active: null }) })
   }
 
@@ -145,6 +160,7 @@ export class ReplayStore {
   }
 
   #replaceTab(tab: Tab): void {
+    this.#changes += 1
     this.#set({
       tabs: this.#state.tabs.map((old) => (old.id === tab.id ? tab : old)),
     })
@@ -161,7 +177,9 @@ export class ReplayStore {
   async create(origin: TabOrigin, group: GroupId | null = null): Promise<Tab> {
     if (origin.kind === "tab") await this.#works.get(origin.id)?.flush()
     const tab = await this.source.createTab(origin, group)
-    this.#set({ tabs: [...this.#state.tabs, tab] })
+    this.#changes += 1
+    const others = this.#state.tabs.filter(({ id }) => id !== tab.id)
+    this.#set({ tabs: [...others, tab] })
     this.open(tab.id)
     return tab
   }
@@ -192,6 +210,7 @@ export class ReplayStore {
     this.#works.delete(id)
     const place = tabs.findIndex((tab) => tab.id === id)
     const rest = tabs.filter((tab) => tab.id !== id)
+    this.#changes += 1
     this.#set({ tabs: rest })
     if (active?.kind !== "tab" || active.id !== id) return
     const next = rest[Math.min(place, rest.length - 1)]
@@ -206,7 +225,9 @@ export class ReplayStore {
 
   async createGroup(name: string, color: MarkColor | null): Promise<Group> {
     const group = await this.source.createGroup(name, color)
-    this.#set({ groups: [...this.#state.groups, group] })
+    this.#changes += 1
+    const others = this.#state.groups.filter(({ id }) => id !== group.id)
+    this.#set({ groups: [...others, group] })
     return group
   }
 
@@ -215,6 +236,7 @@ export class ReplayStore {
     change: { name?: string; color?: MarkColor | null }
   ): Promise<void> {
     const group = await this.source.changeGroup(id, change)
+    this.#changes += 1
     this.#set({
       groups: this.#state.groups.map((old) => (old.id === id ? group : old)),
     })

@@ -42,6 +42,7 @@ const param = (
   max: null,
   options: [],
   required: false,
+  default: null,
   ...rest,
 })
 
@@ -61,6 +62,7 @@ const tool = (
   params: [],
   inverse: null,
   legacy: null,
+  is_guess: false,
   lossy: rest.inverse === undefined,
   ...rest,
 })
@@ -269,7 +271,7 @@ const TOOLS: readonly Tool[] = [
       const isShort = Math.abs(number) < 100_000_000_000
       return bytesOf(new Date(isShort ? number * 1_000 : number).toISOString())
     },
-    { accepts: "format" }
+    { accepts: "format", is_guess: true }
   ),
 ]
 

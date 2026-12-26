@@ -7,7 +7,7 @@ import { w } from "../src/messages/welcome.ts"
 import { expect, test } from "./app-page.ts"
 
 declare global {
-  /** Sends one notice as the shell would. */
+  /** Sends one notice as the shell would. Missing until the page listens. */
   var sayAsEngine: ((payload: unknown) => void) | undefined
   /** What the page answered when it was asked about quitting. */
   var quitAnswers: unknown[] | undefined
@@ -20,7 +20,7 @@ async function addShell(page: Page) {
     const engineHandlers: number[] = []
     const quitAnswers: unknown[] = []
     globalThis.quitAnswers = quitAnswers
-    globalThis.sayAsEngine = (payload) => {
+    const sayAsEngine = (payload: unknown) => {
       for (const id of engineHandlers) {
         handlers.get(id)?.({ event: "engine", id: 1, payload })
       }
@@ -39,6 +39,7 @@ async function addShell(page: Page) {
         ) => {
           if (command === "plugin:event|listen" && input.event === "engine") {
             engineHandlers.push(input.handler ?? 0)
+            globalThis.sayAsEngine = sayAsEngine
           }
           if (command === "quit_answer") quitAnswers.push(input.quit)
           return Promise.resolve(
@@ -51,13 +52,24 @@ async function addShell(page: Page) {
 }
 
 const status = (page: Page) => page.getByRole("contentinfo").getByRole("status")
-const say = (page: Page, state: Record<string, string>) =>
-  page.evaluate((value) => globalThis.sayAsEngine?.({ state: value }), state)
-const leave = (page: Page, running: number) =>
-  page.evaluate(
+// The real page asks for the state after it has begun to listen, so it misses nothing. This shell
+// has only one answer to that, so it speaks when the page listens.
+const listens = (page: Page) =>
+  page.waitForFunction(() => globalThis.sayAsEngine !== undefined)
+const say = async (page: Page, state: Record<string, string>) => {
+  await listens(page)
+  await page.evaluate(
+    (value) => globalThis.sayAsEngine?.({ state: value }),
+    state
+  )
+}
+const leave = async (page: Page, running: number) => {
+  await listens(page)
+  await page.evaluate(
     (count) => globalThis.sayAsEngine?.({ leaving: { running: count } }),
     running
   )
+}
 const quitAnswers = (page: Page) => page.evaluate(() => globalThis.quitAnswers)
 
 test("the frame follows the engine", async ({ page, open }) => {

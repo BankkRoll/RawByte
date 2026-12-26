@@ -1,8 +1,9 @@
+import { EngineError } from "@rawbyte/protocol"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { createMemoryDecoder } from "@/gallery/decoder/memory-decoder"
 import { writeBytes } from "@/traffic/copy/write-bytes"
-import { bytesOf, textOf } from "@/traffic/format/bytes"
+import { bytesOf, joinBytes, textOf } from "@/traffic/format/bytes"
 import { randomFrom } from "@/traffic/test/random"
 
 import { engineDecoder } from "./engine-source"
@@ -16,7 +17,7 @@ import {
 } from "./exact-text"
 import { readHex } from "./hex"
 import { countHidden, isText } from "./readable"
-import type { DecoderSource, Transform } from "./source"
+import type { Transform } from "./source"
 import { libraryOf, readInteger, savedSteps } from "./steps"
 import { DecoderStore } from "./store"
 
@@ -517,43 +518,76 @@ describe("integers", () => {
 
 describe("the engine as a source", () => {
   /** Behaves like the command, with its limit on what a run returns. */
+  /** An engine that holds one run and a few inputs, and forgets them when told to. */
   function connect(limit = 262_144) {
     const calls: { command: string; input: Record<string, unknown> }[] = []
-    const call = (command: string, input: Record<string, unknown>) => {
-      calls.push({ command, input })
-      const { base64 } = input.input as { base64: string }
-      const bytes = Uint8Array.from(atob(base64), (letter) =>
+    const inputs: Uint8Array[] = []
+    let outputs: Uint8Array[] | null = null
+    const bytesIn = (content: unknown) =>
+      Uint8Array.from(atob((content as { base64: string }).base64), (letter) =>
         letter.charCodeAt(0)
       )
-      const steps = input.steps as { transform: string; params: object }[]
-      let current = bytes
-      const done = steps.map(({ transform, params }, index) => {
-        if (transform === "slice") {
-          const { start, end } = params as { start: number; end: number }
-          current = current.slice(start, end)
-        }
-        const shown = current.slice(
-          0,
-          index === steps.length - 1 ? limit : 8_192
-        )
-        return {
-          transform,
-          size: current.length,
-          cut: shown.length < current.length,
-          output: {
-            untrusted_content: {
-              encoding: "base64",
-              text: writeBytes(shown, "base64"),
-            },
-          },
-        }
+    const content = (bytes: Uint8Array) => ({
+      untrusted_content: {
+        encoding: "base64",
+        text: writeBytes(bytes, "base64"),
+      },
+    })
+    const gone = () =>
+      new EngineError({
+        code: "not_found",
+        reason: "gone",
+        sent: "nothing",
+        retry: "pointless",
+        next: null,
       })
-      return Promise.resolve({ data: { steps: done, failure: null } })
+    const answer = (command: string, input: Record<string, unknown>) => {
+      if (command === "transform.hold") {
+        const held = (input.held as number | null) ?? inputs.length
+        const before = inputs[held] ?? new Uint8Array()
+        expect(input.at).toBe(before.length)
+        inputs[held] = joinBytes([before, bytesIn(input.piece)])
+        return { held, size: inputs[held].length }
+      }
+      if (command === "transform.read") {
+        const { step, offset, length } = input as Record<string, number>
+        const output = outputs?.[step ?? 0]
+        if (!output) throw gone()
+        const from = offset ?? 0
+        return {
+          size: output.length,
+          output: content(output.slice(from, from + (length ?? 0))),
+        }
+      }
+      const { held } = input.input as { held?: number }
+      const bytes = held === undefined ? bytesIn(input.input) : inputs[held]
+      if (!bytes) throw gone()
+      const steps = input.steps as { transform: string }[]
+      outputs = steps.map(() => bytes)
+      return {
+        run: 1,
+        failure: null,
+        steps: steps.map(({ transform }, index) => {
+          const most = index === steps.length - 1 ? limit : 8_192
+          return {
+            transform,
+            size: bytes.length,
+            cut: bytes.length > most,
+            output: content(bytes.slice(0, most)),
+          }
+        }),
+      }
     }
-    const source = engineDecoder({ call } as unknown as Parameters<
-      typeof engineDecoder
-    >[0])
-    return { calls, source }
+    const call = (command: string, input: Record<string, unknown>) => {
+      calls.push({ command, input })
+      return new Promise((resolve) => resolve({ data: answer(command, input) }))
+    }
+    const forget = () => {
+      inputs.length = 0
+      outputs = null
+    }
+    const client = { call } as unknown as Parameters<typeof engineDecoder>[0]
+    return { calls, source: engineDecoder(client), forget, client }
   }
 
   const request = (size: number) => ({
@@ -570,18 +604,70 @@ describe("the engine as a source", () => {
     expect(result.steps[0]?.bytes).toEqual(run.input)
   })
 
-  it("reads any range of an output that is returned in part", async () => {
+  const names = (calls: readonly { command: string }[]) =>
+    calls.map(({ command }) => command.replace("transform.", ""))
+
+  it("reads the outputs of the run that is on the screen", async () => {
     vi.useRealTimers()
-    const { calls, source } = connect()
-    const run = request(700_000)
-    const read = await source.read(run, 100, 600_000, signal)
-    expect(read).toEqual(run.input.slice(100, 600_100))
-    expect(calls).toHaveLength(3)
-    expect(await source.read(run, 699_990, 50, signal)).toHaveLength(10)
+    const { calls, source, forget } = connect()
+    const whole = request(2_500_000)
+    const run = { ...whole, steps: [...whole.steps, ...whole.steps] }
+    await source.run(run, signal)
+    expect(names(calls)).toEqual(["hold", "hold", "hold", "run"])
+    calls.length = 0
+    const first = { ...run, steps: whole.steps }
+    const read = await source.read(first, 100, 1_500_000, signal)
+    expect(read).toEqual(run.input.slice(100, 1_500_100))
+    expect(names(calls)).toEqual(["read", "read"])
+    expect(await source.read(run, 2_499_990, 50, signal)).toHaveLength(10)
+
+    // The same steps give the same output, so a run that is no longer held is repeated.
+    forget()
+    calls.length = 0
+    expect(await source.read(run, 0, 10, signal)).toHaveLength(10)
+    expect(names(calls)).toEqual([
+      "read",
+      "run",
+      "hold",
+      "hold",
+      "hold",
+      "run",
+      "read",
+    ])
   })
 
-  it("claims neither keys nor saved chains", () => {
-    const source: DecoderSource = connect().source
-    expect([source.acceptsKeys, source.chains]).toEqual([false, null])
+  it("never repeats a run with a key to read its output", async () => {
+    vi.useRealTimers()
+    const { calls, source, forget } = connect()
+    const run = {
+      ...request(10),
+      keys: [{ step: 0, name: "key", value: KEY }],
+    }
+    await source.run(run, signal)
+    expect(calls[0]?.input.keys).toEqual(run.keys)
+    expect(await source.read(run, 0, 5, signal)).toHaveLength(5)
+    forget()
+    calls.length = 0
+    await expect(source.read(run, 0, 5, signal)).rejects.toThrow("Run the")
+    expect(names(calls)).toEqual(["read"])
+  })
+
+  it("reads nothing of another input or other steps", async () => {
+    vi.useRealTimers()
+    const { calls, source } = connect()
+    const run = request(10)
+    await source.run(run, signal)
+    calls.length = 0
+    const other = { ...run, input: run.input.slice() }
+    await source.read(other, 0, 5, signal)
+    const steps = [{ transform: "same", params: { a: 1 } }]
+    await source.read({ ...other, steps }, 0, 5, signal)
+    expect(names(calls)).toEqual(["run", "read", "run", "read"])
+  })
+
+  it("saves chains only in a project", () => {
+    const { source, client } = connect()
+    expect(source.chains).toBeNull()
+    expect(engineDecoder(client, "prj_1").chains).not.toBeNull()
   })
 })

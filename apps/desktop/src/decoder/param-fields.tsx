@@ -27,7 +27,7 @@ const LONGEST_DEFAULT = 40
 /** What happens without a value, or that nothing is known about it. */
 function withoutValue({ required, default: value }: Param): string {
   if (required) return d("param.required")
-  if (value === undefined || value === null) return d("param.optional")
+  if (value === null) return d("param.optional")
   if (value === "") return d("param.emptyDefault")
   // The largest number stands for "no limit", and its digits help nobody.
   if (typeof value === "number" && !Number.isSafeInteger(value)) {

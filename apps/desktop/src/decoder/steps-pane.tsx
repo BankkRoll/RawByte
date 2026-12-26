@@ -41,9 +41,6 @@ import type { Step } from "./steps"
 import type { DecoderStore, StepState } from "./store"
 import { useReorder } from "./use-reorder"
 
-/** The group whose transforms read a meaning into a number or an identifier. */
-const GUESSING_GROUP = "time_and_identity"
-
 /** The transforms in order, each with its parameters and its output. */
 export function StepsPane({
   store,
@@ -417,10 +414,10 @@ function StepCard({
 
 /** What to know before trusting the result: outdated, one reading of many, or not reversible. */
 function Cautions({ transform }: { transform: Transform }) {
-  const { legacy, lossy, group } = transform
+  const { legacy, lossy, is_guess: isGuess } = transform
   const cautions = [
     legacy === null ? null : [d("steps.legacy"), inert(legacy, 300)],
-    group === GUESSING_GROUP ? [d("steps.guess"), d("steps.guessText")] : null,
+    isGuess ? [d("steps.guess"), d("steps.guessText")] : null,
     lossy ? [d("steps.lossy"), d("steps.lossyText")] : null,
   ].filter((caution) => caution !== null)
   if (cautions.length === 0) return null

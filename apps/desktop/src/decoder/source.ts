@@ -16,10 +16,7 @@ import type {
 export type { Argument, Failure, StepInput }
 
 /** One parameter of a transform. */
-export type Param = ParamOutput & {
-  /** What the engine uses when none is given. Missing when it does not say. */
-  default?: Argument | null
-}
+export type Param = ParamOutput
 
 /** One transform. */
 export type Transform = Omit<TransformOutput, "params"> & {

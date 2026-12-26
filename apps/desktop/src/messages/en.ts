@@ -186,6 +186,12 @@ export const en = {
   "action.agent.ask": "Ask the agent",
   "action.agent.review": "Go to what waits for you",
 
+  "send.question": "Send this request from Replay",
+  "send.stoppedEarly": "It was stopped before it started.",
+  "send.unsupported":
+    "The engine cannot send an identity or a conversation from Replay.",
+  "send.mayHaveLeft":
+    "{reason} Something may have reached the target. The versions show what is known.",
   "unavailable.engine": "The engine is not connected. This action needs it.",
   "unavailable.noScreen": "No open screen offers this action.",
   "unavailable.noTabs": "No tab is open.",

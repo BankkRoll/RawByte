@@ -138,6 +138,9 @@ const decoderText = {
   "output.treeBroken": "The format breaks, so the tree ends early.",
   "output.treeCut": "The tree stops after {count} rows.",
   "output.failed": "The output cannot be read",
+  "output.gone":
+    "The rest of this output is no longer held. Run the transforms again.",
+  "output.tooLarge": "This output is too large to be read in parts.",
   "output.loading": "output",
 
   "swap.noSteps": "Add a transform first.",
@@ -164,7 +167,7 @@ const decoderText = {
   "save.saved": "Saved as version {version}.",
   "save.nameMissing": "Enter a name.",
   "save.nameLong": "Use at most {count} characters.",
-  "save.unavailable": "The engine does not store chains.",
+  "save.unavailable": "Open a project to save chains in it.",
   "save.noSteps": "There is no transform to save.",
   "save.unfinished": "Correct the marked parameters first.",
 

@@ -467,6 +467,10 @@ export interface ReplaySource {
    * Hears that another window or the agent changed something.
    *
    * @param hear Receives the request that got new versions, or null when the list changed.
+   * @param hearRules Hears that the scope, a limit or Stop changed, so that earlier checks are old.
    */
-  watch: (hear: (tab: TabId | null) => void) => () => void
+  watch: (
+    hear: (tab: TabId | null) => void,
+    hearRules?: () => void
+  ) => () => void
 }

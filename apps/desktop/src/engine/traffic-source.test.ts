@@ -137,7 +137,7 @@ describe("search", () => {
 
   it("drops an answer that arrives after it was stopped", async () => {
     let answer: (value: unknown) => void = () => undefined
-    const { source, cancel } = connect(
+    const { source, call, cancel } = connect(
       () => new Promise((resolve) => (answer = resolve))
     )
     const controller = new AbortController()
@@ -145,6 +145,7 @@ describe("search", () => {
     const result = source
       .search(search, controller.signal)
       .then(settled, (error: unknown) => error)
+    await vi.waitFor(() => expect(call).toHaveBeenCalledOnce())
     controller.abort()
     answer(reply(page))
     expect(await result).toBeInstanceOf(DOMException)
