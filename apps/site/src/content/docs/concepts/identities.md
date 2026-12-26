@@ -5,40 +5,40 @@ section: Concepts
 order: 6
 ---
 
-Most serious access problems are invisible with a single account. This page explains why Rawbyte treats test accounts as a central part of a project. To add one, see [Identities](/docs/workbench/identities/) in the workbench.
+An **identity** is one test account with everything needed to act as it: a name, a role, a tenant and its secrets. A **tenant** is a customer or an organization inside a shared app.
 
-## What an identity is
+Most serious access problems are invisible with a single account, because they let one user read the data of another. To add identities, see [Identities](/docs/workbench/identities/) in the workbench.
 
-An **identity** is one test account with everything needed to act as it: a name, a role, a tenant and its secrets. A **tenant** is a customer or an organization inside a shared app. "No account" is an identity too, because anonymous access is worth testing.
-
-Give identities short names, because they appear in labels such as `{{admin.token}}`, in queries such as `identity:admin`, and in reports.
-
-## Why you need more than one
-
-Many problems let one user read the data of another. You cannot find them with one account. A useful set has:
+## A useful set of accounts
 
 - two ordinary accounts in the same tenant
 - one account in another tenant
 - one account with a higher role
-- no account at all
+- no account at all, which is an identity too, because anonymous access is worth testing
 
-Create all of them yourself, or ask the owner of the system for them. Never use the account of a real person.
+Create them yourself, or ask the owner of the system for them. Never use the account of a real person.
+
+Give identities short names. They appear in labels such as `{{admin.token}}`, in queries such as `identity:admin`, and in reports.
 
 ## Sessions
 
-Sessions expire, and an expired session makes every request look like "access denied". Rawbyte avoids this mistake in three ways:
+An expired session makes every request look like "access denied". Rawbyte avoids this mistake in three ways:
 
-- Each login has a **check** that proves it worked, such as a field on the profile page.
-- A logged-out session is detected before results are counted, even if the server answers with status 200.
-- An expired session is refreshed by repeating the recorded login, once at a time. After several failures, Rawbyte stops and tells you, so that it does not lock the account.
+:::facts
+
+- **A check** Each login has one that proves it worked, such as a field on the profile page
+- **Early detection** A logged-out session is noticed before results are counted, even if the server answers with status 200
+- **A refresh** Rawbyte repeats the recorded login, once at a time. After several failures it stops and tells you, so that it does not lock the account
+
+:::
 
 An identity can use cookies, bearer tokens, API keys, OAuth, client certificates, form tokens and one-time codes from the test account's own secret.
 
 ## Who owns what
 
-Rawbyte suggests which identity owns which object, such as an order number, from the traffic that it saw. You confirm it. A test can then swap in an object that really belongs to someone else instead of a random number. That is the difference between "the server answered" and "the wrong person got the data".
+Rawbyte suggests which identity owns which object, such as an order number, from the traffic that it saw. You confirm it. Only confirmed ownership can support a finding.
 
-Only confirmed ownership can support a finding.
+A test can then swap in an object that really belongs to someone else instead of a random number. That is the difference between "the server answered" and "the wrong person got the data".
 
 ## Expected access
 

@@ -103,3 +103,14 @@
 .picture img {
   width: 100%;
 }
+
+/* Between a phone and a tablet the picture for phones would grow out of proportion. */
+.figure .picture {
+  max-width: 30rem;
+}
+
+@media (width >= 40rem) {
+  .figure .picture {
+    max-width: none;
+  }
+}

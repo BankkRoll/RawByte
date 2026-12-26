@@ -6,13 +6,13 @@ order: 4
 group: Automate
 ---
 
-The built-in agent tests alongside you, with the same commands as you, and asks where you have to decide. This page describes the panel and a run. Read [Working with an agent](/docs/concepts/working-with-an-agent/) for how to direct one safely.
+The built-in agent tests alongside you, with the same commands as you, and asks where you have to decide. [Working with an agent](/docs/concepts/working-with-an-agent/) shows how to direct one safely.
 
 ## Start
 
 1. [Connect a model](/docs/guides/connect-ai/). It can run on your own computer.
-2. Press `Ctrl+J`, or `Cmd+J` on macOS, to open the panel.
-3. Choose the model and the mode beside the message box. **Ask** is the default: the agent proposes each request and waits.
+2. Press [[Mod+J]] to open the panel.
+3. Choose the model and the mode beside the message box. **Ask** is the default.
 4. Describe the task: the target, the question, the accounts, and what must not happen.
 
 | Mode          | The agent                                                          |
@@ -21,6 +21,41 @@ The built-in agent tests alongside you, with the same commands as you, and asks 
 | Watch         | Reads your current view and suggests ideas                         |
 | Ask           | Proposes each request and waits for you                            |
 | Auto in scope | Works alone inside a plan that you approved, and asks for the rest |
+
+:::figure agent
+
+What the agent did, what it found, and what it suggests next. Sample data.
+
+:::
+
+## When it asks
+
+A confirmation appears in the conversation. Rawbyte writes it from the real action:
+
+:::facts
+
+- **Allow once** Allows this action
+- **Allow all of this kind** Also adds a rule. You see it in words first, with its limit and its end. The rules that apply are listed beside the message box, where you can revoke them
+- **Decline** Refuses it. With a message, you tell the agent what to do instead
+
+:::
+
+Changes of the scope, limits and permissions, and deletion for good, have no "all of this kind". You confirm each one in the conversation. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the full table.
+
+The agent can also ask a question with choices. Your answer is information and allows nothing.
+
+## Follow and steer
+
+:::facts
+
+- **Action cards** Show the purpose, target, identity, request, result and evidence of each step. Choose to replay a step, take it over, or undo a local change
+- **Plan** Shows what is waiting, running, done or blocked. You can edit and reorder it
+- **Context list** Shows what the model can see. Remove what it does not need
+- **Cost line** Shows the model, tokens, spending and what is left
+
+:::
+
+You can pause, redirect or stop at any time. You can also branch a run to try another idea, without losing the first one.
 
 ## What a run looks like
 
@@ -32,27 +67,6 @@ The built-in agent tests alongside you, with the same commands as you, and asks 
 6. It gives each candidate to three separate reviewers, told to disprove it. They are models and do not see each other's votes. Two rejections drop it.
 7. It reproduces what is left from a clean session.
 8. It reports findings, open leads, and everything that was not tested.
-
-## When it asks
-
-A confirmation appears in the conversation. Rawbyte writes it from the real action:
-
-- **Allow once** allows this action.
-- **Allow all of this kind** also adds a rule. You see it in words first, with its limit and its end. The rules that apply are listed beside the message box, where you can revoke them.
-- **Decline** refuses it. With a message, you tell the agent what to do instead.
-
-Changes of the scope, limits and permissions, and deletion for good, have no "all of this kind". You confirm each one in the conversation. [Permissions and approvals](/docs/concepts/permissions-and-approvals/) has the full table.
-
-The agent can also ask a question with choices. Your answer is information and allows nothing.
-
-## Follow and steer
-
-- **Action cards** show the purpose, target, identity, request, result and evidence of each step. Choose to replay a step, take it over, or undo a local change.
-- **The plan** shows what is waiting, running, done or blocked. You can edit and reorder it.
-- **The context list** shows what the model can see. Remove what it does not need.
-- **The cost line** shows the model, tokens, spending and what is left.
-
-You can pause, redirect or stop at any time. You can also branch a run to try another idea, without losing the first one.
 
 ## Roles
 
@@ -70,11 +84,13 @@ A run can use several specialists. Each has a job and a limit:
 
 ## Methods
 
-The agent follows written methods, one for each kind of weakness: conditions, steps, safe tests, proof, common mistakes and when to stop. They are text files that you can read, change and extend. Each action names the method behind it. The methods are just as useful for a person who works without AI.
+The agent follows written methods, one for each kind of weakness: conditions, steps, safe tests, proof, common mistakes and when to stop. Each action names the method behind it.
+
+Methods are text files that you can read, change and extend. They are just as useful for a person who works without AI.
 
 ## Limits of a run
 
-A run stops to check in after 250 requests or two hours, and after three failed attempts with the same approach. [Limits](/docs/reference/limits/#agent-runs) lists the starting values. You set a spending limit before the first run that costs money.
+A run stops to check in after 250 requests or two hours, and after three failed attempts with the same approach. You set a spending limit before the first run that costs money. [Limits](/docs/reference/limits/#agent-runs) lists the starting values.
 
 ## Keep a record
 

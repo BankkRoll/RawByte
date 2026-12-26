@@ -5,9 +5,11 @@ section: Guides
 order: 10
 ---
 
-A pack adds your own checks, viewers or tools to Rawbyte. This guide takes you from an idea to a signed pack. You can use any license for it, because the SDK and the pack format are under Apache-2.0.
+A pack adds your own checks, viewers or tools to Rawbyte. You can use any license for it, because the SDK and the pack format are under Apache-2.0.
 
-## 1. Decide what it checks
+::::steps
+
+## Decide what it checks
 
 Begin with one check, and answer these questions before you write code. Rawbyte requires each answer in the pack:
 
@@ -18,9 +20,11 @@ Begin with one check, and answer these questions before you write code. Rawbyte 
 - When must it stop?
 - How does somebody fix the weakness?
 
-Look at the [web checks](/docs/packs/web/) for examples of good answers.
+The [web checks](/docs/packs/web/) show good answers.
 
-## 2. Choose a form
+## Choose a form
+
+Take the simplest form that does the job. A template is easier to review, and people install what they can review.
 
 | Form               | Good for                         | You need                                  |
 | ------------------ | -------------------------------- | ----------------------------------------- |
@@ -29,15 +33,19 @@ Look at the [web checks](/docs/packs/web/) for examples of good answers.
 | Script             | Your own logic                   | JavaScript or Python                      |
 | WebAssembly module | Speed, or parsing binary formats | A compiler, such as Rust                  |
 
-Choose the simplest form that does the job. A template is easier to review, and people install what they can review.
+## Create the project
 
-## 3. Create the project
+The SDK contains a generator, examples and a test runner. The generator asks for the name, the form and the permissions.
 
-The SDK contains a generator, examples and a test runner. The generator asks for the name, the form and the permissions, and creates a pack with one working check and its tests.
+:::result
 
-## 4. Ask for few permissions
+A pack with one working check and its tests.
 
-A pack starts with nothing. It has no network, no files, no environment and no secrets. List what it needs:
+:::
+
+## Ask for few permissions
+
+A pack starts with nothing: no network, no files, no environment and no secrets. List what it needs:
 
 | Permission          | Means                                                                                     |
 | ------------------- | ----------------------------------------------------------------------------------------- |
@@ -50,9 +58,15 @@ There is no permission to read a secret. If a request needs a token, use its lab
 
 Each permission makes people think twice before they install the pack. An update that asks for more needs a new approval.
 
-## 5. Test it against both versions
+## Test it against both versions
 
-Every check needs two small test servers: one with the weakness and one where it is fixed. The check must report the first and stay silent on the second. Add a third case with something harmless that looks similar.
+Every check needs two small test servers, and a third case:
+
+| Case                                  | The check must  |
+| ------------------------------------- | --------------- |
+| A server with the weakness            | Report it       |
+| A server where it is fixed            | Stay silent     |
+| Something harmless that looks similar | Stay silent too |
 
 The [practice labs](/docs/project/practice-labs/) of Rawbyte are built this way. You can use them as they are, or as a model for your own.
 
@@ -62,7 +76,7 @@ Also test what happens when:
 - the server is slow, answers with an error or closes the connection
 - the answer is huge or broken
 
-## 6. Sign and share
+## Sign and share
 
 1. Create a publisher key and keep it outside the project, and outside your CI system if you can.
 2. Sign the pack with it.
@@ -72,7 +86,9 @@ Users see your name, the version, the signature, all permissions, the tools, the
 
 If your key is stolen, revoke it. Rawbyte then refuses packs that were signed with it.
 
-## 7. Update it
+::::
+
+## Update it
 
 Give each release a new version and say what changed. Rawbyte pins the version that a user installed, and users can go back to an earlier one with their data intact.
 

@@ -5,9 +5,11 @@ section: Project
 order: 1
 ---
 
-You can build Rawbyte yourself on any [supported system](/docs/reference/supported-systems/), to read the code, change it or check what a release contains. To use Rawbyte, the [official release](https://github.com/BankkRoll/RawByte/releases/latest) is easier and updates itself.
+You can build Rawbyte on any [supported system](/docs/reference/supported-systems/), to read the code, change it or check what a release contains. To use Rawbyte, the [official release](https://github.com/BankkRoll/RawByte/releases) is easier, and you can update it from the app.
 
-## What you need on every system
+::::::steps
+
+## Install the tools
 
 | Tool                                 | Version             | Notes                                                             |
 | ------------------------------------ | ------------------- | ----------------------------------------------------------------- |
@@ -19,17 +21,23 @@ You can build Rawbyte yourself on any [supported system](/docs/reference/support
 
 ## Add the system packages
 
-### Windows
+::::tabs
+
+:::tab Windows
 
 Install the Microsoft C++ Build Tools with the "Desktop development with C++" workload. The window uses WebView2, which is part of current Windows versions.
 
-### macOS
+:::
+
+:::tab macOS
 
 ```bash
 xcode-select --install
 ```
 
-### Linux
+:::
+
+:::tab Linux
 
 Rawbyte needs WebKitGTK 4.1, version 2.50 or later. On Ubuntu and Debian:
 
@@ -40,18 +48,35 @@ sudo apt install build-essential curl file libayatana-appindicator3-dev librsvg2
 
 For Fedora and others, use the package list in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Tauri is the framework that puts the interface in a desktop window.
 
-## Get the code and run it
+:::
+
+::::
+
+## Get the code
 
 ```bash
 git clone https://github.com/BankkRoll/RawByte.git
 cd RawByte
 cargo xtask setup
+```
+
+`setup` checks each tool, names what is missing, then downloads the Rust and Node.js packages. To work on a certain version, switch to its tag before you build.
+
+## Run it
+
+```bash
 cargo xtask dev
 ```
 
-`cargo xtask setup` checks each tool, names what is missing, then downloads the Rust and Node.js packages. `cargo xtask dev` opens the app and reloads it when you change the code. The first start compiles everything, so it takes much longer than later ones.
+:::result
 
-To work on a certain version, switch to its tag before you build. The [tour of the app](/docs/start/app-tour/) shows you around the window.
+The open app. The first start compiles everything, so it takes much longer than later ones. The app reloads when you change the code.
+
+:::
+
+::::::
+
+The [tour of the app](/docs/start/app-tour/) shows you around the window.
 
 ## Other tasks
 

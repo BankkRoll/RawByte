@@ -213,19 +213,14 @@ html[data-system="linux"] .path-systems [data-system="linux"] {
 
 /* Shows the first part of a picture at a size that can be read. */
 .thumbnail .picture {
-  aspect-ratio: 16 / 9;
+  height: 16rem;
   overflow: hidden;
 }
 
 .thumbnail img {
-  width: 40rem;
+  width: 21.5625rem;
+  min-width: 100%;
   max-width: none;
-}
-
-@media (width >= 75rem) {
-  .thumbnail img {
-    width: 52rem;
-  }
 }
 
 .thumbnail figcaption {

@@ -6,31 +6,29 @@ order: 5
 nav: Projects and storage
 ---
 
-This page explains what a project is, where its data lives and what happens when you clean up, copy or delete it.
+A project is an ordinary folder on your disk. It holds the scope, traffic, identities, notes and findings of one piece of work, and nothing in it is uploaded.
 
-## One project for one engagement
+Keep clients and programs in separate projects. The scope then cannot get mixed up, and you can delete everything when the work ends.
 
-A project holds the scope, traffic, identities, notes and findings of one piece of work. Keep clients and programs in separate projects. The scope then cannot get mixed up, and you can delete everything when the work ends.
+## Where it is
 
-## A folder on your disk
+New projects are in the folder `Rawbyte` in your home folder. They are not in **Documents** on purpose. Windows and macOS often copy that folder to a cloud service, and a project holds passwords and sessions, often of other people.
 
-A project is an ordinary folder. Nothing is uploaded. New projects are in the folder `Rawbyte` in your home folder.
+It contains a database, a folder with large message bodies, and folders for snapshots and backups. [Project format](/docs/reference/project-format/) describes each file.
 
-They are not in **Documents** on purpose. Windows and macOS often copy that folder to a cloud service, and a project holds passwords and sessions, often of other people.
+## What it stores
 
-It holds a database, a folder with large message bodies, and folders for snapshots and backups. [Project format](/docs/reference/project-format/) describes each file.
+:::facts
 
-Bodies are compressed and stored once. If a thousand responses are identical, the project keeps one copy. Every body is named by its hash, so damage can be detected.
+- **Exact bytes** What was on the wire, including broken syntax and unusual line endings
+- **Large bodies** A very large one can be stored in part. It is then marked as incomplete, so that a cut body never looks complete
+- **One copy** Bodies are compressed and stored once. If a thousand responses are identical, the project keeps one copy
+- **A hash** Every body is named by it, so damage can be detected
+- **Text search** Covers the start of each decoded body, up to 1 MiB. A regular expression on bodies has to read each candidate body and is slower
 
-## Exact bytes
+:::
 
-Rawbyte stores what was on the wire, including broken syntax and unusual line endings. A very large body can be stored in part, and it is then marked as incomplete, so that a cut body never looks complete.
-
-## Search
-
-Text search covers the start of each decoded body, up to 1 MiB. A regular expression on bodies has to read each candidate body and is slower.
-
-## Snapshots, backups and undo
+## Go back or keep a copy
 
 | Tool     | Use it for                                        |
 | -------- | ------------------------------------------------- |
@@ -40,11 +38,11 @@ Text search covers the start of each decoded body, up to 1 MiB. A regular expres
 
 A snapshot lies inside the project folder. If the disk fails, it is gone too. Only a backup on another disk helps then.
 
-## Cleanup
+## Clean up
 
 Cleanup removes old traffic by query, age, number or size. It always shows first what it would remove. Pinned evidence is never removed.
 
-## Encryption
+## Encrypt
 
 You can encrypt a project with its bodies, search index, snapshots and backups. It can have up to three keys, and any one of them opens it:
 
@@ -57,22 +55,28 @@ You can encrypt a project with its bodies, search index, snapshots and backups. 
 > [!WARNING]
 > If all keys are lost, nobody can open the project, and neither can we. A backup of an encrypted project needs the same keys. Write down the recovery key and keep it apart from the computer.
 
-**Settings**, then **Privacy**, can also lock Rawbyte after a time without activity.
-
 Encryption protects a copied folder or a stolen laptop. It does not protect against a program that runs as you while the project is open. The number, sizes and dates of the files stay visible.
 
-## Share a project
+**Settings**, **Privacy** can also lock Rawbyte after a time without activity.
+
+## Share
 
 Export a **bundle** to give a project to somebody else. It is one file, and Rawbyte can remove known secrets from the copy. Look through it before you send it.
 
-If you receive a bundle, Rawbyte treats it as untrusted. Its scripts stay off until you have reviewed them, and it brings no permission with it: the scope starts empty until you confirm one yourself.
+If you receive a bundle, Rawbyte treats it as untrusted. Its scripts stay off until you have reviewed them. It brings no permission with it: the scope starts empty until you confirm one yourself.
 
-## Deleting
+## Delete
 
-Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step, which you confirm each time. On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
+Deleting a project moves it to a holding folder, from which it can be restored. Deleting it for good is a separate step, which you confirm each time.
+
+On a solid-state disk, deleted data can remain in the hardware for some time, which is one more reason for an encrypted disk.
 
 ## Limits
 
-- One engine at a time can open a project, so two programs cannot damage it together.
-- Do not keep an open project in a folder that a cloud service synchronizes. Such services can copy a database in the middle of a change.
-- An older Rawbyte cannot open a project that a newer one has converted. See [Updates](/docs/start/updates/).
+:::facts
+
+- **One engine at a time** Only one can open a project, so two programs cannot damage it together
+- **Cloud folders** Do not keep an open project in a folder that a cloud service synchronizes. Such services can copy a database in the middle of a change
+- **Older versions** They cannot open a project that a newer Rawbyte has converted. See [Updates](/docs/start/updates/)
+
+:::

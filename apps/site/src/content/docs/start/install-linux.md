@@ -5,19 +5,21 @@ section: Start
 order: 5
 ---
 
-This page explains which Linux package to choose and how to install it. Rawbyte runs on Ubuntu, Debian and Fedora, on GNOME and KDE Plasma, with Wayland or X11.
+:::facts
 
-## Before you start
+- **Ubuntu** 22.04, 24.04 and 26.04
+- **Debian** 12
+- **Fedora** The two current releases
+- **Desktop** GNOME or KDE Plasma, with Wayland or X11
+- **Passwords and keys** Go into the Secret Service, which GNOME Keyring and KWallet provide. Desktop installations usually have one of them
 
-| System | Versions                 |
-| ------ | ------------------------ |
-| Ubuntu | 22.04, 24.04 and 26.04   |
-| Debian | 12                       |
-| Fedora | The two current releases |
+:::
+
+::::steps
+
+## Update the system
 
 Install the current system updates first. Rawbyte draws its window with WebKitGTK 4.1 in version 2.50 or later, and older systems receive that version as an update.
-
-Rawbyte keeps passwords and keys in the Secret Service, which GNOME Keyring and KWallet provide. Desktop installations usually have one of them.
 
 ## Choose a package
 
@@ -28,40 +30,56 @@ Rawbyte keeps passwords and keys in the Secret Service, which GNOME Keyring and 
 | AppImage | You want one file that runs without an installation                                                               |
 | Flatpak  | You prefer isolated apps. The isolation limits access to other programs, so not every capture source is available |
 
+Download it for your processor from the [latest release](https://github.com/BankkRoll/RawByte/releases).
+
+## Check it before you install it
+
+Follow [Verify a download](/docs/start/verify-a-download/). Package tools do not know who built a downloaded file, so this check is yours.
+
 ## Install
 
-Download the package for your processor from the [latest release](https://github.com/BankkRoll/RawByte/releases/latest) and [verify it](/docs/start/verify-a-download/) before you install it. Package tools do not know who built a downloaded file, so this check is yours. In the commands below, replace the file name with the one you downloaded.
+Replace the file name with the one you downloaded.
 
-On Ubuntu and Debian:
+Ubuntu and Debian:
 
 ```bash
 sudo apt install ./rawbyte.deb
 ```
 
-On Fedora:
+Fedora:
 
 ```bash
 sudo dnf install ./rawbyte.rpm
 ```
 
-For the AppImage:
+Flatpak:
+
+```bash
+flatpak install --user ./rawbyte.flatpak
+```
+
+AppImage, which also starts Rawbyte:
 
 ```bash
 chmod +x rawbyte.AppImage
 ./rawbyte.AppImage
 ```
 
-For the Flatpak:
+## Start Rawbyte
 
-```bash
-flatpak install --user ./rawbyte.flatpak
-```
+Open **Rawbyte** from your list of apps, or run the AppImage.
 
-The release page also shows how to add the package repository for your distribution. Rawbyte then updates together with your system.
+:::result
 
-## The first start
+The [welcome screen](/docs/start/app-tour/#the-welcome-screen), which asks a few questions once.
 
-A [welcome screen](/docs/start/app-tour/#the-welcome-screen) asks a few questions once.
+:::
+
+::::
+
+## Install from a package repository
+
+The release page shows how to add the repository for your distribution. Rawbyte then updates together with your system.
 
 ## When something goes wrong
 
@@ -75,6 +93,6 @@ A [welcome screen](/docs/start/app-tour/#the-welcome-screen) asks a few question
 
 [Troubleshooting](/docs/guides/troubleshooting/) covers problems after the installation.
 
-## Next step
+## Next
 
-[Set up HTTPS capture](/docs/start/certificate-setup/), then run [your first test](/docs/start/first-test/) on a practice app.
+[Set up HTTPS capture](/docs/start/certificate-setup/), then run [your first test](/docs/start/first-test/). When you no longer need Rawbyte, [uninstall it](/docs/start/uninstall/).

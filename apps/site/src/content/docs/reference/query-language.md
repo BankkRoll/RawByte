@@ -5,7 +5,7 @@ section: Reference
 order: 1
 ---
 
-One query language works in Traffic, Map, Findings, Rules, Scanner, Coverage, the command line and MCP. This page describes its complete syntax. The query bar completes field names while you type. [Query fields](/docs/reference/query-fields/) lists every field.
+One query language works in Traffic, Map, Findings, Rules, Scanner, Coverage, the command line and MCP. The query bar completes field names while you type, and [Query fields](/docs/reference/query-fields/) lists every field.
 
 ## The forms
 
@@ -35,26 +35,20 @@ One query language works in Traffic, Map, Findings, Rules, Scanner, Coverage, th
 
 Field names and the words `and` and `or` can be written in any case.
 
-## Order of operations
+## Combine terms
 
-The minus binds first, then `and`, then `or`:
+The minus binds first, then `and`, then `or`. These two lines mean the same:
 
 ```text query
 a b or -c d
 (a b) or ((-c) d)
 ```
 
-Both lines mean the same. Use parentheses when you mix `and` with `or`. They cost nothing and prevent mistakes.
+Use parentheses when you mix `and` with `or`. They cost nothing and prevent mistakes.
 
 `sort` and `limit` belong to the whole query. They cannot stand inside parentheses, and they do not work in Rules, which see one message at a time.
 
 ## Text
-
-- Text ignores case, unless the term begins with `cs:`.
-- `:` compares the whole value. `host:example.com` does not find `api.example.com`. Use `host~.example.com` for subdomains.
-- `type:json` also finds `application/json; charset=utf-8`, because a content type is matched by its parts.
-- For fields with a name and a value, you can give the name alone or both, as in the examples below.
-- Quotes keep spaces, commas and parentheses together. Inside them, write `\"` for a quote and `\\` for a backslash.
 
 | Query                     | Finds                                         |
 | ------------------------- | --------------------------------------------- |
@@ -65,16 +59,32 @@ Both lines mean the same. Use parentheses when you mix `and` with `or`. They cos
 | `ip:192.0.2.0/24`         | Addresses in a network                        |
 | `title:"sign in"`         | Pages with exactly this title                 |
 
+:::facts
+
+- **Case** Text ignores it, unless the term begins with `cs:`
+- **Whole value** `:` compares all of it. `host:example.com` does not find `api.example.com`. Use `host~.example.com` for subdomains
+- **Content types** Are matched by their parts, so `type:json` also finds `application/json; charset=utf-8`
+- **Name and value** For fields with both, give the name alone or both
+- **Quotes** Keep spaces, commas and parentheses together. Inside them, write `\"` for a quote and `\\` for a backslash
+
+:::
+
 ## Regular expressions
 
-Write the expression between slashes after `=`, and escape a slash inside it as `\/`. The flags are `i` to ignore case, `m` for line starts and ends, and `s` to let a dot match line breaks.
+Write the expression between slashes after `=`:
 
 ```text query
 path=/^\/api\/v[0-9]+\//
 header=/^x-forwarded-/i
 ```
 
-The time to match grows evenly with the length of the text, so no expression can hang the app. In return, look-around and back-references are not supported.
+:::facts
+
+- **Slash** Escape a slash inside the expression as `\/`
+- **Flags** `i` ignores case, `m` is for line starts and ends, and `s` lets a dot match line breaks
+- **Not supported** Look-around and back-references. In return, the time to match grows evenly with the length of the text, so no expression can hang the app
+
+:::
 
 ## Numbers, sizes and times
 
@@ -88,7 +98,7 @@ The time to match grows evenly with the length of the text, so no expression can
 
 ## Missing values
 
-A test on a missing value is false. A minus is always the exact opposite. So `-type:image` also keeps records that have no type at all. To leave those out, write:
+A test on a missing value is false, and a minus is always the exact opposite. So `-type:image` also keeps records that have no type at all. To leave those out, write:
 
 ```text query
 has:type -type:image
@@ -98,7 +108,7 @@ A field with several values, such as `tag`, matches when any of them matches.
 
 ## Mistakes and corrections
 
-An invalid query is never guessed at and run. You get the position of the mistake, an explanation and often a correction:
+Rawbyte never guesses what an invalid query means, and does not run it. You get the position of the mistake, an explanation and often a correction:
 
 | Mistake                      | Correction         | Why                               |
 | ---------------------------- | ------------------ | --------------------------------- |

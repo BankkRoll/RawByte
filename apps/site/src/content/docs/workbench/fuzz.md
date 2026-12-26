@@ -6,15 +6,25 @@ order: 5
 group: Test by hand
 ---
 
-Fuzzing means sending many variations of one request to find inputs that are handled differently. Fuzz builds the variations, keeps to your limits and groups the answers, so that you look at a few groups instead of thousands of rows.
+Fuzz sends many variations of one request to find inputs that are handled differently. It keeps to your limits and groups the answers, so that you look at a few groups instead of thousands of rows.
 
 ## Set up a run
 
-1. Select a request and press `Ctrl+I`, or `Cmd+I` on macOS.
-2. **Mark positions**, by hand or by type, such as every JSON value or every path segment. Each position has a number and a color.
-3. **Choose values** for each position: a list, a range, dates, a generator, words learned from the target, or a script.
-4. **Add transforms**, for example URL encoding or a signature.
-5. **Choose a mode**:
+:::steps
+
+### Take a request
+
+Select it and press [[Mod+I]].
+
+### Mark positions
+
+Mark them by hand or by type, such as every JSON value or every path segment. Each position has a number and a color.
+
+### Choose values
+
+Give each position a list, a range, dates, a generator, words learned from the target, or a script. Add transforms if you need them, for example URL encoding or a signature.
+
+### Choose a mode
 
 | Mode        | With two positions                                          |
 | ----------- | ----------------------------------------------------------- |
@@ -24,15 +34,18 @@ Fuzzing means sending many variations of one request to find inputs that are han
 | Combination | Every value with every other                                |
 | Race        | The same request several times at the same moment           |
 
-6. **Look at the preview.** It shows the first 20 requests, their total number and the expected time.
+### Look at the preview
 
-Combinations grow fast. Three positions with 100 values each make 1,000,000 requests. At the default of 5 per second for one host, that takes more than two days. Rawbyte warns you about large numbers.
+It shows the first 20 requests, their total number and the expected time.
+
+:::
+
+Combinations grow fast. Three positions with 100 values each make 1,000,000 requests, which take more than two days at the default of 5 per second for one host. Rawbyte warns you about large numbers.
 
 ## Calibrate, then start
 
-Choose **Calibrate** first. Fuzz sends a few normal and a few random values to learn what an ordinary answer looks like. This matters for servers that answer every address with status 200.
-
-Then choose **Start fuzzing**. You can pause and resume at any time. A resumed run neither repeats nor skips a value.
+1. Choose **Calibrate**. Fuzz sends a few normal and a few random values to learn what an ordinary answer looks like. This matters for servers that answer every address with status 200.
+2. Choose **Start fuzzing**. You can pause and resume at any time. A resumed run neither repeats nor skips a value.
 
 ## Read the results
 
@@ -46,9 +59,16 @@ You can also:
 
 An unusual answer is a [lead](/docs/concepts/evidence-and-findings/), not a finding.
 
-## It stops before it does harm
+## When a run stops by itself
 
-A run pauses when errors increase, when the target answers with rate limits, when an account may be locked, or when answers become slow. The message names the rule that caused it. The limits of the scope apply in any case, and a program can ban fuzzing completely.
+A run pauses when:
+
+- errors increase
+- the target answers with rate limits
+- an account may be locked
+- answers become slow
+
+The message names the rule that caused it. The limits of the scope apply in any case, and a program can ban fuzzing completely.
 
 If a session expires, Fuzz refreshes it and repeats the value, so that an expired session does not look like a result.
 

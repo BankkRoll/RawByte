@@ -9,7 +9,7 @@ nav: Scanner
 
 The scanner looks for known kinds of weaknesses, and the crawler finds pages to test. Both work inside the scope and a budget that you set.
 
-## Four kinds of work
+## Choose the kind of work
 
 | Kind              | Sends traffic | What it does                                                              |
 | ----------------- | ------------- | ------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ The scanner looks for known kinds of weaknesses, and the crawler finds pages to 
 | Crawler           | Yes           | Follows links, forms and scripts in a real browser                        |
 | Content discovery | Yes           | Looks for paths, parameters, hosts and backup files that nothing links to |
 
-Passive checks are a safe start. They can also run while you browse.
+Start with passive checks. They can also run while you browse.
 
 The checks come from [packs](/docs/packs/overview/). The six official ones contain 145.
 
@@ -33,13 +33,13 @@ The checks come from [packs](/docs/packs/overview/). The six official ones conta
 
 You see the current check, the requests used, the rate, what was skipped and how much is left. **Pause scan** finishes the current safe step first. **Stop scan** ends at once. Both keep the results.
 
-## Policies
+## Reuse your choices
 
 A **scan policy** is a readable file. It lists the checks, their strength, the highest risk level, the request budget and the parameters to leave alone. You can share it and keep it in version control.
 
 A check with high risk always asks you, whatever the policy says.
 
-## Scans with a login
+## Scan behind a login
 
 The scan checks the login while it runs, and stops when it fails. Otherwise it would test the login page a thousand times and report that all is well.
 
@@ -51,14 +51,20 @@ You can also scan one step inside a [flow](/docs/workbench/flows/). Rawbyte repe
 
 Each candidate shows the check, the exact requests, the confidence, and why the check reported it. It is a lead. The scanner never confirms its own result.
 
-- **It is real:** reproduce it, and continue in [Findings](/docs/workbench/findings/).
-- **It is wrong:** mark it as a false positive. Choose where that applies, give a reason and, if you want, an end date. You can undo it.
+:::facts
+
+- **It is real** Reproduce it, and continue in [Findings](/docs/workbench/findings/)
+- **It is wrong** Mark it as a false positive. Choose where that applies, give a reason and, if you want, an end date. You can undo it
+
+:::
 
 ## What a scan cannot tell you
 
 A clean scan means that the chosen checks found nothing on the pages they reached. It says little about access rules and business logic. The [coverage board](/docs/workbench/coverage/) shows what was not tested.
 
-To run scans in a build pipeline, see [Scan in CI](/docs/guides/scan-in-ci/).
+## Scan in a build pipeline
+
+[Scan in CI](/docs/guides/scan-in-ci/) shows the setup.
 
 ## When something goes wrong
 

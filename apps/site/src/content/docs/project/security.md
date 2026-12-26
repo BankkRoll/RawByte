@@ -5,10 +5,10 @@ section: Project
 order: 3
 ---
 
-This page explains how to report a weakness in Rawbyte itself. For problems that you found in other systems, contact their owners.
-
 > [!WARNING]
-> Report privately at https://github.com/BankkRoll/RawByte/security/advisories/new. Do not open a public issue, and do not include real target data or working credentials.
+> Report a weakness in Rawbyte privately at https://github.com/BankkRoll/RawByte/security/advisories/new. Do not open a public issue, and do not include real target data or working credentials.
+
+For problems that you found in other systems, contact their owners.
 
 ## What to include
 
@@ -16,6 +16,8 @@ This page explains how to report a weakness in Rawbyte itself. For problems that
 - what an attacker needs, and what they gain
 - steps to reproduce it with a test target
 - whether anyone else knows about it
+
+If you can, [update](/docs/start/updates/) first. The latest release receives security fixes.
 
 ## What happens next
 
@@ -29,6 +31,10 @@ This page explains how to report a weakness in Rawbyte itself. For problems that
 
 These are goals of a small project, not guarantees. If one cannot be met, you are told why and get a new date. You are credited unless you prefer not to be.
 
+## Testing Rawbyte in good faith
+
+The project takes no action against people who test their own copy, avoid harm to others, and allow reasonable time for a fix before they publish.
+
 ## Most wanted
 
 - traffic that leaves the confirmed scope, or goes on after Stop
@@ -41,12 +47,12 @@ These are goals of a small project, not guarantees. If one cannot be met, you ar
 
 ## Known limits
 
-A program that runs as you with debugging rights, an administrator, or a compromised system can get around local protection. Raw recorded traffic contains live secrets by design. The [known limits of the gate](/docs/concepts/scope-and-gate/#known-limits) are listed separately. A local program that uses the capture listener counts as your browser, by design. Weaknesses in the practice labs are there on purpose.
+:::facts
 
-## Testing Rawbyte in good faith
+- **Your own system** A program that runs as you with debugging rights, an administrator, or a compromised system can get around local protection
+- **Raw traffic** It contains live secrets by design
+- **The gate** Its [known limits](/docs/concepts/scope-and-gate/#known-limits) are listed separately
+- **The capture listener** A local program that uses it counts as your browser, by design
+- **The practice labs** Their weaknesses are there on purpose
 
-The project takes no action against people who test their own copy, avoid harm to others, and allow reasonable time for a fix before they publish.
-
-## Supported versions
-
-The latest release receives security fixes. [Update](/docs/start/updates/) to it before you report a problem, if you can.
+:::

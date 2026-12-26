@@ -18,7 +18,7 @@ order: 3
 
 ## Download the installer
 
-Open the [latest release](https://github.com/BankkRoll/RawByte/releases/latest) and take the Windows installer for your processor.
+Open the [latest release](https://github.com/BankkRoll/RawByte/releases) and take the Windows installer for your processor.
 
 ## Check it before you open it
 

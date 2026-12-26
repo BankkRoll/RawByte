@@ -6,7 +6,7 @@ order: 11
 nav: Uninstall
 ---
 
-Removing the app is quick. Your data stays until you decide otherwise, because a project can be the only evidence of a test. This page explains each decision.
+Removing the app is quick. Your data stays until you decide otherwise, because a project can be the only evidence of a test.
 
 ## Before you uninstall
 
@@ -17,7 +17,7 @@ Removing the app is quick. Your data stays until you decide otherwise, because a
 
 ## Windows
 
-Open **Settings**, then **Apps**, then **Installed apps**. Find Rawbyte and choose **Uninstall**. The program is removed, and the uninstaller lists what else it found. Nothing is ticked, so without a choice all of it stays:
+Open **Settings**, **Apps**, **Installed apps**, find Rawbyte and choose **Uninstall**. The program is removed, and the uninstaller lists what else it found. Nothing is ticked, so without a choice all of it stays:
 
 | Choice                            | What is deleted                                                             | What you lose                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -33,31 +33,45 @@ The uninstaller does not touch projects in other folders. At the end it tells yo
 
 ## macOS and Linux
 
-On these systems nothing of Rawbyte runs when the app is removed. Delete the data in Rawbyte first, as far as you want to:
+On these systems nothing of Rawbyte runs when the app is removed, so delete the data in Rawbyte first, as far as you want to.
 
-1. Remove the certificate under **Settings**, then **Proxy**. Rawbyte looks into the store and confirms that it is gone.
-2. Delete the stored identities and the API keys of AI providers. This removes them from the keychain.
-3. Delete the projects that you no longer need, for good.
+::::steps
 
-Then remove the app:
+### Remove the certificate
 
-- **macOS:** move Rawbyte from **Applications** to the Trash. If you used Homebrew, uninstall it there.
-- **Ubuntu and Debian:** run `sudo apt remove` with the name of the package.
-- **Fedora:** run `sudo dnf remove` with the name of the package.
-- **Flatpak:** run `flatpak uninstall` with the name of the app.
-- **AppImage:** delete the file.
+Open **Settings**, **Proxy** and remove it. Rawbyte looks into the store and confirms that it is gone.
 
-Settings and projects stay in your account. Delete their folders by hand if you do not plan to come back.
+### Delete the passwords and keys
+
+Delete the stored identities and the API keys of AI providers. This removes them from the keychain.
+
+### Delete projects
+
+Delete those that you no longer need. They are gone for good.
+
+### Remove the app
+
+| Installed as        | How to remove it                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| macOS app           | Move Rawbyte from **Applications** to the Trash. If you used Homebrew, uninstall it there |
+| DEB, Ubuntu, Debian | Run `sudo apt remove` with the name of the package                                        |
+| RPM, Fedora         | Run `sudo dnf remove` with the name of the package                                        |
+| Flatpak             | Run `flatpak uninstall` with the name of the app                                          |
+| AppImage            | Delete the file                                                                           |
+
+::::
+
+Settings and projects stay in your account. If you do not plan to come back, delete their folders by hand.
 
 ## Where the data is
 
-Projects are in the folder `Rawbyte` in your home folder, unless you chose another place. Settings are in folders with the name `io.github.bankkroll.rawbyte`:
+Projects are in the folder `Rawbyte` in your home folder, unless you chose another place. Settings and engine data, such as confirmed scopes and logs, are in folders with the name `io.github.bankkroll.rawbyte`:
 
-| System  | Settings                        | Engine data, such as confirmed scopes and logs |
-| ------- | ------------------------------- | ---------------------------------------------- |
-| Windows | `%APPDATA%`                     | `%LOCALAPPDATA%`                               |
-| macOS   | `~/Library/Application Support` | The same folder                                |
-| Linux   | `~/.config`                     | `~/.local/share`                               |
+| System  | Settings                        | Engine data      |
+| ------- | ------------------------------- | ---------------- |
+| Windows | `%APPDATA%`                     | `%LOCALAPPDATA%` |
+| macOS   | `~/Library/Application Support` | The same folder  |
+| Linux   | `~/.config`                     | `~/.local/share` |
 
 > [!WARNING]
 > A project contains live passwords and private traffic. Do not leave an old one lying around.
@@ -72,7 +86,9 @@ Projects are in the folder `Rawbyte` in your home folder, unless you chose anoth
 
 The system may still point to a proxy that no longer runs. Open the network settings, find the proxy, and turn it off:
 
-- **Windows:** **Settings**, **Network & internet**, **Proxy**
-- **macOS:** **System Settings**, **Network**, your connection, **Details**, **Proxies**
-- **GNOME:** **Settings**, **Network**, **Network Proxy**
-- **KDE:** **System Settings**, **Proxy**
+| System  | Where                                                                       |
+| ------- | --------------------------------------------------------------------------- |
+| Windows | **Settings**, **Network & internet**, **Proxy**                             |
+| macOS   | **System Settings**, **Network**, your connection, **Details**, **Proxies** |
+| GNOME   | **Settings**, **Network**, **Network Proxy**                                |
+| KDE     | **System Settings**, **Proxy**                                              |

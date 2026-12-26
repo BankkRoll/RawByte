@@ -5,7 +5,7 @@ section: Guides
 order: 6
 ---
 
-Caido and Rawbyte share many ideas: a query language, visual workflows and an engine that can run elsewhere. This guide shows where to find things, how queries differ, and what to set up again.
+Caido and Rawbyte share many ideas: a query language, visual workflows and an engine that can run elsewhere. The biggest difference is the [scope](/docs/workbench/scope/). It is more than a filter on the history: Replay, Fuzz, scans and agents cannot leave it.
 
 ## Where things are
 
@@ -24,11 +24,11 @@ Caido and Rawbyte share many ideas: a query language, visual workflows and an en
 | Plugins               | [Packs](/docs/packs/overview/) and [scripts](/docs/workbench/scripts/)                                                     |
 | Remote instance       | [Remote engine](/docs/workbench/remote-engine/), controlled from the desktop app                                           |
 
-Under **Settings**, then **Shortcuts**, a Caido preset is available.
+To keep your shortcuts, choose the Caido preset under **Settings**, **Shortcuts**.
 
 ## From HTTPQL to Rawbyte queries
 
-Both languages compare fields with values. The first column is HTTPQL, and the second is the Rawbyte query. Rawbyte uses short operators in place of words:
+Rawbyte uses short operators in place of words:
 
 | HTTPQL                          | Query                  |
 | ------------------------------- | ---------------------- |
@@ -39,20 +39,24 @@ Both languages compare fields with values. The first column is HTTPQL, and the s
 | `req.query.cont:"debug"`        | `query~debug`          |
 | `req.path.regex:"v[0-9]+"`      | `path=/v[0-9]+/`       |
 
-Terms next to each other mean **and**. Write `or` between two terms, and use parentheses to group them. [Query language](/docs/reference/query-language/) has the whole syntax, and the query bar suggests fields while you type.
+Terms next to each other mean **and**. Write `or` between two terms, and use parentheses to group them. The query bar suggests fields while you type, and [Query language](/docs/reference/query-language/) has the whole syntax.
 
 ## Import your traffic
 
-Choose **Import** in an open project. Rawbyte reads HAR, cURL, raw HTTP, Postman collections and Burp XML. Export from Caido in one of these formats, or copy single requests as cURL.
+1. Export from Caido as HAR, raw HTTP, a Postman collection or Burp XML, or copy single requests as cURL.
+2. Choose **Import** in an open project.
 
 Imported traffic is untrusted data. It has its own source, and nothing in it runs.
 
 ## What works differently
 
-- **The scope blocks.** It is more than a filter on the history. Replay, Fuzz, scans and agents cannot leave it.
-- **The interface is a desktop app.** There is no web interface to open in a browser, also for a remote engine.
-- **Findings have states.** A result starts as a lead and needs a clean replay before a person can confirm it.
-- **There is no paid plan.** Nothing depends on an account or a license key.
+:::facts
+
+- **Desktop app only** There is no web interface to open in a browser, also for a remote engine
+- **Findings have states** A result starts as a lead and needs a clean replay before a person can confirm it
+- **No paid plan** Nothing depends on an account or a license key
+
+:::
 
 ## What does not transfer
 
@@ -60,4 +64,6 @@ Imported traffic is untrusted data. It has its own source, and nothing in it run
 - Scope presets, which you enter again as [scope rules](/docs/reference/scope-rules/)
 - The certificate. Rawbyte creates its own. Remove Caido's where you no longer need it
 
-You can run both for a while. Give their proxies different ports, or set one as the upstream proxy of the other.
+## Use both for a while
+
+Give their proxies different ports, or set one as the upstream proxy of the other.

@@ -9,6 +9,8 @@
   --header-height: 3rem;
   /* Everything that stays at the top of the window while a page scrolls. */
   --sticky-top: var(--header-height);
+  /* How much of the notice is still in the window. A script keeps it up to date. */
+  --notice-visible: 0px;
 }
 
 @media (width >= 48rem) {

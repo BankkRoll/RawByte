@@ -1,22 +1,50 @@
 {
   "traffic": {
-    "width": 1240,
-    "height": 830
+    "width": 730,
+    "height": 690,
+    "phone": {
+      "width": 345,
+      "height": 630
+    }
   },
   "details": {
-    "width": 1240,
-    "height": 930
+    "width": 730,
+    "height": 430,
+    "phone": {
+      "width": 345,
+      "height": 768
+    }
   },
   "decoder": {
-    "width": 1240,
-    "height": 570
+    "width": 730,
+    "height": 490,
+    "phone": {
+      "width": 345,
+      "height": 360
+    }
   },
   "agent": {
-    "width": 880,
-    "height": 790
+    "width": 730,
+    "height": 752,
+    "phone": {
+      "width": 345,
+      "height": 844
+    }
   },
   "welcome": {
-    "width": 1120,
-    "height": 600
+    "width": 690,
+    "height": 520,
+    "phone": {
+      "width": 345,
+      "height": 700
+    }
+  },
+  "overview": {
+    "width": 864,
+    "height": 750,
+    "phone": {
+      "width": 345,
+      "height": 630
+    }
   }
 }

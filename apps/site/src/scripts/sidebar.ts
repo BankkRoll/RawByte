@@ -2,7 +2,8 @@
 
 const WIDE = matchMedia("(width >= 60rem)")
 /** Everything around the panel, which cannot be reached while it is open. */
-const AROUND = ".skip, .header, .docs-bar, .docs > main, .contents, .footer"
+const AROUND =
+  ".skip, .notice, .header, .docs-bar, .docs > main, .contents, .footer"
 
 /** Connects the sidebar of a documentation page. */
 export function startSidebar(): void {

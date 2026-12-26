@@ -5,7 +5,9 @@ section: Guides
 order: 11
 ---
 
-Look for the message or the symptom that you see. Each row names the usual cause and what to do about it.
+Type a word of the message or the symptom into the filter. Each row names the usual cause and the fix.
+
+:::filter problems
 
 ## Nothing appears in Traffic
 
@@ -26,8 +28,6 @@ Look for the message or the symptom that you see. Each row names the usual cause
 | One app fails, all others work | The app pins its certificate                      | See [apps that pin](/docs/guides/capture-sources/#apps-that-pin-their-certificate) |
 | It worked before               | The certificate was replaced or removed           | Install it again, and remove the old one                                           |
 
-Never click through a warning in your everyday browser to make a test work.
-
 ## Nothing is sent
 
 | What you see                                       | Cause                                                           | Fix                                                                               |
@@ -42,11 +42,11 @@ Never click through a warning in your everyday browser to make a test work.
 
 ## A row has no content
 
-| What you see                               | Cause                                                            | Fix                                             |
-| ------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------- |
-| Only host, port, time and size             | You opened a host outside the scope. Its traffic stays encrypted | Add the host to the scope, if you may test it   |
-| A request without a path                   | The path is outside the scope, on a host in the scope            | Check the rule with **Test a URL**              |
-| No row at all for a site outside the scope | Recording of these rows is off                                   | Turn it on under **Settings**, then **Privacy** |
+| What you see                               | Cause                                                            | Fix                                           |
+| ------------------------------------------ | ---------------------------------------------------------------- | --------------------------------------------- |
+| Only host, port, time and size             | You opened a host outside the scope. Its traffic stays encrypted | Add the host to the scope, if you may test it |
+| A request without a path                   | The path is outside the scope, on a host in the scope            | Check the rule with **Test a URL**            |
+| No row at all for a site outside the scope | Recording of these rows is off                                   | Turn it on under **Settings**, **Privacy**    |
 
 ## The answer is not what you expect
 
@@ -60,34 +60,39 @@ Never click through a warning in your everyday browser to make a test work.
 
 ## The app or a project does not open
 
-If Windows or macOS refuses to open the app, see [Install on Windows](/docs/start/install-windows/) or [Install on macOS](/docs/start/install-macos/).
+| What you see                             | Cause                                  | Fix                                                                                                      |
+| ---------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Windows or macOS refuses to open the app | The system does not know the publisher | See [Install on Windows](/docs/start/install-windows/) or [Install on macOS](/docs/start/install-macos/) |
+| The project is already open              | Another window or engine uses it       | Close it there first                                                                                     |
+| The project has a newer format           | It was opened with a newer Rawbyte     | [Update](/docs/start/updates/) this computer                                                             |
+| The keychain is locked or missing        | The system keychain is not available   | Unlock it. On Linux, start GNOME Keyring or KWallet                                                      |
+| **Low storage**                          | The disk is almost full                | Choose what to delete, or move the project                                                               |
+| Rawbyte closed during a test             | A crash                                | Open it again. It restores the project and says what it recovered                                        |
 
-| What you see                      | Cause                                | Fix                                                               |
-| --------------------------------- | ------------------------------------ | ----------------------------------------------------------------- |
-| The project is already open       | Another window or engine uses it     | Close it there first                                              |
-| The project has a newer format    | It was opened with a newer Rawbyte   | [Update](/docs/start/updates/) this computer                      |
-| The keychain is locked or missing | The system keychain is not available | Unlock it. On Linux, start GNOME Keyring or KWallet               |
-| **Low storage**                   | The disk is almost full              | Choose what to delete, or move the project                        |
-| Rawbyte closed during a test      | A crash                              | Open it again. It restores the project and says what it recovered |
+:::
+
+> [!WARNING]
+> Never click through a certificate warning in your everyday browser to make a test work.
 
 ## Everything is slow
 
-- Narrow a search with `host:` or `since:` before you search in bodies.
-- A regular expression on bodies has to read each candidate. Add another condition.
-- Group similar requests, and clean up traffic that you no longer need.
-- Check **Jobs** in the bottom bar. A scan may be running.
+- **Search less.** Narrow a search with `host:` or `since:` before you search in bodies.
+- **Help a regular expression.** On bodies it has to read each candidate. Add another condition.
+- **Reduce the table.** Group similar requests, and clean up traffic that you no longer need.
+- **Look for a running scan** under **Jobs** in the bottom bar.
 
 ## The agent does not work
 
-[Connect an AI provider](/docs/guides/connect-ai/) covers connections, refusals and budgets. [Connect an MCP client](/docs/guides/connect-an-mcp-client/) covers outside clients.
+- [Connect an AI provider](/docs/guides/connect-ai/#when-something-goes-wrong) covers connections, refusals and budgets.
+- [Connect an MCP client](/docs/guides/connect-an-mcp-client/#when-something-goes-wrong) covers outside clients.
 
 ## Get help
 
-1. Look into the local log. **Settings**, then **Advanced**, has the logs and the diagnostics.
-2. Create a diagnostic bundle there. Rawbyte lists each file and field before it creates the bundle, removes known secrets, and never uploads it.
+1. Look into the local log under **Settings**, **Advanced**.
+2. Create a diagnostic bundle in the same place. Rawbyte lists each file and field before it creates the bundle, removes known secrets, and never uploads it.
 3. [Open an issue](https://github.com/BankkRoll/RawByte/issues/new/choose) with your version, your system, the exact steps and the exact message.
 
 > [!WARNING]
 > Issues are public. Never add client names, captured traffic, tokens or personal data. Rebuild the problem with a [practice lab](/docs/project/practice-labs/) or an invented example.
 
-If you found a weakness in Rawbyte itself, [report it privately](/docs/project/security/).
+A weakness in Rawbyte itself does not belong there either. [Report it privately](/docs/project/security/).

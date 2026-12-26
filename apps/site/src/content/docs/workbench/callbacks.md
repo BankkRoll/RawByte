@@ -10,14 +10,29 @@ Some weaknesses give no visible answer. The server fetches an address or sends a
 
 ## Before you start
 
-You need a listener with a public address. The Rawbyte project runs none, so that the data of your targets stays with you. [Host a callback listener](/docs/guides/self-host-callbacks/) explains the setup. Rawbyte also works with compatible listeners of others, and tells you who can see the events there.
+You need a listener with a public address. [Host a callback listener](/docs/guides/self-host-callbacks/) has the setup. The Rawbyte project runs none, so that the data of your targets stays with you.
+
+Rawbyte also works with compatible listeners of others, and tells you who can see the events there.
 
 Choose **Test listener** to check that DNS, HTTP, HTTPS and SMTP arrive.
 
 ## Find a hidden contact
 
-1. Choose **Create marker**. Rawbyte creates a unique address that nobody can guess.
-2. Put it into a request, for example where the app expects the address of a picture:
+:::diagram callbacks
+
+The way of a marker from the request to its event.
+
+:::
+
+:::steps
+
+### Create a marker
+
+Choose **Create marker**. Rawbyte creates a unique address that nobody can guess.
+
+### Put it into a request
+
+Use a place where the app expects an address, such as the one of a picture:
 
 ```http
 POST /api/avatar HTTP/1.1
@@ -27,10 +42,13 @@ Content-Type: application/json
 {"image": "{{callback.url}}"}
 ```
 
-3. Send the request.
-4. Look at the events. If the target contacted the address, the event names the exact request, time and identity.
-
 With `{{callback.url}}`, each request gets its own marker automatically. This also works in Fuzz, flows and packs.
+
+### Send it and look at the events
+
+If the target contacted the address, the event names the exact request, time and identity.
+
+:::
 
 ## Read an event
 
@@ -43,15 +61,17 @@ With `{{callback.url}}`, each request gets its own marker automatically. This al
 
 Late events find their project after a restart, as long as the listener keeps them.
 
-You can set a fixed response for a marker, for example a redirect, to see how the target reacts. Only safe, fixed answers are possible.
-
-## Not every contact is proof
-
-Mail filters, link previews and security products open links by themselves. Rawbyte labels the ones it knows, and does not delete their events. For the others, compare the source address with those of the target.
+## Prove it
 
 Proof of server-side request forgery has three parts: the contact came from the target's own server, your request caused it, and it works again.
 
+Not every contact is proof. Mail filters, link previews and security products open links by themselves. Rawbyte labels the ones it knows, and does not delete their events. For the others, compare the source address with those of the target.
+
 Events without a known marker stay in a separate view. They never become a finding automatically.
+
+## Answer the target
+
+You can set a fixed response for a marker, for example a redirect, to see how the target reacts. Only safe, fixed answers are possible.
 
 ## Scope
 

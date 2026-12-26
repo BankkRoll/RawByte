@@ -6,9 +6,9 @@ order: 4
 group: Record
 ---
 
-A traffic rule changes messages automatically while they pass. Use one to add a header everywhere, to answer a request yourself, or to see how an app behaves on a slow line.
+A traffic rule changes messages while they pass. Use one to add a header everywhere, to answer a request yourself, or to see how an app behaves on a slow line.
 
-Do not confuse them with [scope rules](/docs/reference/scope-rules/). Scope rules decide whether a connection may happen at all. A traffic rule can never open the scope.
+[Scope rules](/docs/reference/scope-rules/) are something else: they decide whether a connection may happen at all. A traffic rule can never open the scope.
 
 ## Create a rule
 
@@ -21,13 +21,15 @@ Do not confuse them with [scope rules](/docs/reference/scope-rules/). Scope rule
 
 ## When: the condition
 
-A rule matches with a query. It sees one message at a time, so fields about reviews or the project, such as `tag` and `finding`, are not available, and neither are `sort` and `limit`.
+A query decides which messages match:
 
 | Query                                       | Area  | Matches                                     |
 | ------------------------------------------- | ----- | ------------------------------------------- |
 | `host:api.example.com method:POST`          | Rules | Every POST to one host                      |
 | `path=/^\/api\/v[0-9]+\// or path~internal` | Rules | Every version of an API, and internal paths |
 | `request.type:json -has:auth`               | Rules | JSON requests without credentials           |
+
+A rule sees one message at a time. Fields about reviews or the project, such as `tag` and `finding`, do not work here, and neither do `sort` and `limit`.
 
 ## Then: the action
 
@@ -44,10 +46,14 @@ A mapped folder cannot lead to files outside it. A mock is marked in the history
 
 ## Examples
 
-- **Test a new script without a deployment.** Map `/static/app.js` to a file on your computer.
-- **See an error page.** Mock the answer of one endpoint with status 500.
-- **Find features that are switched off.** Replace `"beta":false` with `"beta":true` in a response. This changes only what the browser sees. The server still has to allow the action.
-- **Avoid old pages.** Remove cache headers for one host.
+| Goal                                   | What the rule does                                      |
+| -------------------------------------- | ------------------------------------------------------- |
+| Test a new script without deploying it | Map `/static/app.js` to a file on your computer         |
+| See an error page                      | Mock the answer of one endpoint with status 500         |
+| Find features that are switched off    | Replace `"beta":false` with `"beta":true` in a response |
+| Avoid old pages                        | Remove cache headers for one host                       |
+
+A changed response changes only what the browser sees. The server still has to allow the action.
 
 ## Order and conflicts
 
@@ -55,13 +61,17 @@ Rules run from top to bottom. Drag a rule to move it, and put related rules into
 
 ## Stay in control
 
-- Every changed message names the rules that changed it. Search with `rule:` to find them later.
-- The bottom bar shows the time left for a temporary rule. An end time saves you from a forgotten rule that falsifies tests next month.
-- An agent can draft a rule. Only a person turns it on.
+:::facts
+
+- **On every message** A changed message names the rules that changed it. Search with `rule:` to find them later
+- **End time** The bottom bar shows the time left. It saves you from a forgotten rule that falsifies tests next month
+- **Agents** An agent can draft a rule. Only a person turns it on
+
+:::
 
 ## Share rules
 
-Choose **Export rules** to save them as a text file, and **Import rules** to load one. Imported rules are off until you have reviewed them.
+**Export rules** saves them as a text file, and **Import rules** loads one. Imported rules are off until you have reviewed them.
 
 ## Save what passes
 

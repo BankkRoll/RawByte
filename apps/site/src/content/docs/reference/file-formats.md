@@ -5,7 +5,7 @@ section: Reference
 order: 10
 ---
 
-Everything that you create in Rawbyte can leave it again, in documented formats. This page gives an overview of the files, and the rules that all of them follow.
+Everything that you create in Rawbyte can leave it again, in documented formats.
 
 ## The files
 
@@ -25,12 +25,27 @@ Everything that you create in Rawbyte can leave it again, in documented formats.
 > [!WARNING]
 > Project folders, bundles with secrets and evidence files contain exact traffic. Do not put them into a repository.
 
+## Formats of other tools
+
+| Direction           | Formats                                 |
+| ------------------- | --------------------------------------- |
+| Traffic in and out  | HAR, cURL, raw HTTP, Postman, Burp XML  |
+| API descriptions in | OpenAPI, GraphQL schema, `.proto` files |
+| Reports out         | Markdown, HTML, PDF, SARIF, JSON        |
+| Scan results out    | SARIF, JUnit, JSON, JSON Lines          |
+| Map out             | JSON, GraphML, image                    |
+| Bill of materials   | CycloneDX, SPDX                         |
+
 ## Rules for text files
 
-- **A version number.** Each file names the version of its format. Rawbyte does not overwrite a file of a version that it does not know.
-- **A stable order.** Fields are always written in the same order, so that a comparison shows only real changes.
-- **Unknown fields stay.** If a newer Rawbyte added a field, an older one keeps it when it saves the file.
-- **No secrets.** Text files contain labels, such as `{{admin.token}}`, and never the value.
+:::facts
+
+- **Version number** Each file names the version of its format. Rawbyte does not overwrite a file of a version that it does not know
+- **Stable order** Fields are always written in the same order, so that a comparison shows only real changes
+- **Unknown fields** Stay. If a newer Rawbyte added a field, an older one keeps it when it saves the file
+- **No secrets** Text files contain labels, such as `{{admin.token}}`, and never the value
+
+:::
 
 ## What a method file contains
 
@@ -49,22 +64,11 @@ Copy an existing method to write your own. Rawbyte checks that no part is missin
 
 ## Import files from others
 
-Every file from outside is untrusted. Rawbyte checks its size and structure first, inside the sandbox. Then:
+Every file from outside is untrusted. Rawbyte checks its size and structure first, inside the sandbox. A double-click on the file starts the same checks, and a file name that looks like one of Rawbyte's does not make it safe.
 
-- rules, flows and scripts are off until you have reviewed them
-- a pack needs a valid signature and your approval of its permissions
-- a method is marked as not reviewed
-- a scope file is only a suggestion that you confirm entry by entry
-
-A file name that looks like one of Rawbyte's does not make a file safe. Opening it with a double-click starts the same checks.
-
-## Formats of other tools
-
-| Direction           | Formats                                 |
-| ------------------- | --------------------------------------- |
-| Traffic in and out  | HAR, cURL, raw HTTP, Postman, Burp XML  |
-| API descriptions in | OpenAPI, GraphQL schema, `.proto` files |
-| Reports out         | Markdown, HTML, PDF, SARIF, JSON        |
-| Scan results out    | SARIF, JUnit, JSON, JSON Lines          |
-| Map out             | JSON, GraphML, image                    |
-| Bill of materials   | CycloneDX, SPDX                         |
+| Imported                 | What happens                                                 |
+| ------------------------ | ------------------------------------------------------------ |
+| Rules, flows and scripts | Are off until you have reviewed them                         |
+| Pack                     | Needs a valid signature and your approval of its permissions |
+| Method                   | Is marked as not reviewed                                    |
+| Scope file               | Is only a suggestion that you confirm entry by entry         |

@@ -17,11 +17,11 @@ The command line runs the same commands as the app, without a window. Use it on 
 - list, reproduce and export findings
 - compare a scan with a baseline
 
-Everything uses the same [query language](/docs/reference/query-language/) and the same names as elsewhere. Areas that need a picture, such as the graph of the map, exist only in the app.
+It uses the same [query language](/docs/reference/query-language/) and the same names as the app. Areas that need a picture, such as the graph of the map, exist only in the app.
 
 The built-in help lists each command with its options and examples. Manual pages and completion for PowerShell, bash, zsh and fish come with it.
 
-## Output
+## Read the output
 
 | Format     | For                                                  |
 | ---------- | ---------------------------------------------------- |
@@ -29,21 +29,38 @@ The built-in help lists each command with its options and examples. Manual pages
 | JSON       | Programs that read one result                        |
 | JSON Lines | Programs that read results as they arrive            |
 
-[File formats](/docs/reference/file-formats/) lists the files that it reads and writes. The JSON has a version number, so a new release does not break your script without notice. Results go to standard output and messages to standard error. The exit code tells a script if the command worked, and if a scan found something new.
+:::facts
+
+- **Streams** Results go to standard output and messages to standard error
+- **Exit code** Tells a script if the command worked, and if a scan found something new
+- **Version** The JSON has a version number, so a new release does not break your script without notice
+
+:::
+
+[File formats](/docs/reference/file-formats/) lists the files that it reads and writes.
 
 ## Permissions
 
 The command line is not a way around the rules. The scope applies, and so do limits and **Stop**.
 
-In a terminal, Rawbyte can ask you, except about [changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask). Those are asked in the app. In a pipeline there is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`. No policy can widen the scope, raise a limit or delete data for good.
+:::facts
 
-## Secrets
+- **In a terminal** Rawbyte can ask you. It asks about [changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask) in the app instead
+- **In a pipeline** There is nobody to ask, so an **approval policy** has to name what is allowed. Everything else is refused at once with the error `approval_required`
 
-Never write a password or a token as an argument. Other users of the machine can see arguments, and shells keep them in a history file. Pass a secret through standard input, or let Rawbyte read it from the keychain.
+:::
 
-## Safe repeats
+No policy can widen the scope, raise a limit or delete data for good.
 
-If a connection breaks, you may not know whether a request was sent. Errors say so in the field `sent`, and `retry` says whether a repeat is safe. [Permissions and commands](/docs/reference/permissions-and-commands/#error-codes) lists all codes.
+## Pass a secret
+
+Pass it through standard input, or let Rawbyte read it from the keychain.
+
+Never write a password or a token as an argument. Other users of the machine can see arguments, and shells keep them in a history file.
+
+## Repeat safely
+
+If a connection breaks, you may not know whether a request was sent. The error says so in the field `sent`, and `retry` says whether a repeat is safe. [Permissions and commands](/docs/reference/permissions-and-commands/#error-codes) lists all codes.
 
 ## In CI
 

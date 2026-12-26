@@ -6,18 +6,18 @@ order: 4
 group: Test by hand
 ---
 
-The access matrix answers one question for many requests at once: who can reach this, and should they? You find it as a tab in **Identities**.
+The access matrix answers one question for many requests at once: who can reach this, and should they? It is a tab in **Identities**.
 
-## The grid
+## Read the grid
 
-Rows are requests, columns are identities, and each cell compares two things: the access you expect and the access that was observed.
+Rows are requests and columns are identities. Each cell compares the access that you expect with the access that was observed. An invented example:
 
 | Request           | Admin   | Member  | Other tenant          | No account |
 | ----------------- | ------- | ------- | --------------------- | ---------- |
 | Read order 1007   | Allowed | Allowed | **Allowed, mismatch** | Denied     |
 | Delete order 1007 | Allowed | Denied  | Denied                | Denied     |
 
-This table is an invented example. The mismatch in the first row is worth a closer look.
+The mismatch in the first row is worth a closer look.
 
 A cell says **Allowed**, **Denied**, **Different**, **Error**, **Unknown** or **Skipped**. "Different" means that the server answered, but with other content.
 
@@ -29,14 +29,19 @@ A cell says **Allowed**, **Denied**, **Different**, **Error**, **Unknown** or **
 4. Choose **Run access matrix**. Rows that may change data carry a mark and stay unchecked until you approve them.
 5. Show only the mismatches, and open each one.
 
-The details show both answers side by side, the differences that were ignored, the owner of the object and the result of the session check. Choose **Recheck** to repeat one cell.
+The details show both answers side by side, the differences that were ignored, the owner of the object and the result of the session check. **Recheck** repeats one cell.
 
 ## How it avoids false results
 
-- **Same status, different content.** A `200` with an empty list is not a leak. The matrix compares the content.
-- **Expired sessions.** A logged-out account looks like a refused one. Sessions are checked before and after, and cookies are never mixed between accounts.
-- **Noise.** Times and tokens change with every answer. They are ignored, and each ignored field is listed.
-- **Order of requests.** If one row deletes an object, the next cannot read it. Put rows that change data at the end, use test data, and add a flow that cleans up.
+:::facts
+
+- **Same status, different content** A `200` with an empty list is not a leak. The matrix compares the content
+- **Expired sessions** A logged-out account looks like a refused one. Sessions are checked before and after, and cookies are never mixed between accounts
+- **Noise** Times and tokens change with every answer. They are ignored, and each ignored field is listed
+
+:::
+
+The order of the rows is up to you. If one row deletes an object, the next cannot read it. Put rows that change data at the end, use test data, and add a flow that cleans up.
 
 Some data is public on purpose. Mark such a mismatch as accepted, with a reason, and it does not come back.
 
@@ -48,7 +53,7 @@ The matrix creates leads only. Each one contains the baseline, the tested answer
 
 ## Practice
 
-The `access` lab has two companies and several roles, and [Your first test](/docs/start/first-test/) uses the matrix step by step.
+[Your first test](/docs/start/first-test/) uses the matrix step by step. Its practice app, the `access` lab, has two companies and several roles.
 
 ## When something goes wrong
 

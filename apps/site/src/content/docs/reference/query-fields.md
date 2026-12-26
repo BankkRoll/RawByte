@@ -121,7 +121,7 @@ The tables use the field list of the source code.
 | Field               | Description                                            | Holds                     | Many | Sort | Areas                        |
 | ------------------- | ------------------------------------------------------ | ------------------------- | ---- | ---- | ---------------------------- |
 | `graphql.operation` | GraphQL operation name                                 | Text                      | Yes  | No   | Traffic, Map, Rules, Scanner |
-| `grpc.method`       | gRPC method, as package.Service/Method                 | Text                      | No   | Yes  | Traffic, Map, Rules, Scanner |
+| `grpc.method`       | gRPC method, as `package.Service/Method`               | Text                      | No   | Yes  | Traffic, Map, Rules, Scanner |
 | `ws.direction`      | Direction of a WebSocket message, seen from the client | One of `sent`, `received` | No   | Yes  | Traffic, Rules, Scanner      |
 | `event`             | Name of a server-sent event                            | Text                      | No   | Yes  | Traffic, Rules, Scanner      |
 

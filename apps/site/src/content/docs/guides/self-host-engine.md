@@ -5,42 +5,54 @@ section: Guides
 order: 8
 ---
 
-The engine is the part of Rawbyte that sends, records and stores. It can run on a server of yours while you control it from the desktop app. This guide sets one up. [Remote engine](/docs/workbench/remote-engine/) explains when it is worth it.
+The engine is the part of Rawbyte that sends, records and stores. It can run on a server of yours while you control it from the desktop app. [Remote engine](/docs/workbench/remote-engine/) explains when that is worth it.
 
-## What you need
+:::facts
 
-- a Linux server that only you, or your team, can manage
-- Docker, or the engine package from the [release page](https://github.com/BankkRoll/RawByte/releases/latest)
-- an encrypted disk, because projects contain live secrets
-- permission to test from the address of that server
+- **Server** Linux, managed only by you or your team
+- **Program** Docker, or the engine package from the [release page](https://github.com/BankkRoll/RawByte/releases)
+- **Disk** Encrypted, because projects contain live secrets
+- **Permission** You may test from the address of that server
 
-## 1. Install the engine
+:::
 
-Rawbyte publishes the engine as a package and as a container image, both with build provenance. Install it on the server. It runs without root rights and has no web page.
+::::steps
 
-[Verify](/docs/start/verify-a-download/) the file before you start it, just like the desktop app.
+## Install the engine
 
-## 2. Limit access
+Rawbyte publishes the engine as a package and as a container image, both with build provenance. [Verify](/docs/start/verify-a-download/) the file, just like the desktop app, then install it on the server.
 
-Open only the port of the engine in the firewall, and only for the addresses from which you work. A private network, such as a VPN, is better still. The engine accepts paired devices only, but a server that nobody else can reach is harder to attack.
+It runs without root rights and has no web page.
 
-## 3. Pair
+## Limit access
 
-1. Add an engine under **Settings**, then **Remote**, and enter its address.
-2. Start the pairing on the server.
-3. Compare the short code on both sides. If it is the same, confirm.
+Open only the port of the engine in the firewall, and only for the addresses from which you work. A private network, such as a VPN, is better still.
 
-Both sides then remember each other and refuse any other identity. A code expires quickly, and the number of attempts is limited. If the codes differ, cancel: somebody could be standing in between.
+The engine accepts paired devices only, but a server that nobody else can reach is harder to attack.
 
-The top bar names the engine whenever you do not work on your own computer.
+## Pair
 
-## 4. Move a project
+1. Add an engine under **Settings**, **Remote**, and enter its address.
+2. Start the pairing on the server. The code expires quickly, and the number of attempts is limited.
+3. Compare the short code on both sides. If it is the same, confirm. If it differs, cancel: somebody could be standing in between.
+
+:::result
+
+The name of the engine in the top bar. It is there whenever you do not work on your own computer.
+
+:::
+
+Both sides now remember each other and refuse any other identity.
+
+## Move a project
 
 Choose the project and the engine. Rawbyte copies the project, checks each part with its hash, and continues after an interruption. It asks separately before it moves secrets.
 
 The scope is confirmed on the engine, because the traffic starts there. Check it before the first request.
 
-## 5. Add people
+::::
+
+## Share it with a team
 
 | Role   | May                                   |
 | ------ | ------------------------------------- |
@@ -57,11 +69,17 @@ Each person pairs their own device, so the activity record names who did what. A
 - **Update** the engine together with the desktop app. Versions that do not fit refuse to work together, and say so.
 - **Revoke** a lost device at once. This closes its connections and cancels nothing that others started.
 
-## Stop and remove
+## Stop a job
 
-**Stop** works through the connection. If the connection is down, a running job goes on within its approved plan. Stop it before you leave if you do not want that. In an emergency, stop the engine on the server itself.
+**Stop** works through the connection. If the connection is down, a running job goes on within its approved plan. Stop it before you leave if you do not want that.
 
-To remove an engine, move or delete its projects, remove it in the app, and delete its data on the server.
+In an emergency, stop the engine on the server itself.
+
+## Remove the engine
+
+1. Move or delete its projects.
+2. Remove it in the app.
+3. Delete its data on the server.
 
 ## When something goes wrong
 

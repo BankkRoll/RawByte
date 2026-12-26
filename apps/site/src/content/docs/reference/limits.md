@@ -5,7 +5,9 @@ section: Reference
 order: 12
 ---
 
-This page collects the numbers that limit Rawbyte. Limits protect the target from too much traffic, and your computer from hostile input.
+Limits protect the target from too much traffic, and your computer from hostile input. Two groups are on other pages: [commands, confirmations and rules](/docs/reference/permissions-and-commands/#limits), and [queries](/docs/reference/query-language/#limits).
+
+:::filter limits
 
 ## Requests to a target
 
@@ -21,15 +23,24 @@ This page collects the numbers that limit Rawbyte. Limits protect the target fro
 | Time to connect to one address     | 15 seconds |
 | Addresses tried for one connection | 8          |
 
-You can change the first six. If a program sets its own limits, the lower values apply. "Host" means the name, so two names on one server count separately. Your own browsing through the proxy has no request limit.
+## Agent runs
 
-## Commands and approvals
+| Limit                                     | Default                                          |
+| ----------------------------------------- | ------------------------------------------------ |
+| Specialists at work                       | 3                                                |
+| Requests before the plan is checked again | 250                                              |
+| Failed attempts with the same approach    | 3                                                |
+| Tool calls without new evidence           | 20, then the plan is reviewed                    |
+| Time                                      | 2 hours, then it asks                            |
+| Money for models                          | No default. You set it before the first paid run |
 
-The limits for confirmations, questions and rules are in [Permissions and commands](/docs/reference/permissions-and-commands/#limits).
+## Agent tools
 
-## Queries
-
-They are in [Query language](/docs/reference/query-language/#limits).
+| Limit                              | Value |
+| ---------------------------------- | ----- |
+| Rows in one answer                 | 100   |
+| Part of a body in one answer       | 32 KB |
+| Lines of source code in one answer | 400   |
 
 ## Transforms
 
@@ -51,21 +62,17 @@ They are in [Query language](/docs/reference/query-language/#limits).
 | Searchable part of a decoded body                 | The first 1 MiB |
 | Project name                                      | 200 characters  |
 
-## Agent tools
+:::
 
-One answer of a tool holds at most 100 rows, 32 KB of a body, or 400 lines of source code. The agent asks for the next part if it needs more. [Agent and MCP tools](/docs/reference/agent-tools/) lists the limit of each tool.
+## What applies when
 
-## Agent runs
+:::facts
 
-These are the starting values. You can change them in **Settings**, then **AI**:
+- **Your own values** You can change the first six limits for requests, and those for agent runs in **Settings**, **AI**
+- **Limits of a program** If a program sets its own, the lower values apply
+- **Host** Means the name, so two names on one server count separately
+- **Your own browsing** Has no request limit when it goes through the proxy
+- **Agents** The limits for requests to a target apply to them as well. An agent can ask you to raise one
+- **More than one answer** An agent asks for the next part if it needs more. [Agent and MCP tools](/docs/reference/agent-tools/) lists the limit of each tool
 
-| Limit                                     | Default                                          |
-| ----------------------------------------- | ------------------------------------------------ |
-| Specialists at work                       | 3                                                |
-| Requests before the plan is checked again | 250                                              |
-| Failed attempts with the same approach    | 3                                                |
-| Tool calls without new evidence           | 20, then the plan is reviewed                    |
-| Time                                      | 2 hours, then it asks                            |
-| Money for models                          | No default. You set it before the first paid run |
-
-The limits for requests to a target apply to an agent as well. An agent can ask you to raise one.
+:::

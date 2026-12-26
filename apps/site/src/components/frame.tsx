@@ -4,10 +4,11 @@ import {
   MagnifyingGlassIcon,
   MoonIcon,
   SunIcon,
+  WarningIcon,
 } from "@phosphor-icons/react/ssr"
 import type { ReactNode } from "react"
 
-import { DOWNLOAD_URL, REPOSITORY_URL } from "../../site.config.ts"
+import { DOWNLOAD_URL, NOTICE, REPOSITORY_URL } from "../../site.config.ts"
 import { href } from "../href.ts"
 import { BrandMark } from "./brand-mark.tsx"
 
@@ -27,7 +28,7 @@ const FIRST_RESULTS = [
   ["Guides", "Troubleshooting", "/docs/guides/troubleshooting/"],
 ] as const
 
-/** The parts around every page: skip link, header, footer and search. */
+/** The parts around every page: skip link, notice, header, footer and search. */
 export function Frame(props: {
   /** Whether the page belongs to the documentation, which the header then marks. */
   isDocs?: boolean
@@ -38,6 +39,7 @@ export function Frame(props: {
       <a className="skip" href="#main-content">
         Skip to content
       </a>
+      <Notice />
       <div className="frame">
         <Header isDocs={props.isDocs === true} />
         {props.children}
@@ -45,6 +47,16 @@ export function Frame(props: {
       </div>
       <SearchDialog />
     </>
+  )
+}
+
+function Notice() {
+  if (NOTICE === null) return null
+  return (
+    <aside className="notice" aria-label="Project status">
+      <WarningIcon size={14} aria-hidden="true" />
+      <p>{NOTICE}</p>
+    </aside>
   )
 }
 

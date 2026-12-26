@@ -5,7 +5,18 @@ section: Reference
 order: 8
 ---
 
-Open the settings with `Ctrl+,`, or `Cmd+,` on macOS, and type a word to find one. This page lists the groups and explains how values for the app and for one project work together.
+Press [[Mod+,]] to open the settings, and type a word to find one.
+
+## Settings worth a look
+
+| If you want to                        | Look at                            |
+| ------------------------------------- | ---------------------------------- |
+| Save disk space                       | **Storage**, retention and cleanup |
+| Keep a project away from cloud models | **AI**, local only                 |
+| Protect an unattended computer        | **Privacy**, automatic lock        |
+| Record no sites outside the scope     | **Privacy**, stored traffic        |
+| Leave a banking site encrypted        | **Proxy**, pass-through            |
+| Feel at home after another tool       | **Shortcuts**, preset              |
 
 ## Groups
 
@@ -41,7 +52,10 @@ Use a project value when one client needs something special, such as a lower rat
 
 ## Changes that ask first
 
-Most changes apply at once. Changes to certificates, the network, privacy and permissions, and those that need a restart, show their effect first. Nothing happens until you choose to apply them.
+Most changes apply at once. These show their effect first, and nothing happens until you choose to apply them:
+
+- changes to certificates, the network, privacy and permissions
+- changes that need a restart
 
 An agent or a connected program can ask to change a setting that concerns security. You confirm each change in the app.
 
@@ -52,17 +66,10 @@ An agent or a connected program can ask to change a setting that concerns securi
 | Theme   | Dark, Light, System  | Dark    |
 | Density | Compact, Comfortable | Compact |
 
+Theme and density are stored in the file `appearance.json` in the app's own configuration folder. [Uninstall](/docs/start/uninstall/) names the folder for each system. Delete the file to return to the defaults.
+
+If the file cannot be written, the app says so and keeps your choice until it closes.
+
+## Set at the first start
+
 The name that an AI uses for you, your AI connection and the first permission mode come from the [welcome screen](/docs/start/app-tour/#the-welcome-screen).
-
-Theme and density are stored in the file `appearance.json` in the app's own configuration folder. Delete the file to return to the defaults. If it cannot be written, the app says so and keeps your choice until it closes. [Uninstall](/docs/start/uninstall/) names the folder for each system.
-
-## Settings worth a look
-
-| If you want to                        | Look at                            |
-| ------------------------------------- | ---------------------------------- |
-| Save disk space                       | **Storage**, retention and cleanup |
-| Keep a project away from cloud models | **AI**, local only                 |
-| Protect an unattended computer        | **Privacy**, automatic lock        |
-| Record no sites outside the scope     | **Privacy**, stored traffic        |
-| Leave a banking site encrypted        | **Proxy**, pass-through            |
-| Feel at home after another tool       | **Shortcuts**, preset              |

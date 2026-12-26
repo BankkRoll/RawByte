@@ -24,7 +24,7 @@ describe("the pictures of the app", () => {
   const names = Object.keys(sizes)
 
   it.each(names)("%s exists in both themes with the stated size", (name) => {
-    const { width, height, text } = pictureOf(name)
+    const { width, height, phone, text } = pictureOf(name)
     expect(text.length).toBeGreaterThan(40)
     for (const theme of ["dark", "light"]) {
       expect(sizeOf(`${name}-${theme}.webp`)).toEqual([width, height])
@@ -32,10 +32,14 @@ describe("the pictures of the app", () => {
         width * 2,
         height * 2,
       ])
+      expect(sizeOf(`${name}-${theme}-phone@2x.webp`)).toEqual([
+        phone.width * 2,
+        phone.height * 2,
+      ])
     }
   })
 
   it("has no file that nothing names", () => {
-    expect(readdirSync(folder)).toHaveLength(names.length * 4)
+    expect(readdirSync(folder)).toHaveLength(names.length * 6)
   })
 })

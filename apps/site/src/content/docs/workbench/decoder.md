@@ -11,17 +11,25 @@ The Decoder turns a value into a readable form, and back, one step at a time. Us
 ## Decode a value
 
 1. Select a value in any message and choose **Decode**, or open the Decoder and paste it.
-2. Look at the suggested formats and choose one. Nothing is applied until you do.
+2. Choose one of the suggested formats. Nothing is applied until you do.
 3. Choose **Add transform** for the next step. You see the result of each one.
-4. Change the value, if you want, and swap input and output to encode it again.
+4. To encode it again, change the value if you want, and swap input and output.
+
+:::figure decoder
+
+One step decodes the value, and the next one is a suggestion. Sample data.
+
+:::
 
 [Transforms](/docs/reference/transforms/) lists everything that you can use as a step.
+
+A suggestion is a guess, because one value can fit several formats. Each has low, medium or high confidence. For `1766664000`, Rawbyte suggests a Unix time first, and then hexadecimal and Base64.
 
 ## Chains
 
 A chain is a list of transforms. Each step gets the output of the one before, and you see every result in between. If a step fails, the error names it and the earlier results stay.
 
-The same chain can be written inside a request:
+You can write the same chain inside a request. Here `search` is `a b&c`, `name` is `Ada Lovelace` and `user.id` is `42`:
 
 | Template                              | Result                                                             |
 | ------------------------------------- | ------------------------------------------------------------------ |
@@ -29,8 +37,6 @@ The same chain can be written inside a request:
 | `{{search \| url \| base64}}`         | `YSUyMGIlMjZj`                                                     |
 | `{{name \| base64 \| base64_decode}}` | `Ada Lovelace`                                                     |
 | `{{user.id \| sha256}}`               | `73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049` |
-
-Here `search` is `a b&c`, `name` is `Ada Lovelace` and `user.id` is `42`.
 
 ## Saved chains
 
@@ -49,15 +55,15 @@ Choose **Save chain** to use a chain again in Replay, Fuzz or a flow. It is stor
 }
 ```
 
-A key is always the name of a stored secret. Typing the key itself is refused, so a saved chain can be shared without leaking it. A flow keeps using the version that it was made with, even if you change the chain later.
+A key is always the name of a stored secret. Rawbyte refuses the key itself, so you can share a saved chain without leaking it.
 
-## Detection
-
-For an unknown value, Rawbyte suggests likely formats, each with low, medium or high confidence. A suggestion is a guess, because one value can fit several formats. For `1766664000` it suggests a Unix time first, and then hexadecimal and Base64.
+A flow keeps using the version that it was made with, even if you change the chain later.
 
 ## Strict and lenient
 
-Decoders are strict by default and refuse broken input, because a silent correction could hide the reason for a problem. The Base64, Base32 and URL decoders have a `lenient` option, which accepts common flaws such as white space, wrong padding or a stray `%`.
+Decoders are strict by default and refuse broken input, because a silent correction could hide the reason for a problem.
+
+The Base64, Base32 and URL decoders have a `lenient` option. It accepts common flaws such as white space, wrong padding or a stray `%`.
 
 ## Old and dangerous algorithms
 
@@ -65,7 +71,7 @@ MD5, SHA-1 and AES in ECB mode are included, because you will meet them. They ar
 
 ## Compare two values
 
-Compare two values as text, as bytes or by structure. The structure view ignores the order of fields in JSON, which a text comparison would report as a change.
+Compare them as text, as bytes or by structure. The structure view ignores the order of fields in JSON, which a text comparison would report as a change.
 
 ## Analyze tokens
 

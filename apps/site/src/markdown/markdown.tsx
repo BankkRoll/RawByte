@@ -30,6 +30,10 @@ const CALLOUTS = new Map([
 
 /** A table with more rows gets a field that filters it. */
 const LONG_TABLE = 15
+/** Longer code may be broken in a table. */
+const LONG_CODE = 28
+/** Longer names and addresses may wrap between their parts. */
+const LONG_NAME = 16
 const FIGURE_SIZES = "(width >= 80rem) 45rem, (width >= 60rem) 60vw, 94vw"
 
 interface Context {
@@ -306,7 +310,11 @@ function renderTable(token: Tokens.Table, context: Context): ReactNode {
   const names = header.map((cell) => collapse(plainText(cell.tokens)))
   // The roles keep it a table for screen readers when a phone shows it as rows.
   const table = (
-    <div className="table-box" data-columns={header.length}>
+    <div
+      className="table-box"
+      data-columns={header.length}
+      data-first={names[0]}
+    >
       <table role="table" aria-label={context.subject}>
         <thead role="rowgroup">
           <tr role="row">
@@ -368,8 +376,14 @@ function renderSpan(token: Token): ReactNode {
       return <em>{renderInline((token as Tokens.Em).tokens)}</em>
     case "del":
       return <del>{renderInline((token as Tokens.Del).tokens)}</del>
-    case "codespan":
-      return <code>{(token as Tokens.Codespan).text}</code>
+    case "codespan": {
+      const { text } = token as Tokens.Codespan
+      return (
+        <code className={isLong(text) ? "is-long" : undefined}>
+          {wrapped(text)}
+        </code>
+      )
+    }
     case "br":
       return <br />
     case "keys":
@@ -381,6 +395,25 @@ function renderSpan(token: Token): ReactNode {
     default:
       throw new Error(`not supported: ${token.type} \`${token.raw.trim()}\``)
   }
+}
+
+/** Whether a part without a space is too wide for a column of a table. */
+function isLong(code: string): boolean {
+  return code.split(" ").some((part) => part.length > LONG_CODE)
+}
+
+/** Lets a long name or address wrap after a separator instead of inside a word. */
+function wrapped(code: string): ReactNode {
+  if (code.split(" ").every((part) => part.length <= LONG_NAME)) return code
+  const separator = code.includes("://")
+    ? /(?<=\/)(?=[\w%])/
+    : /(?<=[_./])(?=\w)/
+  return code.split(separator).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
 }
 
 function renderText(text: string): ReactNode {

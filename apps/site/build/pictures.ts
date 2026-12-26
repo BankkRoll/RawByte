@@ -22,12 +22,16 @@ const PORT = 5176
 /** The pictures have twice as many pixels, so that text is sharp on dense screens. */
 const SCALE = 2
 const MOST_BYTES = 420_000
+/** Width of the text on a phone. */
+const PHONE_WIDTH = 345
 
 interface Scene {
   /** Part of the address after `#`. */
   hash: string
   width: number
   height: number
+  /** Height of the window for the picture that phones show. */
+  phoneHeight: number
   /** Brings the window into the state of the picture. */
   prepare: (page: Page) => Promise<void>
   /** What to show. */
@@ -55,38 +59,57 @@ async function filter(page: Page, query: string): Promise<void> {
   await page.keyboard.press("Enter")
 }
 
+const inspector = (page: Page) =>
+  page.getByRole("region", { name: "Selected request" })
+
+async function openOrders(page: Page): Promise<void> {
+  await filter(page, "host:api.shop.test type:json")
+  await row(page, "/v1/orders").click()
+  await page.getByText("201 Lab").first().waitFor()
+}
+
+/** The windows are as narrow as the pictures are shown, because nobody can enlarge them. */
 const SCENES: Record<string, Scene> = {
+  overview: {
+    hash: "#lab?rows=5000",
+    width: 864,
+    height: 820,
+    phoneHeight: 700,
+    prepare: openOrders,
+    part: workspace,
+  },
   traffic: {
     hash: "#lab?rows=5000",
-    width: 1440,
-    height: 900,
-    prepare: async (page) => {
-      await filter(page, "host:api.shop.test type:json")
-      await row(page, "/v1/orders").click()
-      await page.getByText("201 Lab").first().waitFor()
-    },
+    width: 730,
+    height: 760,
+    phoneHeight: 700,
+    prepare: openOrders,
     part: workspace,
   },
   details: {
     hash: "#lab?rows=5000",
-    width: 1440,
-    height: 1000,
+    width: 730,
+    height: 1170,
+    phoneHeight: 1920,
     prepare: async (page) => {
-      await filter(page, "host:api.shop.test type:json")
-      await row(page, "/v1/orders").click()
+      await openOrders(page)
       await page.getByRole("tab", { name: "Details" }).click()
     },
-    part: workspace,
+    part: inspector,
   },
   decoder: {
     hash: "#lab",
-    width: 1440,
-    height: 640,
+    width: 730,
+    height: 560,
+    phoneHeight: 430,
     prepare: async (page) => {
       await openArea(page, "Decoder")
       await page
         .getByPlaceholder("Type or paste text")
         .fill("eyJzdWIiOiIxMDQyIiwicm9sZSI6InZpZXdlciJ9")
+      // A narrow window shows one pane at a time.
+      const transforms = page.getByRole("tab", { name: "Transforms" })
+      if (await transforms.isVisible()) await transforms.click()
       await page.getByText("base64 decode").first().waitFor()
       await page
         .getByRole("button", { name: /base64 decode/ })
@@ -98,9 +121,9 @@ const SCENES: Record<string, Scene> = {
   },
   agent: {
     hash: "#lab?chat=run",
-    // Narrow enough to leave out the list of the lab's test conversations.
-    width: 880,
-    height: 860,
+    width: 730,
+    height: 822,
+    phoneHeight: 914,
     prepare: async (page) => {
       await openArea(page, "Agent")
       await page.getByText("Buyer B can read an order").waitFor()
@@ -109,8 +132,9 @@ const SCENES: Record<string, Scene> = {
   },
   welcome: {
     hash: "",
-    width: 1120,
-    height: 600,
+    width: 690,
+    height: 520,
+    phoneHeight: 700,
     prepare: (page) => page.getByText("Welcome to Rawbyte").waitFor(),
     part: (page) => page.locator("body"),
   },
@@ -169,8 +193,7 @@ try {
   const converter = await browser.newPage()
   for (const [name, scene] of Object.entries(SCENES)) {
     if (wanted.length > 0 && !wanted.includes(name)) continue
-    for (const theme of ["dark", "light"]) {
-      const { width, height } = scene
+    const take = async (theme: string, width: number, height: number) => {
       const page = await browser.newPage({
         viewport: { width, height },
         deviceScaleFactor: SCALE,
@@ -194,20 +217,38 @@ try {
         throw new Error(`${name} shows an engine that is not connected`)
       }
       await page.close()
-
-      const large = await toWebp(converter, png, 1, 0.84)
-      const small = await toWebp(converter, png, 1 / SCALE, 0.9)
-      for (const [file, { bytes }] of [
-        [`${name}-${theme}@2x.webp`, large],
-        [`${name}-${theme}.webp`, small],
-      ] as const) {
-        if (bytes.length > MOST_BYTES) {
-          throw new Error(`${file} has ${bytes.length} bytes`)
-        }
-        writeFileSync(join(OUTPUT, file), bytes)
-        process.stdout.write(`${file} ${Math.round(bytes.length / 1000)} kB\n`)
+      return png
+    }
+    const save = async (
+      file: string,
+      png: Buffer,
+      scale: number,
+      quality: number
+    ) => {
+      const { bytes, width, height } = await toWebp(
+        converter,
+        png,
+        scale,
+        quality
+      )
+      if (bytes.length > MOST_BYTES) {
+        throw new Error(`${file} has ${bytes.length} bytes`)
       }
-      sizes[name] = { width: small.width, height: small.height }
+      writeFileSync(join(OUTPUT, file), bytes)
+      process.stdout.write(`${file} ${Math.round(bytes.length / 1000)} kB\n`)
+      return { width, height }
+    }
+    for (const theme of ["dark", "light"]) {
+      const wide = await take(theme, scene.width, scene.height)
+      await save(`${name}-${theme}@2x.webp`, wide, 1, 0.84)
+      const size = await save(`${name}-${theme}.webp`, wide, 1 / SCALE, 0.9)
+      const small = await take(theme, PHONE_WIDTH, scene.phoneHeight)
+      // Phones have dense screens, so one file is enough.
+      const phone = await save(`${name}-${theme}-phone@2x.webp`, small, 1, 0.84)
+      sizes[name] = {
+        ...size,
+        phone: { width: phone.width / SCALE, height: phone.height / SCALE },
+      }
     }
   }
   writeFileSync(SIZES, `${JSON.stringify(sizes, null, 2)}\n`)

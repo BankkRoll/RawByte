@@ -4,6 +4,12 @@ import type { ReactNode } from "react"
 
 const LINE = 18
 
+/** A drawing for wide and narrow pages, with the same content in words. */
+export interface Diagram {
+  text: string
+  drawing: ReactNode
+}
+
 /** A drawing for one width of the page. */
 export function Drawing(props: {
   width: number

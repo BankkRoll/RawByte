@@ -5,16 +5,33 @@ section: Reference
 order: 4
 ---
 
-This page lists every built-in transform. Use them in the [Decoder](/docs/workbench/decoder/), in [templates](/docs/reference/variables/), and for payloads in [Fuzz](/docs/workbench/fuzz/). The tables are generated from the registry in the source code.
+A transform changes a value in one step. Use it in the [Decoder](/docs/workbench/decoder/), in [templates](/docs/reference/variables/), and for payloads in [Fuzz](/docs/workbench/fuzz/).
 
-## Read the tables
+## Examples
 
-- **Name** is stable and is used in saved chains. The shorter names after "also" mean the same.
-- **Parameters** can be given by position, in this order, or by name.
-- **Undone by** names the reverse transform. "Roughly" means that the meaning comes back, but perhaps not the same bytes. JSON can be spaced differently, for example.
-- **Legacy** marks algorithms that are broken. They are included for the analysis of existing systems.
+A round trip gives the same text back:
 
-## Encoding
+| Template                                 | Result |
+| ---------------------------------------- | ------ |
+| `{{user.id \| base64}}`                  | `NDI=` |
+| `{{user.id \| base64 \| base64_decode}}` | `42`   |
+
+## All transforms
+
+The tables are generated from the registry in the source code.
+
+:::facts
+
+- **Name** Is stable, and saved chains use it. The shorter names after "also" mean the same
+- **Parameters** Can be given by position, in this order, or by name
+- **Undone by** Names the reverse transform. "Roughly" means that the meaning comes back, but perhaps not the same bytes. JSON can be spaced differently, for example
+- **Legacy** Marks algorithms that are broken. They are included for the analysis of existing systems
+
+:::
+
+:::filter transforms
+
+### Encoding
 
 | Name                                               | What it does                                            | Parameters                                                                            | Undone by                          |
 | -------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
@@ -45,14 +62,7 @@ This page lists every built-in transform. Use them in the [Decoder](/docs/workbe
 | `url_decode`                                       | Decode percent-encoding                                 | `plus` (on or off), default off; `lenient` (on or off), default off                   | `url_encode`, roughly              |
 | `url_encode`, also `url`                           | Percent-encode for a URL                                | `characters` (`reserved`, `all`), default `reserved`; `plus` (on or off), default off | `url_decode`                       |
 
-The Base64 and Base32 decoders refuse input with white space, wrong padding or unused bits, unless you turn on `lenient`. `url_decode` with `lenient` keeps a `%` that no hexadecimal digits follow. A round trip gives the same text back:
-
-| Template                                 | Result |
-| ---------------------------------------- | ------ |
-| `{{user.id \| base64}}`                  | `NDI=` |
-| `{{user.id \| base64 \| base64_decode}}` | `42`   |
-
-## Compression
+### Compression
 
 | Name                                 | What it does                                                    | Parameters                    | Undone by                   |
 | ------------------------------------ | --------------------------------------------------------------- | ----------------------------- | --------------------------- |
@@ -67,9 +77,7 @@ The Base64 and Base32 decoders refuse input with white space, wrong padding or u
 | `zstd_compress`, also `zstd`         | Compress with Zstandard                                         | None                          | `zstd_decompress`           |
 | `zstd_decompress`, also `unzstd`     | Decompress Zstandard, including joined frames                   | None                          | `zstd_compress`, roughly    |
 
-Decompression stops when the output grows beyond the [limits](/docs/reference/limits/#transforms), so a small hostile file cannot fill the memory.
-
-## Hashes, codes and signatures
+### Hashes, codes and signatures
 
 | Name             | What it does                                                                                   | Parameters                                                                                                                                                                                                           | Undone by |
 | ---------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -99,7 +107,7 @@ Decompression stops when the output grows beyond the [limits](/docs/reference/li
 | `sha512`         | SHA-512 hash                                                                                   | `format` (`hex`, `base64`, `raw`), default `hex`                                                                                                                                                                     | Nothing   |
 | `sha512_256`     | SHA-512/256 hash                                                                               | `format` (`hex`, `base64`, `raw`), default `hex`                                                                                                                                                                     | Nothing   |
 
-## Encryption
+### Encryption
 
 | Name                        | What it does                                                                                                   | Parameters                                                                                                                                             | Undone by                   |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
@@ -116,9 +124,7 @@ Decompression stops when the output grows beyond the [limits](/docs/reference/li
 | `chacha20_poly1305_decrypt` | Check the tag and decrypt ChaCha20-Poly1305                                                                    | `key` (name of a secret), required; `key_format` (`raw`, `hex`, `base64`), default `raw`; `nonce`, required; `associated`, default empty               | `chacha20_poly1305_encrypt` |
 | `chacha20_poly1305_encrypt` | Encrypt with ChaCha20-Poly1305 and append the 16-byte tag                                                      | `key` (name of a secret), required; `key_format` (`raw`, `hex`, `base64`), default `raw`; `nonce`, required; `associated`, default empty               | `chacha20_poly1305_decrypt` |
 
-These do what you ask, including unsafe combinations such as a repeated nonce. They suit testing.
-
-## Structured data
+### Structured data
 
 | Name                       | What it does                                                                 | Parameters                                                                                                                                                                                             | Undone by                       |
 | -------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
@@ -142,9 +148,7 @@ These do what you ask, including unsafe combinations such as a repeated nonce. T
 | `xml_minify`               | Remove white space between XML tags. This breaks a signature inside it       | None                                                                                                                                                                                                   | `xml_format`, roughly           |
 | `yaml_to_json`             | Convert one YAML document to JSON                                            | None                                                                                                                                                                                                   | `json_to_yaml`, roughly         |
 
-`jwt_decode` only shows a token. It says nothing about whether the token is genuine. `jwt_verify` checks the signature but not the dates.
-
-## Text
+### Text
 
 | Name                      | What it does                               | Parameters                                                                                   | Undone by        |
 | ------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------- |
@@ -165,7 +169,7 @@ These do what you ask, including unsafe combinations such as a repeated nonce. T
 | `trim`                    | Remove ASCII white space                   | `side` (`both`, `start`, `end`), default `both`                                              | Nothing          |
 | `uppercase`, also `upper` | Make ASCII letters uppercase               | None                                                                                         | Nothing          |
 
-## Time and identifiers
+### Time and identifiers
 
 | Name                | What it does                                        | Parameters                                  | Undone by               |
 | ------------------- | --------------------------------------------------- | ------------------------------------------- | ----------------------- |
@@ -177,6 +181,20 @@ These do what you ask, including unsafe combinations such as a repeated nonce. T
 | `unix_to_iso`       | Convert Unix time to ISO 8601 in UTC                | `unit` (`s`, `ms`, `us`, `ns`), default `s` | `iso_to_unix`, roughly  |
 | `uuid_inspect`      | Show the version, variant and time of a UUID        | None                                        | Nothing                 |
 | `uuid_to_ulid`      | Write a UUID as a ULID                              | None                                        | `ulid_to_uuid`, roughly |
+
+:::
+
+## Know before you use them
+
+:::facts
+
+- **`lenient`** Without it, the Base64 and Base32 decoders refuse input with white space, wrong padding or unused bits. `url_decode` with `lenient` keeps a `%` that no hexadecimal digits follow
+- **Decompression** Stops when the output grows beyond the [limits](/docs/reference/limits/#transforms), so a small hostile file cannot fill the memory
+- **Encryption** Does what you ask, including unsafe combinations such as a repeated nonce. This suits testing
+- **`jwt_decode`** Only shows a token. It says nothing about whether the token is genuine
+- **`jwt_verify`** Checks the signature but not the dates
+
+:::
 
 ## Not included
 

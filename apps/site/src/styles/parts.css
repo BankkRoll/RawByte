@@ -407,12 +407,12 @@ html[data-system="linux"] .tab-panel:not([data-system="linux"]) {
   top: calc(var(--sticky-top) + 2.5rem);
 }
 
-/* Words stay whole. Only code may break anywhere, except for the names in the first column. */
+/* Words stay whole. Only long code may break anywhere, except for the names in the first column. */
 .prose .table-box td {
   overflow-wrap: break-word;
 }
 
-.prose .table-box td:not(:first-child) code {
+.prose .table-box td:not(:first-child) code.is-long {
   overflow-wrap: anywhere;
 }
 
@@ -428,12 +428,24 @@ html[data-system="linux"] .tab-panel:not([data-system="linux"]) {
   scroll-margin-top: 4.5rem;
 }
 
-/* The tables of the query fields stand below one filter, so their columns line up. */
-.prose .filter section .table-box[data-columns="6"] table {
+/* Tables with the same columns below one filter line up. Phones ignore these widths. */
+.prose
+  .filter
+  section
+  .table-box:is(
+    [data-first="Field"],
+    [data-first="ID"],
+    [data-first="Name"],
+    [data-first="Tool"],
+    [data-first="Action"],
+    [data-first="Limit"],
+    [data-first="What you see"]
+  )
+  table {
   table-layout: fixed;
 }
 
-.prose .filter section .table-box[data-columns="6"] th {
+.prose .filter section .table-box[data-first="Field"] th {
   width: 20%;
 
   &:nth-child(2) {
@@ -442,6 +454,56 @@ html[data-system="linux"] .tab-panel:not([data-system="linux"]) {
 
   &:is(:nth-child(4), :nth-child(5)) {
     width: 7%;
+  }
+}
+
+.prose .filter section .table-box[data-first="ID"] {
+  td {
+    hyphens: auto;
+  }
+
+  td:first-child {
+    min-width: 0;
+  }
+
+  th {
+    width: 19%;
+
+    &:first-child {
+      width: 13%;
+    }
+
+    &:last-child {
+      width: 11%;
+    }
+  }
+}
+
+.prose .filter section .table-box[data-first="Name"] th {
+  width: 25%;
+}
+
+.prose .filter section .table-box[data-first="Tool"] th {
+  width: 21%;
+
+  &:first-child {
+    width: 24%;
+  }
+
+  &:nth-child(4) {
+    width: 13%;
+  }
+}
+
+.prose .filter section .table-box[data-first="Action"] th {
+  width: 30%;
+
+  &:nth-child(3) {
+    width: 21%;
+  }
+
+  &:last-child {
+    width: 19%;
   }
 }
 
@@ -475,14 +537,18 @@ html[data-system="linux"] .tab-panel:not([data-system="linux"]) {
   .prose .table-box[data-columns] td {
     padding: 0;
     display: grid;
-    grid-template-columns: 8rem minmax(0, 1fr);
-    gap: 0 1rem;
+    grid-template-columns: 5.75rem minmax(0, 1fr);
+    gap: 0 0.75rem;
     border-bottom-width: 0;
     text-align: left;
   }
 
   .prose .table-box[data-columns] td + td {
     margin-top: 0.25rem;
+  }
+
+  .prose .table-box[data-columns] td:empty {
+    display: none;
   }
 
   .prose .table-box[data-columns] td::before {

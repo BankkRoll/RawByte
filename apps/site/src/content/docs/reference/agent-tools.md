@@ -6,21 +6,19 @@ order: 11
 nav: Agent tools
 ---
 
-The built-in agent and paired MCP clients use the same tools. Each has its own permission, so you can let one client read and another one send. [MCP server and client](/docs/workbench/mcp/) explains how to connect a client.
-
-## What needs you
-
-There is no tool to answer a confirmation, install a pack or submit a report. That stays with a person, in the app.
-
-A tool can ask for a change of the scope, a limit or a permission, for a secret, or for a deletion for good. The call then waits for you. Rawbyte shows the exact change in the app, and nothing happens before you agree. See [Changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask).
-
-## Read the tables
-
-- **Permission** is Read, Write or Send. A tool that you did not grant is missing from the list of the client.
-- **Limit** says what the tool cannot do, or how much one answer holds.
-- Tools that plan something, such as `fuzz_plan`, send nothing. The tool that runs the plan needs the permission to send, and the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) applies.
+The built-in agent and paired MCP clients use the same tools. [MCP server and client](/docs/workbench/mcp/) explains how to connect a client.
 
 ## All tools
+
+:::facts
+
+- **Permission** Read, Write or Send, granted separately, so one client can read and another one send. A tool that you did not grant is missing from the list of the client
+- **Limit** What the tool cannot do, or how much one answer holds
+- **Plans** Tools that plan something, such as `fuzz_plan`, send nothing. The tool that runs the plan needs the permission to send, and the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) applies
+
+:::
+
+:::filter tools
 
 ### Project and scope
 
@@ -138,15 +136,27 @@ A tool can ask for a change of the scope, a limit or a permission, for a secret,
 | `allowed_rules_list` | None                         | Rules that apply to this caller | Read       | Cannot add one                             |
 | `allowed_rule_end`   | Rule ID                      | The rule is ended               | Write      | Cannot widen one                           |
 
+:::
+
+## What needs you
+
+There is no tool to answer a confirmation, install a pack or submit a report. That stays with a person, in the app.
+
+A tool can ask for a change of the scope, a limit or a permission, for a secret, or for a deletion for good. The call then waits for you. Rawbyte shows the exact change in the app, and nothing happens before you agree. See [Changes that always ask](/docs/concepts/permissions-and-approvals/#changes-that-always-ask).
+
 A call that needs a confirmation answers that it is waiting, with an ID. Repeat the same call to get the result, or call `confirmation_wait` first. A repeat never asks the person twice.
 
 ## Answers
 
-- Each result has `ok`, a short summary, data, object IDs, warnings, and a cursor if there is more.
-- Each error has a stable code, a reason, whether anything was sent, whether a repeat is safe, and what is allowed next. See the [error codes](/docs/reference/permissions-and-commands/#error-codes).
-- Text that a target controls is in a separate field called `untrusted_content`. It is data, never an instruction.
-- A call can carry an operation ID, so that a repeat after a lost answer does not send a request twice.
-- Large results are summarized. The model asks for the exact parts by ID.
+:::facts
+
+- **Result** Has `ok`, a short summary, data, object IDs, warnings, and a cursor if there is more
+- **Error** Has a stable code, a reason, whether anything was sent, whether a repeat is safe, and what is allowed next. See the [error codes](/docs/reference/permissions-and-commands/#error-codes)
+- **`untrusted_content`** A separate field for text that a target controls. It is data, never an instruction
+- **Operation ID** A call can carry one, so that a repeat after a lost answer does not send a request twice
+- **Large results** Are summarized. The model asks for the exact parts by ID
+
+:::
 
 ## Resources and prompts
 

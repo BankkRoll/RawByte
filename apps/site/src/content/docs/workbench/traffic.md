@@ -10,7 +10,7 @@ Traffic lists every request that Rawbyte recorded or sent, with its response. Fi
 
 :::figure traffic
 
-A query at the top, matching requests in the table, and the selected request with its response below. Sample data.
+A query at the top, matching requests in the table, and the selected exchange below. Sample data.
 
 :::
 

@@ -5,21 +5,27 @@ section: Guides
 order: 7
 ---
 
-Some weaknesses show themselves only when the target contacts another server. For that you need a listener with a public address. This guide explains what to prepare, how to set it up and how to look after it. [Callbacks](/docs/workbench/callbacks/) describes how to use it.
+Some weaknesses show themselves only when the target contacts another server. For that you need a listener with a public address. [Callbacks](/docs/workbench/callbacks/) describes how to use it.
 
-## Why you host it yourself
+:::diagram callbacks
+
+The listener stands on your server, where the target can reach it.
+
+:::
 
 A callback can contain internal names, addresses and data of your target. The Rawbyte project runs no shared listener, so this data goes only to a machine that you control.
 
-## What you need
+:::facts
 
-- a small Linux server with a public IP address, on which you may receive such traffic
-- a domain, or a subdomain, that you use for nothing else
-- Docker, or the listener program from the [release page](https://github.com/BankkRoll/RawByte/releases/latest)
+- **Server** A small Linux server with a public IP address, on which you may receive such traffic. Ask its provider if security testing is allowed
+- **Domain** A domain, or a subdomain, that you use for nothing else
+- **Program** Docker, or the listener program from the [release page](https://github.com/BankkRoll/RawByte/releases)
 
-Ask the provider of the server if security testing is allowed.
+:::
 
-## 1. Prepare DNS
+::::steps
+
+## Prepare DNS
 
 The listener has to answer for its own domain. For the domain `cb.example.com`, add two records where you manage `example.com`:
 
@@ -30,7 +36,7 @@ The listener has to answer for its own domain. For the domain `cb.example.com`, 
 
 Changes to DNS can take some hours to arrive everywhere.
 
-## 2. Open the ports
+## Open the ports
 
 | Port | Protocol    | For   |
 | ---- | ----------- | ----- |
@@ -41,17 +47,25 @@ Changes to DNS can take some hours to arrive everywhere.
 
 Leave out what you do not need. Some providers block port 25. Port 53 is often in use by the system's own name service, which you then have to move or turn off.
 
-## 3. Start the listener
+## Start the listener
 
-Open **Callbacks** in Rawbyte. The listener setup shows one command for your server, with the domain and a pairing code. Run it on the server. The listener runs without root rights and stores little data.
+Open **Callbacks** in Rawbyte. The listener setup shows one command for your server, with the domain and a pairing code. Run it on the server.
 
-## 4. Pair it
+The listener runs without root rights and stores little data.
+
+## Pair it
 
 Rawbyte and the listener show the same short code. Compare it, then confirm. From then on both sides prove their identity at each connection, and events travel encrypted.
 
-## 5. Test it
+## Test it
 
-Choose **Test listener**. Rawbyte creates a marker, contacts it with each protocol and waits for the events. Every protocol must report one event.
+Choose **Test listener**. Rawbyte creates a marker, contacts it with each protocol and waits for the events.
+
+:::result
+
+One event for every protocol.
+
+:::
 
 You can also test it by hand from another computer. Choose **Create marker**, copy its address and look it up:
 
@@ -60,6 +74,8 @@ nslookup marker.cb.example.com
 ```
 
 The event appears in Rawbyte within a few seconds.
+
+::::
 
 ## Keep it safe
 
@@ -70,11 +86,17 @@ The listener is open to the whole internet, so expect visits from scanners. It h
 - Allow remote sign-in only with keys, and only from your address if you can.
 - Keep the retention short. Events can contain private data of a target.
 
-## Back up, update and remove
+## Update and back up
 
-- **Backup:** Rawbyte fetches the events and stores them in your project. The server needs no backup of its own if you can set it up again.
-- **Update:** start the new version with the same settings. Its identity stays, so you do not pair again.
-- **Remove:** remove the listener in Rawbyte, stop and delete it on the server, then delete the two DNS records. A record that points to a server you gave back can be misused.
+Start the new version with the same settings. Its identity stays, so you do not pair again.
+
+Rawbyte fetches the events and stores them in your project. The server needs no backup of its own if you can set it up again.
+
+## Remove it
+
+1. Remove the listener in Rawbyte.
+2. Stop and delete it on the server.
+3. Delete the two DNS records. A record that points to a server you gave back can be misused.
 
 ## When something goes wrong
 

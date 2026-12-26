@@ -5,9 +5,13 @@ section: Reference
 order: 7
 ---
 
-This page lists the default shortcuts. The tables are generated from the action list in the source code.
+These are the default shortcuts. The tables are generated from the action list in the source code.
 
-## Window and areas
+## All shortcuts
+
+:::filter shortcuts
+
+### Window and areas
 
 | Action                         | Windows and Linux | macOS           | Where    |
 | ------------------------------ | ----------------- | --------------- | -------- |
@@ -30,7 +34,7 @@ This page lists the default shortcuts. The tables are generated from the action 
 | Previous tab                   | `Ctrl+Page Up`    | `Cmd+Page Up`   | Anywhere |
 | Go to the next pane            | `F6`              | `F6`            | Anywhere |
 
-## Work with traffic
+### Work with traffic
 
 | Action                   | Windows and Linux                                            | macOS           | Where                  |
 | ------------------------ | ------------------------------------------------------------ | --------------- | ---------------------- |
@@ -49,6 +53,8 @@ This page lists the default shortcuts. The tables are generated from the action 
 | Save as evidence         | `Ctrl+E`                                                     | `Cmd+E`         | Anywhere               |
 | Send                     | `Ctrl+Enter`                                                 | `Cmd+Enter`     | Anywhere               |
 
+:::
+
 Windows keeps `Ctrl+Shift+Esc` for the Task Manager. That is why Stop has another shortcut there.
 
 ## Change a shortcut
@@ -63,4 +69,6 @@ The shortcut for Stop can be changed but not removed.
 
 ## Presets, import and export
 
-If you come from another tool, choose the Burp or Caido preset in the same place. You can also export your shortcuts to a file and import them on another computer. Rawbyte shows conflicts before it applies an import.
+If you come from another tool, choose the Burp or Caido preset in the same place.
+
+You can also export your shortcuts to a file and import them on another computer. Rawbyte shows conflicts before it applies an import.

@@ -5,49 +5,71 @@ section: Start
 order: 4
 ---
 
-This page takes you from the download to the open app on a Mac. The installation changes no network setting and adds no certificate. Rawbyte asks before it does either.
+:::facts
 
-## Before you start
+- **System** macOS 14 or later
+- **Processor** Apple silicon or Intel. **About This Mac** in the Apple menu shows your chip and version
+- **Changes** One app in **Applications**. No network setting and no certificate. Rawbyte asks before it changes either
 
-You need macOS 14 or later. Open the Apple menu and choose **About This Mac** to see your version, and whether the chip is from Apple or Intel.
+:::
 
-## 1. Download and check the file
+::::steps
 
-1. Open the [latest release](https://github.com/BankkRoll/RawByte/releases/latest) and download the DMG file for your chip.
-2. [Verify the download](/docs/start/verify-a-download/) **before you open it**. The checksum shows that the file is complete, and the build provenance shows that it was built from the public source code.
+## Download the disk image
 
-Do not skip the second step. macOS cannot tell you who made this file, but the provenance can.
+Open the [latest release](https://github.com/BankkRoll/RawByte/releases) and take the DMG file for your chip.
 
-## 2. Install
+## Check it before you open it
 
-1. Open the DMG file and drag **Rawbyte** to **Applications**.
-2. Eject the disk image.
+Follow [Verify a download](/docs/start/verify-a-download/). It compares the checksum and looks up the build provenance.
 
-## 3. Allow it once
+macOS cannot tell you who made this file. The provenance can: it names the public source code that the file was built from.
 
-When you open Rawbyte for the first time, macOS says that Apple cannot check it for malicious software. The message is expected: Rawbyte is not registered with Apple's paid developer program, so Apple has not checked it and knows no developer name.
+## Install
 
-If the checksum and the provenance were right, [allow this one app](https://support.apple.com/en-us/102445):
+Open the DMG file, drag **Rawbyte** to **Applications**, and eject the disk image.
 
-1. Choose **Done** in the message. Do not choose **Move to Trash**.
-2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
+## Allow it once
+
+At the first start, macOS says that Apple cannot check Rawbyte for malicious software. This is expected. If both checks were right, [allow this one app](https://support.apple.com/en-us/102445). If a check failed, delete it.
+
+1. Choose **Done** in the message, and not **Move to Trash**.
+2. Open **System Settings**, **Privacy & Security**, and scroll down to **Security**.
 3. Choose **Open Anyway** beside the name of Rawbyte. The button is there [for about an hour](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac) after you tried to open the app.
 4. Confirm, and enter your login password.
 
-macOS remembers this for Rawbyte only. All protections stay on for everything else. If you did not check the file, or if a check failed, delete it instead.
+macOS remembers this for Rawbyte only. All protections stay on for everything else.
+
+:::details Why does macOS warn me?
+
+Rawbyte is not registered with Apple's paid developer program. Apple has not checked it and knows no developer name.
 
 A Mac that a company manages can forbid this step. Ask the people who manage it.
 
+:::
+
+## Start Rawbyte
+
+Open **Rawbyte** from **Applications**.
+
+:::result
+
+The [welcome screen](/docs/start/app-tour/#the-welcome-screen), which asks a few questions once.
+
+:::
+
+::::
+
+> [!WARNING]
+> Never turn off Gatekeeper, the protection that shows the first message, to open a file. The steps above allow one app and need nothing more.
+
+## If macOS asks about the keychain
+
+Rawbyte keeps secrets in your login keychain. macOS can ask whether Rawbyte may use an entry that Rawbyte itself created. Choose **Always Allow** only if the window names Rawbyte.
+
 ## Install with Homebrew
 
-Rawbyte is also available through Homebrew. The release page shows the current command. Homebrew downloads the same file and compares its hash. macOS can show the same message at the first start.
-
-## The first start
-
-A [welcome screen](/docs/start/app-tour/#the-welcome-screen) asks a few questions once.
-
-> [!NOTE]
-> Rawbyte keeps secrets in your login keychain. macOS can ask whether Rawbyte may use an entry that Rawbyte itself created. Choose **Always Allow** only if the window names Rawbyte.
+The release page shows the current command. Homebrew downloads the same file and compares its hash. macOS can show the same message at the first start.
 
 ## When something goes wrong
 
@@ -58,8 +80,6 @@ A [welcome screen](/docs/start/app-tour/#the-welcome-screen) asks a few question
 | The app needs a newer version of macOS  | Update to macOS 14 or later                                                       |
 | The keychain asks again and again       | Unlock the login keychain in **Keychain Access**, then restart Rawbyte            |
 
-Never turn off Gatekeeper, the protection that shows the first message, to open a file. The steps above allow one app and need nothing more.
+## Next
 
-## Next step
-
-[Set up HTTPS capture](/docs/start/certificate-setup/), then run [your first test](/docs/start/first-test/). You can also learn how to [update](/docs/start/updates/) and [uninstall](/docs/start/uninstall/).
+[Set up HTTPS capture](/docs/start/certificate-setup/), then run [your first test](/docs/start/first-test/). Later, you can [update](/docs/start/updates/) or [uninstall](/docs/start/uninstall/) Rawbyte.

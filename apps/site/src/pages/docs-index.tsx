@@ -228,7 +228,8 @@ function AppMap({ pages }: { pages: readonly DocPage[] }) {
             key={picture}
             name={picture}
             className="thumbnail"
-            sizes="52rem"
+            sizes="22rem"
+            isPhone
           >
             <a href={href(pageAt(pages, file).path)}>{name}</a> {text}. Sample
             data.

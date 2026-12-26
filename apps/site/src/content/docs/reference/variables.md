@@ -6,9 +6,7 @@ order: 3
 nav: Variables
 ---
 
-A template is text with variables in double braces. This page describes the syntax, the lookup order and the errors.
-
-Templates work in Replay, Fuzz, flows, traffic rules and mock responses.
+A template is text with variables in double braces. Templates work in Replay, Fuzz, flows, traffic rules and mock responses.
 
 ## Syntax
 
@@ -29,20 +27,7 @@ The results use these values: `base_url` is `https://api.example.com`, `user.id`
 | `{{user.id \| hmac_sha256(api.key)}}`             | `{{api.key}}`                      | So is everything made with a secret  |
 | `\{{text}}`                                       | `{{text}}`                         | A backslash keeps the braces as text |
 
-[Transforms](/docs/reference/transforms/) lists every name and parameter.
-
-## Lookup order
-
-The first place that has the variable wins:
-
-1. The current step
-2. The flow
-3. The identity
-4. The environment, a named set of values such as "staging"
-5. The project
-6. Generated values
-
-If one place has the variable but refuses to give it, the search stops there. It does not silently take another value.
+[Transforms](/docs/reference/transforms/) lists every name and parameter. A parameter that takes a key accepts only the name of a stored secret. This keeps keys out of saved requests and out of the screen.
 
 ## Generated values
 
@@ -62,9 +47,18 @@ All times inside one request are the same, even if building it takes a while.
 | `callback.url`           | A new marker for [callbacks](/docs/workbench/callbacks/), linked to this request                  |
 | `login.response.json.id` | The field `id` from the JSON answer to the step named `login` in a [flow](/docs/workbench/flows/) |
 
-## Keys are names
+## Lookup order
 
-Parameters that take a key accept only the name of a stored secret. This keeps keys out of saved requests and out of the screen.
+The first place that has the variable wins:
+
+1. The current step
+2. The flow
+3. The identity
+4. The environment, a named set of values such as "staging"
+5. The project
+6. Generated values
+
+If one place has the variable but refuses to give it, the search stops there. It does not silently take another value.
 
 ## When something is wrong
 
@@ -79,4 +73,6 @@ A template never sends a half-filled request. It stops and names the place:
 
 ## Text from a target is not a template
 
-A server can answer with text such as `{{admin.token}}`, in the hope that a tool fills it in. Rawbyte reads templates only in text written by you or another allowed author. Text from a target stays text. If you open a recorded request to edit it, braces in it are escaped first.
+A server can answer with text such as `{{admin.token}}`, in the hope that a tool fills it in. Rawbyte reads templates only in text written by you or another allowed author. Text from a target stays text.
+
+If you open a recorded request to edit it, braces in it are escaped first.

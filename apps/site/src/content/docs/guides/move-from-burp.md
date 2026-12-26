@@ -6,7 +6,7 @@ order: 5
 nav: Move from Burp
 ---
 
-If you know Burp Suite, most of Rawbyte will look familiar. This guide shows where to find each tool, how to bring your traffic along, and what works differently.
+Most of Rawbyte will look familiar. The biggest difference comes first: set the [scope](/docs/workbench/scope/) before you send, because Replay, Fuzz, scans and agents cannot reach anything outside it.
 
 ## Where things are
 
@@ -28,28 +28,39 @@ If you know Burp Suite, most of Rawbyte will look familiar. This guide shows whe
 
 ## Keep your shortcuts
 
-Open **Settings**, then **Shortcuts**, and choose the Burp preset. `Ctrl+R` for Replay and `Ctrl+I` for Fuzz are the same in both tools anyway.
+Open **Settings**, **Shortcuts**, and choose the Burp preset. `Ctrl+R` for Replay and `Ctrl+I` for Fuzz are the same in both tools anyway.
 
 ## Import your traffic
 
-1. In Burp, select the items in the proxy history or site map, open the context menu and save the selected items as an XML file. Keep the option that encodes requests and responses in Base64, so that the exact bytes survive.
-2. In Rawbyte, open or create a project and choose **Import**.
-3. Choose the file. Rawbyte shows what it found before it adds anything.
+::::steps
+
+### Save it in Burp
+
+Select the items in the proxy history or site map, open the context menu and save the selected items as an XML file. Keep the option that encodes requests and responses in Base64, so that the exact bytes survive.
+
+### Import it in Rawbyte
+
+Open or create a project, choose **Import**, and choose the file. Rawbyte shows what it found before it adds anything.
+
+### Delete the file
+
+It contains every token and password in the traffic.
+
+::::
 
 Imported traffic has its own source, so it stays separate from what you record now. It counts as untrusted data, and nothing in it runs.
 
-> [!WARNING]
-> The file contains every token and password in the traffic. Delete it after the import.
-
 ## What works differently
 
-**The scope blocks.** In Rawbyte, Replay, Fuzz, scans and agents cannot reach a target outside the scope. Set the scope first, or nothing is sent. Your own browsing may still leave it. Hosts outside the scope then stay encrypted, and Rawbyte records only that you connected.
+:::facts
 
-**Requests have a speed limit.** The default is 5 requests per second and host. Raise it in [Scope](/docs/workbench/scope/) if the program allows more.
+- **The scope blocks** Without a scope, nothing is sent. Your own browsing may still leave it. Hosts outside the scope then stay encrypted, and Rawbyte records only that you connected
+- **Requests have a speed limit** The default is 5 requests per second and host. Raise it in [Scope](/docs/workbench/scope/) if the program allows more
+- **A scan result is a lead** It becomes a confirmed finding only after a clean replay and a person's decision. See [Evidence and findings](/docs/concepts/evidence-and-findings/)
 
-**A scan result is a lead.** It becomes a confirmed finding only after a clean replay and a person's decision. See [Evidence and findings](/docs/concepts/evidence-and-findings/).
+:::
 
-**Filters are text.** Instead of a filter window, you type a query:
+Filters are text. Instead of using a filter window, you type a query:
 
 | Query                             | Finds                                             |
 | --------------------------------- | ------------------------------------------------- |
@@ -59,10 +70,14 @@ Imported traffic has its own source, so it stays separate from what you record n
 
 ## What does not transfer
 
-- **Burp project files.** Rawbyte reads the XML export, not the project file itself.
-- **Extensions.** They are written for Burp's interface. Look for a pack, or [write one](/docs/guides/write-a-pack/).
-- **Scan configurations, macros and session rules.** Set them up again as policies, flows and identities.
-- **Findings.** Import the traffic behind them, and reproduce them. A finding needs its own proof here.
-- **The certificate.** Rawbyte has its own. Remove Burp's certificate where you no longer need it.
+| From Burp                                     | What to do instead                                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Project files                                 | Use the XML export. Rawbyte does not read the project file itself                                  |
+| Extensions                                    | They are written for Burp's interface. Look for a pack, or [write one](/docs/guides/write-a-pack/) |
+| Scan configurations, macros and session rules | Set them up again as policies, flows and identities                                                |
+| Findings                                      | Import the traffic behind them, and reproduce them. A finding needs its own proof here             |
+| The certificate                               | Rawbyte has its own. Remove Burp's certificate where you no longer need it                         |
 
-You can use both tools for a while. Give their proxies different ports, or set one as the upstream proxy of the other.
+## Use both for a while
+
+Give their proxies different ports, or set one as the upstream proxy of the other.

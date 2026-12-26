@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 
+import { NOTICE } from "../site.config.ts"
 import { renderSite, type OutputFile } from "../src/render.tsx"
 
 /** Phrases that describe an unfinished product. The site describes the released one. */
@@ -43,7 +44,7 @@ beforeAll(async () => {
   files = await renderSite(null)
 }, 60_000)
 
-/** What a reader or a search engine sees, without tags and code examples. */
+/** What a reader or a search engine sees, without tags, code examples and the notice. */
 const wordsOf = ({ contents }: OutputFile) =>
   contents
     .replace(/<(script|pre)\b.*?<\/\1>/gs, " ")
@@ -51,6 +52,7 @@ const wordsOf = ({ contents }: OutputFile) =>
     .replace(/<img [^>]*alt="([^"]*)"[^>]*>/g, " $1 ")
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
+    .replace(NOTICE ?? "", "")
 
 const find = (patterns: readonly RegExp[], text: string) =>
   patterns.flatMap((pattern) => pattern.exec(text)?.[0] ?? [])

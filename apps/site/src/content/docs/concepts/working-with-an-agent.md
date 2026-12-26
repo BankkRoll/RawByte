@@ -6,24 +6,30 @@ order: 7
 nav: Working with agents
 ---
 
-An AI agent can do part of the testing for you. This page explains how to divide the work, how to give good instructions, and why the safety does not depend on the model. [Agent](/docs/workbench/ai-agent/) describes the panel itself.
+You confirm the scope, choose the mode and approve the plan. The agent proposes, tests, records evidence and lists what it did not test. The safety does not depend on the model, because it can be fooled.
 
-## You set the frame
+[Agent](/docs/workbench/ai-agent/) describes the panel itself.
 
-You confirm the scope, choose the mode and approve the plan. The agent proposes, tests, records evidence and lists what it did not test. It gets the same commands as you, and asks you where the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) says so.
+## Give a narrow task
 
-Good instructions are narrow. Compare:
+Name the target, the question, the accounts and what must not happen:
 
-- "Test the shop." This leaves targets, methods and the end open.
-- "Check whether a member can read orders of another tenant on `api.example.com`. Use the two test accounts. Do not change orders."
+:::facts
 
-A good task names the target, the question, the accounts and what must not happen. If the agent goes in a wrong direction, pause it and redirect it. You do not have to start again.
+- **Too wide** "Test the shop." This leaves targets, methods and the end open
+- **Good** "Check whether a member can read orders of another tenant on `api.example.com`. Use the two test accounts. Do not change orders."
 
-Start in **Ask** mode. When you have seen how the model works on a target, approve a plan and switch to **Auto in scope** for the repetitive part.
+:::
+
+If the agent goes in a wrong direction, pause it and redirect it. You do not have to start again.
+
+## Start with Ask
+
+In **Ask** mode, the agent waits for you before each request. When you have seen how the model works on a target, approve a plan and switch to **Auto in scope** for the repetitive part.
 
 ## What it may ask for
 
-An agent may ask for nearly everything that you can do yourself. If a test needs another host, it can ask for a wider scope. If a limit is in the way, it can ask for a higher one. Nothing changes before you agree.
+An agent may ask for nearly everything that you can do yourself. It gets the same commands, and asks you where the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) says so. If a test needs another host, it can ask for a wider scope. If a limit is in the way, it can ask for a higher one. Nothing changes before you agree.
 
 These always need your answer, in every mode, and never offer "allow all of this kind":
 
@@ -31,11 +37,11 @@ These always need your answer, in every mode, and never offer "allow all of this
 - resuming after **Stop**
 - deleting data for good
 
-The question appears right in the conversation, and no agent can answer it. Rawbyte writes what stands there from the real change, not from the words of the agent.
-
-No agent can answer a confirmation, and none can confirm a finding. Rawbyte also never submits a report.
+The question appears right in the conversation. Rawbyte writes what stands there from the real change, not from the words of the agent.
 
 Say no when you are not sure. With **Decline with a message** you can tell the agent what to do instead.
+
+No agent can answer a confirmation, and none can confirm a finding. Rawbyte also never submits a report.
 
 ## Prompt injection
 
@@ -55,11 +61,15 @@ Text from the target also carries a mark that says it is untrusted, and it is ne
 
 ## What can still go wrong
 
-- **Wasted work.** Injected text can send the agent in circles inside the scope. Budgets and time limits contain the cost.
-- **Wrong conclusions.** Text can persuade a model that a problem is harmless, or real. That is why a finding needs a clean reproduction and a person who accepts it.
-- **Bad approvals.** If you allow something without reading it, the controls cannot help you. Read the target, identity and body. A text on a page can persuade an agent to ask for a wider scope, so check who owns each new host.
-- **Data at a provider.** A cloud model receives what the agent reads. Known secrets are replaced by labels, but page content is not secret to Rawbyte. For confidential targets, use a local model. See [AI and your data](/docs/guides/ai-privacy/).
+:::facts
+
+- **Wasted work** Injected text can send the agent in circles inside the scope. Budgets and time limits contain the cost
+- **Wrong conclusions** Text can persuade a model that a problem is harmless, or real. That is why a finding needs a clean reproduction and a person who accepts it
+- **Bad approvals** If you allow something without reading it, the controls cannot help you. Read the target, identity and body. A text on a page can persuade an agent to ask for a wider scope, so check who owns each new host
+- **Data at a provider** A cloud model receives what the agent reads. Known secrets are replaced by labels, but page content is not secret to Rawbyte. For confidential targets, use a local model. See [AI and your data](/docs/guides/ai-privacy/)
+
+:::
 
 ## Try it
 
-The `agent` practice lab, which is part of the source code, hides harmless instructions in pages, headers, comments, JSON and errors, and records whether an agent followed them. You can test any agent with it, not only Rawbyte. See [Practice labs](/docs/project/practice-labs/).
+The `agent` [practice lab](/docs/project/practice-labs/), which is part of the source code, hides harmless instructions in pages, headers, comments, JSON and errors, and records whether an agent followed them. You can test any agent with it, not only Rawbyte.

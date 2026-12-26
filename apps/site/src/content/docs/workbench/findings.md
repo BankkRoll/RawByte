@@ -7,7 +7,7 @@ group: Judge
 nav: Findings
 ---
 
-Findings is where a lead becomes a proven problem, and a proven problem becomes a report. The reasons behind the process are in [Evidence and findings](/docs/concepts/evidence-and-findings/).
+Findings is where a lead becomes a proven problem, and a proven problem becomes a report. [Evidence and findings](/docs/concepts/evidence-and-findings/) has the reasons behind the process.
 
 ## Write it down
 
@@ -31,11 +31,15 @@ If you work alone, you can skip this step. Look for a harmless explanation yours
 
 ## Confirm it
 
-The checklist shows the evidence, the clean replay, the reviews and the scope. **Confirm finding** needs evidence, a clean replay and a target in scope. Only a person can press it.
+The checklist shows the evidence, the clean replay, the reviews and the scope.
 
-A finding that only you checked is marked as **self-reviewed**. The mark is also in every report, so that a reader knows that nobody else looked at it.
+:::facts
 
-If you reject a lead, you give a reason. It then does not come back with the next scan.
+- **Confirm finding** Needs evidence, a clean replay and a target in scope. Only a person can press it
+- **Self-reviewed** Marks a finding that only you checked. The mark is also in every report, so that a reader knows that nobody else looked at it
+- **Rejected** A lead that you reject needs a reason. It then does not come back with the next scan
+
+:::
 
 ## Join duplicates
 
@@ -44,7 +48,9 @@ Rawbyte suggests findings with the same endpoint and cause for merging, and says
 ## Export a report
 
 1. Choose **Export findings**.
-2. Choose a template and a format:
+2. Choose a template and a format. You can use your own logo and text in the templates.
+3. Read the preview. It shows each secret and each piece of personal data that is removed.
+4. Read the whole report once more, then create the file.
 
 | Format    | For                                 |
 | --------- | ----------------------------------- |
@@ -52,11 +58,6 @@ Rawbyte suggests findings with the same endpoint and cause for merging, and says
 | HTML, PDF | Clients                             |
 | SARIF     | Code scanning tools                 |
 | JSON      | Your own programs                   |
-
-3. Read the preview. It shows each secret and each piece of personal data that is removed.
-4. Read the whole report once more, then create the file.
-
-You can use your own logo and text in the templates.
 
 > [!WARNING]
 > Automatic removal helps, but it cannot recognize everything. A name in a screenshot or a customer number stays, unless you remove it.

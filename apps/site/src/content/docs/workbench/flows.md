@@ -6,7 +6,7 @@ order: 2
 group: Automate
 ---
 
-A flow describes a process with several steps, so that you can repeat it exactly: a login, a checkout, the setup of test data, or a check that a fixed problem stays fixed.
+A flow repeats a process with several steps exactly: a login, a checkout, the setup of test data, or a check that a fixed problem stays fixed.
 
 ## Record your first flow
 
@@ -17,9 +17,11 @@ A flow describes a process with several steps, so that you can repeat it exactly
 5. Look at the values. Secrets are already replaced by references. Take values that change, such as a form token, from an earlier answer.
 6. Choose **Run flow** to see if it works.
 
-A recording is a draft. The cleanup in steps 4 and 5 is what makes it reliable.
+A recording is a draft. The cleanup in steps 4 and 5 makes it reliable.
 
-## Steps
+## Add and edit steps
+
+Choose **Add step**. You can edit the flow as a picture or as text. Both show the same flow and stay in step, and everything works by keyboard.
 
 | Step            | What it does                                                    |
 | --------------- | --------------------------------------------------------------- |
@@ -35,11 +37,9 @@ A recording is a draft. The cleanup in steps 4 and 5 is what makes it reliable.
 | Flow            | Runs another flow                                               |
 | Cleanup         | Runs at the end, also after a failure                           |
 
-Choose **Add step** to add one. You can edit the flow as a picture or as text. Both show the same flow and stay in step, and everything works by keyboard.
-
 ## Use values from earlier steps
 
-Give a step a name, and later steps can use its answer:
+Give a step a name, and later steps can use its answer. This request uses the answer to the step `create`:
 
 ```http
 GET /api/orders/{{create.response.json.id}} HTTP/1.1
@@ -63,14 +63,14 @@ To find the mistake:
 - as the reproduction of a [finding](/docs/workbench/findings/)
 - on a schedule, or in [CI](/docs/guides/scan-in-ci/)
 
-Scope, permission and end date are checked again each time a schedule starts.
+Each time a schedule starts, Rawbyte checks scope, permission and end date again.
+
+## Rights
+
+Each step keeps its own permission. A flow does not allow something that its steps would not be allowed to do alone, and a flow drafted by an agent starts turned off.
 
 ## Text files
 
 Flows are stored as readable text in a stable order. You can review a change in Git and compare two versions step by step. A flow that was recorded on Windows runs the same way on macOS and Linux.
 
 An imported flow is off until you have reviewed it.
-
-## Rights
-
-Each step keeps its own permission. A flow does not allow something that its steps would not be allowed to do alone, and a flow drafted by an agent starts turned off.

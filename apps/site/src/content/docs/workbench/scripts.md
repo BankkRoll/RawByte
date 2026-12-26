@@ -8,7 +8,9 @@ group: Automate
 
 A script does what no button offers: compute a signature, add a column, or change the format of an export. You write it in JavaScript or Python, and it belongs to the project.
 
-## Where a script can run
+Look first whether a [transform](/docs/reference/transforms/), a [template](/docs/reference/variables/) or a [traffic rule](/docs/workbench/rules/) already does it. They are easier to read and to share.
+
+## Choose where it runs
 
 | Place                               | Example                                       |
 | ----------------------------------- | --------------------------------------------- |
@@ -20,19 +22,7 @@ A script does what no button offers: compute a signature, add a column, or chang
 | In a check                          | Compare two answers in a special way          |
 | In an export                        | Write a report in the format of your team     |
 
-Look first whether a [transform](/docs/reference/transforms/), a [template](/docs/reference/variables/) or a [traffic rule](/docs/workbench/rules/) already does it. They are easier to read and to share.
-
-## What a script may do
-
-A script runs in a sandbox, a closed environment. It starts without network, files or access to other programs, and it has limits for memory and time.
-
-- **Sending:** a script asks Rawbyte to send a request. Scope, limits and the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) apply as for every other caller.
-- **Secrets:** a script sees labels. If it signs something, it names the key, and the engine does the calculation.
-- **Files:** only the ones that you choose.
-
-If it needs more, it has to ask, and you see the request. If the sandbox cannot start, the script does not run.
-
-## Work with a script
+## Write and test it
 
 1. Create it in the project and choose where it runs.
 2. Try it on recorded traffic. This sends nothing.
@@ -40,6 +30,20 @@ If it needs more, it has to ask, and you see the request. If the sandbox cannot 
 4. Turn it on.
 
 If a script fails or takes too long, Rawbyte stops it, and the message names the line. The request that waited for it is not sent half finished.
+
+## What a script may do
+
+A script runs in a sandbox, a closed environment. It starts without network, files or access to other programs, and it has limits for memory and time.
+
+:::facts
+
+- **Sending** A script asks Rawbyte to send a request. Scope, limits and the [decision table](/docs/concepts/permissions-and-approvals/#the-decision-table) apply as for every other caller
+- **Secrets** A script sees labels. If it signs something, it names the key, and the engine does the calculation
+- **Files** Only the ones that you choose
+
+:::
+
+If it needs more, it has to ask, and you see the request. If the sandbox cannot start, the script does not run.
 
 ## Scripts from others
 

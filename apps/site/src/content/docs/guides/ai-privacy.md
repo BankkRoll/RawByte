@@ -5,7 +5,7 @@ section: Guides
 order: 3
 ---
 
-An AI model has to read something to help you. With a cloud provider, that text leaves your computer. This guide shows what is sent, how to control it, and how to keep everything local.
+An AI model has to read something to help you. With a cloud provider, that text leaves your computer. With a model on this computer, nothing does.
 
 ## What each connection sends
 
@@ -21,9 +21,22 @@ An AI model has to read something to help you. With a cloud provider, that text 
 
 The maintainers of Rawbyte receive nothing in any of these cases.
 
+## Keep a project local
+
+1. Connect a [local model](/docs/guides/connect-ai/#connect-a-local-model).
+2. Open **Settings**, **AI**, and turn on **local only** for the project.
+
+The switch works at the network level and not in the settings of a provider. It blocks every cloud provider, every fallback and every remote MCP server. An address on another machine counts as remote.
+
 ## What the model reads
 
-The model receives your instructions, the name that you entered for it, the scope, and the parts of the project that the task needs: requests, responses, source code, notes and findings. Long results are sent as a summary first. The model has to ask for more.
+:::facts
+
+- **Always** Your instructions, the name that you entered for it, and the scope
+- **As the task needs it** Requests, responses, source code, notes and findings
+- **Long results** Are sent as a summary first. The model has to ask for more
+
+:::
 
 The context list in the agent panel shows which facts, requests and files the model can see. Remove what it does not need.
 
@@ -35,22 +48,16 @@ Passwords and tokens that Rawbyte knows are replaced before anything is sent:
 Authorization: Bearer {{admin.token}}
 ```
 
-The agent can use the account without seeing the token. If it asks to see a secret, you decide in the app. The real value is added when the request is sent to a target in scope.
+The agent can use the account without seeing the token. The real value is added when the request is sent to a target in scope. If the agent asks to see a secret, you decide in the app.
 
-This protects known secrets only. It does not recognize every secret, and personal data on a page is not a secret to Rawbyte. [Secrets and labels](/docs/concepts/secrets-and-labels/) lists what redaction misses.
+> [!WARNING]
+> This protects known secrets only. Rawbyte does not recognize every secret, and personal data on a page is not a secret to it. [Secrets and labels](/docs/concepts/secrets-and-labels/) lists what redaction misses.
 
 ## Check before you send
 
 - **The preview** shows the exact text after redaction. Look at it when you start with a new target.
 - **Rules for each host** decide what may be sent. Block the hosts that hold patient or payment data, for example.
 - **The usage history** is stored on your computer, with tokens and costs. Prices are estimates.
-
-## Keep a project local
-
-1. Connect a [local model](/docs/guides/connect-ai/).
-2. Open **Settings**, then **AI**, and turn on **local only** for the project.
-
-The switch works at the network level and not in the settings of a provider. It blocks every cloud provider, every fallback and every remote MCP server. An address on another machine counts as remote.
 
 ## Ask before you use a cloud model
 
@@ -63,7 +70,8 @@ A contract or a program can forbid sending data to third parties. Before you con
 
 If one answer is unclear, use a local model.
 
-> [!WARNING]
-> What was sent to a provider cannot be called back. If you sent a live secret by accident, treat it as leaked: tell the owner, and have it replaced.
+## If you sent a secret by accident
+
+What was sent to a provider cannot be called back. Treat a live secret as leaked: tell the owner, and have it replaced.
 
 The [privacy policy](/privacy/#5-ai-providers) has the short version of this page.

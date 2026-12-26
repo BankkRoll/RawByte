@@ -6,9 +6,7 @@ order: 5
 nav: Scope rules
 ---
 
-This page gives the exact syntax of scope rules and shows what they match. [Scope and the gate](/docs/concepts/scope-and-gate/) explains the ideas behind them.
-
-Enter rules in [Scope](/docs/workbench/scope/), one in each line. **Test a URL** shows which rule decides.
+Enter rules in [Scope](/docs/workbench/scope/), one in each line. **Test a URL** shows which rule decides. [Scope and the gate](/docs/concepts/scope-and-gate/) explains the ideas behind them.
 
 ## Form
 
@@ -23,7 +21,7 @@ Enter rules in [Scope](/docs/workbench/scope/), one in each line. **Test a URL**
 | Port   | One port, or a range such as `8000-8100`               | Any port. With a scheme, its standard port |
 | Path   | The start of a path                                    | Any path                                   |
 
-`ws` counts as `http`, and `wss` as `https`, because a WebSocket starts as a normal request.
+`ws` counts as `http`, and `wss` as `https`, because a WebSocket starts as a normal request. A rule can be up to 2048 bytes long.
 
 ## What an inclusion allows
 
@@ -65,9 +63,13 @@ Here `example.com` and `*.example.com` are included, and one exclusion is added:
 
 Exclusions are wider than inclusions on purpose:
 
-- They ignore the protocol. An exclusion for `https://` blocks its port for everything.
-- They match a path in every likely reading: encoded, doubled, with dots, semicolons or backslashes.
-- A path exclusion blocks raw TCP to that host and port completely, because the gate cannot see paths there.
+:::facts
+
+- **Protocol** They ignore it. An exclusion for `https://` blocks its port for everything
+- **Path** They match it in every likely reading: encoded, doubled, with dots, semicolons or backslashes
+- **Raw TCP** A path exclusion blocks it completely to that host and port, because the gate cannot see paths there
+
+:::
 
 ## Rules that are refused
 
@@ -82,11 +84,9 @@ Exclusions are wider than inclusions on purpose:
 | `https://user@example.com` | Sign-in data does not belong in a rule                            |
 | `example.com/a?b=1`        | Rules do not look at the query string                             |
 
-A rule can be up to 2048 bytes long.
-
 ## Special addresses
 
-These need a rule that names an address or a network which is completely of that kind:
+A rule opens one of these only if it names the address, or a network that is completely of that kind:
 
 | Address            | Group          |
 | ------------------ | -------------- |
@@ -114,4 +114,12 @@ This also applies to the result of a name lookup. If `shop.example.com` leads to
 
 ## Different spellings of one host
 
-Upper case, a dot at the end, percent encoding, international names and unusual forms of an IPv4 address, such as `0x7f.1`, are brought into one form before they are compared. URLs with sign-in data, spaces, backslashes or control characters are refused, because programs disagree on what they mean.
+Rawbyte brings these into one form before it compares them:
+
+- upper case
+- a dot at the end
+- percent encoding
+- international names
+- unusual forms of an IPv4 address, such as `0x7f.1`
+
+It refuses URLs with sign-in data, spaces, backslashes or control characters, because programs disagree on what they mean.

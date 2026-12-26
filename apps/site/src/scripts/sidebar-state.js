@@ -3,6 +3,13 @@
 ;(() => {
   const sidebar = document.currentScript?.parentElement
   if (!sidebar) return
+  // The list ends higher while the notice is visible, which decides how far it has to scroll.
+  // `notice.ts` keeps the value up to date.
+  const notice = document.querySelector(".notice")
+  document.documentElement.style.setProperty(
+    "--notice-visible",
+    `${Math.max(0, notice?.getBoundingClientRect().bottom ?? 0)}px`
+  )
   let top = 0
   try {
     const [scrolled, ...open] = (

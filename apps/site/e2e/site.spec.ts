@@ -69,12 +69,29 @@ const findLayoutProblems = () => {
       }
     }
   }
-  for (const image of document.images) {
-    if (image.checkVisibility() && image.naturalWidth === 0) {
-      problems.push(`no picture: ${image.src}`)
-    }
-  }
   return problems
+}
+
+/**
+ * Lists the pictures that do not appear within five seconds. After a change of the width the
+ * browser may load another file, so the wait and the check have to be one step.
+ */
+const findMissingPictures = async () => {
+  const isMissing = (image: HTMLImageElement) => {
+    const source = image.parentElement?.querySelector("source")
+    const chosen = source && matchMedia(source.media).matches ? source : image
+    const { pathname } = new URL(image.currentSrc || image.src)
+    // The file of the last width counts as loaded until the browser changes it.
+    const isCurrent = (chosen.srcset || image.src).includes(pathname)
+    return !isCurrent || image.naturalWidth === 0
+  }
+  const images = [...document.images].filter((image) => image.checkVisibility())
+  for (const image of images) image.loading = "eager"
+  const end = performance.now() + 5_000
+  while (images.some(isMissing) && performance.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return images.filter(isMissing).map(({ src }) => `no picture: ${src}`)
 }
 
 const newPage = async (browser: Browser, theme: string) => {
@@ -103,7 +120,10 @@ for (const { theme, part } of PARTS_BY_THEME) {
       await openFully(page, path)
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 })
-        const found = await page.evaluate(findLayoutProblems)
+        const found = [
+          ...(await page.evaluate(findMissingPictures)),
+          ...(await page.evaluate(findLayoutProblems)),
+        ]
         problems.push(...found.map((text) => `${path} at ${width}: ${text}`))
         if (!CONTRAST_WIDTHS.includes(width)) continue
         const { violations } = await new AxeBuilder({ page })
@@ -322,7 +342,7 @@ test("code can be copied", async ({ page, context }) => {
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   // Windows changes the line ends.
   expect(copied.replaceAll("\r\n", "\n")).toMatch(
-    /cargo xtask setup\ncargo xtask dev$/
+    /^git clone \S+\ncd RawByte\ncargo xtask setup$/
   )
 })
 

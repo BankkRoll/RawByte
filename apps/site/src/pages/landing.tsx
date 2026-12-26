@@ -262,7 +262,7 @@ export function Landing() {
             </p>
           </div>
           <Figure
-            name="traffic"
+            name="overview"
             sizes="(width >= 85rem) 54rem, (width >= 80rem) 62vw, 94vw"
           >
             Traffic, with a query, the request and its response. Sample data.
