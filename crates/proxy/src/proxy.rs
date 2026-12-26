@@ -18,10 +18,7 @@ use tokio::{sync::Semaphore, time::sleep};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    Intercept, Recorder, Settings,
-    connection::serve,
-    listen::Door,
-    shared::{Memory, Shared},
+    Intercept, Recorder, Settings, connection::serve, listen::Door, shared::Shared, shares::Shares,
 };
 
 /// How long a listener waits after the system could not accept a connection.
@@ -95,8 +92,8 @@ impl Proxy {
             stop: CancellationToken::new(),
             // Zero stands for "no exchange" in events.
             numbers: AtomicU64::new(1),
-            exchanges: Semaphore::new(limits.exchanges),
-            memory: Memory::new(limits.memory_bytes),
+            connections: Arc::new(Semaphore::new(limits.connections)),
+            shares: Shares::new(&limits),
             versions: Mutex::default(),
             settings,
         });
@@ -159,7 +156,15 @@ impl Drop for Proxy {
 }
 
 async fn accept(shared: Arc<Shared>, door: Door) {
-    let free = Arc::new(Semaphore::new(shared.settings.limits.connections));
+    // SECURITY: every program on this computer can connect. Those that have not signed in get
+    // places of their own, so they cannot keep the browser out.
+    let free = if shared.settings.credential.is_some() {
+        Arc::new(Semaphore::new(
+            shared.settings.limits.connections.div_ceil(8),
+        ))
+    } else {
+        Arc::clone(&shared.connections)
+    };
     let stop = shared.stop.clone();
     let accepting = async {
         loop {
@@ -171,11 +176,10 @@ async fn accept(shared: Arc<Shared>, door: Door) {
                 sleep(PAUSE).await;
                 continue;
             };
-            let connection = Box::pin(serve(Arc::clone(&shared), stream));
+            let connection = Box::pin(serve(Arc::clone(&shared), stream, slot));
             let stop = shared.stop.clone();
             shared.tasks.spawn(async move {
                 let _ = stop.run_until_cancelled_owned(connection).await;
-                drop(slot);
             });
         }
     };

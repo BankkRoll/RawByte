@@ -5,7 +5,7 @@ use rawbyte_core::Actor;
 use rawbyte_gate::{Host, Target, TestKind};
 
 use super::{Action, Content, DecideError, Direction, Intercept, Reply, Switches, WhenOff};
-use crate::{Decider, Source};
+use crate::{Confirmed, Decider, Source};
 
 const ALL: Switches = Switches {
     requests: true,
@@ -18,6 +18,7 @@ fn person() -> Decider {
     Decider {
         actor: Actor::User,
         kind: TestKind::Manual,
+        confirmed: None,
     }
 }
 
@@ -25,6 +26,7 @@ fn pack() -> Decider {
     Decider {
         actor: Actor::Pack { name: "p".into() },
         kind: TestKind::Scan,
+        confirmed: None,
     }
 }
 
@@ -153,12 +155,60 @@ async fn actions_have_to_fit() {
         queue.decide(item, &by, Action::Drop).unwrap();
         assert_eq!(held.await.unwrap(), Action::Drop);
     }
-    let held = hold(&queue, message(Direction::ToBrowser));
+}
+
+/// Whoever writes an answer or changes a request chooses what the person's browser asks for next.
+#[tokio::test]
+async fn a_tool_needs_a_confirmation_for_every_change() {
+    let answer = |text: &str| Action::Answer(Reply::Http1(text.into()));
+    let response = Content::Response(Reply::Http1(b"old".to_vec()));
+    let message = message(Direction::ToBrowser);
+    let edit = |text: &str| Action::EditMessage(text.into());
+    let send = |text: &str| Action::EditRequest(Message::Http1(text.into()));
+    for (content, action, other) in [
+        (request(), answer("new"), answer("other")),
+        (request(), send("new"), send("other")),
+        (response, answer("new"), answer("other")),
+        (message, edit("new"), edit("other")),
+    ] {
+        let queue = queue();
+        let held = hold(&queue, content);
+        wait_for(&queue, 1).await;
+        let item = queue.waiting()[0].item;
+        let confirmed = |item, action: &Action| Decider {
+            confirmed: Some(Arc::new(Confirmed {
+                item,
+                action: action.clone(),
+            })),
+            ..pack()
+        };
+        let another_item = confirmed(item + 1, &action);
+        let another_change = confirmed(item, &other);
+        for by in [pack(), another_item, another_change] {
+            let decided = queue.decide(item, &by, action.clone());
+            assert_eq!(decided, Err(DecideError::NotConfirmed), "{by:?}");
+            assert_eq!(queue.waiting().len(), 1, "it goes on waiting");
+        }
+        let by = confirmed(item, &action);
+        queue.decide(item, &by, action.clone()).unwrap();
+        assert_eq!(held.await.unwrap(), action);
+    }
+
+    // A tool's own browser is not the person's.
+    let queue = queue();
+    let task = tokio::spawn({
+        let queue = Arc::clone(&queue);
+        async move {
+            let source = Source::Tool(TestKind::Scan);
+            let target = target();
+            let held = queue.hold(1, source, &target, request(), |_| ());
+            held.await.action
+        }
+    });
     wait_for(&queue, 1).await;
-    queue
-        .decide(queue.waiting()[0].item, &pack(), edit())
-        .unwrap();
-    assert_eq!(held.await.unwrap(), edit());
+    let item = queue.waiting()[0].item;
+    queue.decide(item, &pack(), answer("own")).unwrap();
+    assert_eq!(task.await.unwrap(), answer("own"));
 }
 
 #[tokio::test(start_paused = true)]

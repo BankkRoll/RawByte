@@ -7,12 +7,12 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rawbyte_client::{ConnectionDetails, Message};
+use rawbyte_client::{ClientError, ConnectionDetails, Guard, Message};
 use rawbyte_core::Timestamp;
 use rawbyte_gate::{Header, Scheme};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::{Mutex, OwnedSemaphorePermit},
+    sync::Mutex,
     time::timeout,
 };
 
@@ -21,10 +21,11 @@ use crate::{
     browser::{After, pieces},
     direct::is_for,
     exchange::{Incoming, head_of, hold},
-    http1::lists,
+    http1::{RequestHead, switches_as_asked},
     record::Record,
-    route::{Lane, Route, route},
-    shared::{Memory, Shared},
+    route::Lane,
+    shared::{Lanes, Shared},
+    shares::Account,
     split::Splitter,
     websocket::{Compression, FrameHead, Inflater, frame, mask},
     wire::{Stream, Wire},
@@ -38,28 +39,39 @@ const FAREWELL: Duration = Duration::from_secs(5);
 /// Most frames of one message whose lengths are recorded.
 const MOST_FRAMES: usize = 1000;
 
+/// Most bytes read ahead while a message waits for a decision.
+const MOST_AHEAD: usize = 64 * 1024;
+
+/// Time to write one part to a side that reads nothing.
+const WRITE_TIME: Duration = Duration::from_secs(300);
+
 /// Opens the connection, and passes messages on until it ends.
 pub(crate) async fn run(
     shared: &Arc<Shared>,
+    lanes: &Lanes,
     incoming: &Incoming,
     lane: Lane,
     record: &mut Record,
     wire: &mut Wire,
 ) -> Result<After, Failure> {
     let target = &incoming.target;
-    // SECURITY: this request does not go through the client, which would check every reading. So
-    // only a message with one single reading is accepted, also after a person edited it.
+    // SECURITY: the client does not send this request, but it reads and checks it. Only a message
+    // with one single receiver is accepted, also after a person edited it.
     let head = head_of(&incoming.message)
         .filter(|head| is_alone(&incoming.message, head.raw().len()))
         .ok_or(Problem::Unclear)?;
     if !is_for(&incoming.message, target) {
         return Err(Problem::WrongHost.into());
     }
-    match route(&shared.gate, target, Some(head.target()), shared.kind()).await {
-        Route::InScope => {}
-        Route::Stopped => return Err(Problem::Stopped.into()),
-        Route::Outside(_) => return Err(Problem::Outside.into()),
-    }
+    let kind = match lane {
+        Lane::Browsing => shared.kind(),
+        Lane::Testing(kind) => kind,
+    };
+    let guard = |message: &Message| Guard::new(shared.gate.clone(), kind, target, message);
+    let refused = |error: ClientError| Failure::from(&error);
+    // Before the connection opens, so that a refused request contacts nobody.
+    let first = guard(&incoming.message).map_err(refused)?;
+    first.check().await.map_err(refused)?;
     let stream = shared
         .connect(target, lane)
         .await
@@ -102,6 +114,12 @@ pub(crate) async fn run(
         .begin(target, head.target(), &mut required)
         .map_err(|error| Failure::from(&error))?;
     let bytes = head.with_headers(&required);
+    // SECURITY: these are the final bytes and the address they go to. Connecting took time, so the
+    // scope may have changed. The same guard is asked for every part that follows.
+    let guard = guard(&Message::Http1(bytes.as_slice().into()))
+        .map_err(refused)?
+        .at(address);
+    guard.check().await.map_err(refused)?;
     if bytes != head.raw() {
         let piece = Piece::Head(Bytes::copy_from_slice(&bytes));
         record.write(Part::Sent, piece).await;
@@ -110,7 +128,8 @@ pub(crate) async fn run(
     server.write_all(&bytes).await.map_err(lost)?;
     server.flush().await.map_err(lost)?;
 
-    let Some((splitter, rest)) = answer(shared, record, wire, &mut server).await? else {
+    let Some((splitter, rest)) = answer(shared, &head, &guard, record, wire, &mut server).await?
+    else {
         return Ok(After::Vanish);
     };
     let Some(head) = splitter.head().filter(|head| head.status == Some(101)) else {
@@ -126,7 +145,13 @@ pub(crate) async fn run(
         });
     };
     let compression = Compression::agreed(head.values("sec-websocket-extensions"));
-    pump(shared, incoming, record, wire, server, rest, compression).await;
+    let open = Open {
+        shared,
+        lanes,
+        incoming,
+        guard: &guard,
+    };
+    pump(&open, record, wire, server, rest, compression).await;
     Ok(After::Close)
 }
 
@@ -138,6 +163,8 @@ fn is_alone(message: &Message, head: usize) -> bool {
 /// Passes on the answer to the handshake. `None` means that the browser is gone.
 async fn answer(
     shared: &Shared,
+    request: &RequestHead,
+    guard: &Guard,
     record: &mut Record,
     wire: &mut Wire,
     server: &mut Box<dyn Stream>,
@@ -156,16 +183,15 @@ async fn answer(
             }
             return Ok(Some((splitter, Bytes::new())));
         }
+        let checked = guard.check().await;
+        checked.map_err(|error| Failure::from(&error))?;
         let mut bytes = Bytes::copy_from_slice(buffer.get(..count).unwrap_or_default());
         let parts = splitter
             .feed(&mut bytes)
             .map_err(|_| Failure::from(Problem::ServerProtocol))?;
         if let Some(head) = splitter.head() {
             record.ending.status = head.status;
-            let is_socket = head
-                .values("upgrade")
-                .any(|value| lists(value, "websocket"));
-            if head.status == Some(101) && !is_socket {
+            if head.status == Some(101) && !switches_as_asked(request, head) {
                 return Err(Failure {
                     problem: Problem::ServerProtocol,
                     evidence: "the server switched to a protocol that nobody asked for".into(),
@@ -187,9 +213,27 @@ async fn answer(
     }
 }
 
+/// What both directions of an open connection use.
+struct Open<'a> {
+    shared: &'a Arc<Shared>,
+    lanes: &'a Lanes,
+    incoming: &'a Incoming,
+    guard: &'a Guard,
+}
+
+impl Open<'_> {
+    /// Asks whether the connection may still be used.
+    ///
+    /// SECURITY: this is called for every piece that arrives, before it is sent or kept, and for
+    /// every message that waited. A scope can become narrower at any time, and the gate leaves a
+    /// connection of the person's browsing open.
+    async fn allowed(&self) -> Result<(), Ended> {
+        self.guard.check().await.map_err(|_| Ended)
+    }
+}
+
 async fn pump(
-    shared: &Arc<Shared>,
-    incoming: &Incoming,
+    open: &Open<'_>,
     record: &mut Record,
     wire: &mut Wire,
     server: Box<dyn Stream>,
@@ -204,8 +248,7 @@ async fn pump(
         compression.map(|agreed| Inflater::new(keeps_state(agreed)))
     };
     let mut to_server = Flow {
-        shared,
-        incoming,
+        open,
         number,
         record: &record,
         direction: Direction::ToServer,
@@ -217,8 +260,7 @@ async fn pump(
         has_closed: false,
     };
     let mut to_browser = Flow {
-        shared,
-        incoming,
+        open,
         number,
         record: &record,
         direction: Direction::ToBrowser,
@@ -250,40 +292,32 @@ async fn pump(
 struct Kept {
     bytes: Vec<u8>,
     limit: usize,
-    memory: Option<OwnedSemaphorePermit>,
-    paid: usize,
+    memory: Account,
     is_cut: bool,
 }
 
 impl Kept {
-    const STEP: usize = 64 * 1024;
-
-    const fn new(limit: usize) -> Self {
+    const fn new(limit: usize, memory: Account) -> Self {
         Self {
             bytes: Vec::new(),
             limit,
-            memory: None,
-            paid: 0,
+            memory,
             is_cut: false,
         }
     }
 
-    fn push(&mut self, memory: &Memory, part: &[u8]) {
+    fn push(&mut self, part: &[u8]) {
         if self.is_cut || part.is_empty() {
             return;
         }
         let left = self.limit.saturating_sub(self.bytes.len());
         let kept = part.get(..left.min(part.len())).unwrap_or_default();
-        while self.paid < self.bytes.len().saturating_add(kept.len()) {
-            let Some(more) = memory.try_take(Self::STEP) else {
-                self.is_cut = true;
-                return;
-            };
-            match &mut self.memory {
-                Some(paid) => paid.merge(more),
-                none => *none = Some(more),
-            }
-            self.paid = self.paid.saturating_add(Self::STEP);
+        if !self
+            .memory
+            .try_reach(self.bytes.len().saturating_add(kept.len()))
+        {
+            self.is_cut = true;
+            return;
         }
         self.bytes.extend_from_slice(kept);
         self.is_cut = kept.len() < part.len();
@@ -305,8 +339,7 @@ struct Arriving {
 
 /// One direction.
 struct Flow<'a, 'r, R, W> {
-    shared: &'a Arc<Shared>,
-    incoming: &'a Incoming,
+    open: &'a Open<'a>,
     number: u64,
     record: &'a Mutex<&'r mut Record>,
     direction: Direction,
@@ -359,28 +392,41 @@ where
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Ended> {
-        self.writer.write_all(bytes).await?;
-        self.writer.flush().await?;
+        let write = async {
+            self.writer.write_all(bytes).await?;
+            self.writer.flush().await
+        };
+        timeout(WRITE_TIME, write).await.map_err(|_| Ended)??;
         Ok(())
     }
 
     fn start(&self, head: &FrameHead) -> Arriving {
-        let limits = &self.shared.settings.limits;
+        let limits = &self.open.shared.settings.limits;
         let is_held = !head.is_control()
             && self
+                .open
                 .shared
                 .intercept
-                .may_hold(&self.incoming.target, |switches| switches.messages);
+                .may_hold(&self.open.incoming.target, |switches| switches.messages);
         let is_buffered = is_held || (self.is_rewritten && head.is_compressed());
+        let kept = |limit| {
+            let host = &self.open.incoming.target.host;
+            let memory = self
+                .open
+                .shared
+                .shares
+                .message(host, &self.open.lanes.share);
+            Kept::new(limit, memory)
+        };
         Arriving {
             opcode: head.opcode,
             is_compressed: head.is_compressed(),
             is_odd: head.opcode == 0,
             frames: Vec::new(),
             wire_bytes: 0,
-            payload: Kept::new(limits.message_bytes),
-            content: Kept::new(limits.message_bytes),
-            raw: is_buffered.then(|| Kept::new(limits.held_bytes)),
+            payload: kept(limits.message_bytes),
+            content: kept(limits.message_bytes),
+            raw: is_buffered.then(|| kept(limits.held_bytes)),
         }
     }
 
@@ -393,18 +439,7 @@ where
             }
         };
         let is_new = head.is_control() || head.opcode != 0 || message.is_none();
-        if is_new {
-            // SECURITY: a scope can become narrower while the connection is open.
-            let route = route(
-                &self.shared.gate,
-                &self.incoming.target,
-                Some(&self.incoming.path),
-                self.shared.kind(),
-            );
-            if route.await != Route::InScope {
-                return Err(Ended);
-            }
-        }
+        self.open.allowed().await?;
         // Control frames may stand between the frames of a message.
         let mut single = head.is_control().then(|| self.start(&head));
         if single.is_none() && is_new {
@@ -444,7 +479,7 @@ where
             return self.write(bytes).await;
         };
         let before = raw.bytes.len();
-        raw.push(&self.shared.memory, bytes);
+        raw.push(bytes);
         if !raw.is_cut {
             return Ok(());
         }
@@ -454,7 +489,7 @@ where
         }
         let kept = raw.bytes.len().saturating_sub(before);
         let raw = message.raw.take().map_or_default(|raw| raw.bytes);
-        self.shared.recorder.event(Event::NotHeld {
+        self.open.shared.recorder.event(Event::NotHeld {
             number: self.number,
         });
         self.write(&raw).await?;
@@ -467,6 +502,7 @@ where
             if self.pending.is_empty() {
                 self.fill().await?;
             }
+            self.open.allowed().await?;
             let left = usize::try_from(head.length.saturating_sub(at)).unwrap_or(usize::MAX);
             let count = self.pending.len().min(left);
             let rest = self.pending.split_off(count);
@@ -475,12 +511,12 @@ where
             if let Some(key) = head.mask {
                 mask(&mut part, key, at);
             }
-            message.payload.push(&self.shared.memory, &part);
+            message.payload.push(&part);
             if message.is_compressed
                 && let Some(inflater) = &mut self.inflater
             {
                 let content = &mut message.content;
-                inflater.feed(&part, |bytes| content.push(&self.shared.memory, bytes));
+                inflater.feed(&part, |bytes| content.push(bytes));
             }
             let count = u64::try_from(count).unwrap_or(u64::MAX);
             at = at.saturating_add(count);
@@ -496,7 +532,7 @@ where
             && let Some(inflater) = &mut self.inflater
         {
             let kept = &mut message.content;
-            let is_right = inflater.end(|bytes| kept.push(&self.shared.memory, bytes));
+            let is_right = inflater.end(|bytes| kept.push(bytes));
             if is_right {
                 content = Some(std::mem::take(&mut message.content.bytes));
             }
@@ -509,9 +545,15 @@ where
         };
         let readable = content.as_ref().unwrap_or(&message.payload.bytes).clone();
         let action = if is_whole {
-            self.decide(&message, readable.clone()).await?
+            let action = self.decide(&message, readable.clone()).await?;
+            if self.open.allowed().await.is_err() {
+                self.write_down(message, content, Fate::Dropped, is_whole)
+                    .await;
+                return Err(Ended);
+            }
+            action
         } else {
-            self.shared.recorder.event(Event::NotHeld {
+            self.open.shared.recorder.event(Event::NotHeld {
                 number: self.number,
             });
             Action::Forward
@@ -547,20 +589,20 @@ where
     }
 
     async fn decide(&mut self, message: &Arriving, payload: Vec<u8>) -> Result<Action, Ended> {
-        let shared = Arc::clone(self.shared);
+        let shared = Arc::clone(self.open.shared);
         let content = Content::Message {
             direction: self.direction,
             is_text: message.opcode == 1,
             payload,
         };
-        let held = hold(&shared, self.number, &self.incoming.target, content);
+        let held = hold(&shared, self.number, &self.open.incoming.target, content);
         tokio::pin!(held);
         loop {
             tokio::select! {
                 biased;
                 verdict = &mut held => return Ok(verdict.action),
                 // Notices when the sender leaves. It reads ahead only a little.
-                filled = self.fill(), if self.pending.len() < Kept::STEP => filled?,
+                filled = self.fill(), if self.pending.len() < MOST_AHEAD => filled?,
             }
         }
     }

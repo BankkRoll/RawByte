@@ -7,12 +7,12 @@
 use std::{future::poll_fn, io, net::IpAddr, sync::Arc, task::Poll, time::Duration};
 
 use bytes::Bytes;
-use http::{HeaderName, HeaderValue, Method, Request, Uri};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use rawbyte_client::{Field, Http2Request, Message, changes_receiver};
 use rawbyte_core::Timestamp;
 use rawbyte_gate::{Header, RequestPermit, Requests, Scheme, Target};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, copy_bidirectional},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     time::Instant,
 };
 
@@ -20,10 +20,11 @@ use crate::{
     Facts, Failure, OutsideReason, Piece, Problem,
     browser::{After, Browser, pieces},
     exchange::{Incoming, head_of, refuse},
+    http1::{RequestHead, switches_as_asked, trailer_names},
     route::Lane,
     shared::{Lanes, Shared},
     split::Splitter,
-    wire::{Counted, Passed, Stream, Wire},
+    wire::{Counted, Passed, Stream, Wire, pipe},
 };
 
 /// How long an idle connection is kept for the next request of the same browser connection.
@@ -120,6 +121,11 @@ async fn open(shared: &Shared, target: &Target) -> Result<Line, Failure> {
 /// Whether the message has one receiver only, and that is this target.
 pub(crate) fn is_for(message: &Message, target: &Target) -> bool {
     let names_target = |value: &[u8]| {
+        // A URL reader repairs or drops other characters, and a server may not.
+        let is_plain = |byte: &u8| byte.is_ascii_alphanumeric() || b".-_:[]".contains(byte);
+        if !value.iter().all(is_plain) {
+            return false;
+        }
         let scheme = if target.scheme == Scheme::Https {
             "https"
         } else {
@@ -128,14 +134,18 @@ pub(crate) fn is_for(message: &Message, target: &Target) -> bool {
         str::from_utf8(value)
             .ok()
             .and_then(|value| Target::from_url(&format!("{scheme}://{value}")).ok())
-            .is_some_and(|(named, path)| named == *target && path == "/")
+            .is_some_and(|(named, _)| named == *target)
     };
+    // SECURITY: some servers treat a trailer like a header.
     match message {
-        Message::Http1(_) => head_of(message).is_some_and(|head| {
+        Message::Http1(payload) => head_of(message).is_some_and(|head| {
+            let body = payload.wire_bytes().get(head.raw().len()..);
+            let trailers = trailer_names(head.framing, body.unwrap_or_default());
             let mut receivers = head.fields().filter(|(name, _)| changes_receiver(name));
             receivers.next().is_some_and(|(name, value)| {
                 name.eq_ignore_ascii_case(b"host") && names_target(value)
             }) && receivers.next().is_none()
+                && !trailers.into_iter().any(changes_receiver)
         }),
         Message::Http2(request) => {
             let mut receivers = request
@@ -146,6 +156,10 @@ pub(crate) fn is_for(message: &Message, target: &Target) -> bool {
                 .next()
                 .is_some_and(|field| field.is(":authority") && names_target(&field.value))
                 && receivers.next().is_none()
+                && !request
+                    .trailers
+                    .iter()
+                    .any(|field| changes_receiver(&field.name))
         }
     }
 }
@@ -244,7 +258,8 @@ async fn take_idle(lanes: &Lanes, target: &Target) -> Option<Line> {
 }
 
 /// The answer of an HTTP/1.1 server on its way to the browser.
-struct Relay {
+struct Relay<'a> {
+    request: &'a RequestHead,
     splitter: Splitter,
     /// Whether the browser got a part of the final answer.
     has_started: bool,
@@ -254,7 +269,7 @@ struct Relay {
     rest: Bytes,
 }
 
-impl Relay {
+impl Relay<'_> {
     /// Runs until the answer or the connection ends. Returns false if the browser is gone.
     async fn run(
         &mut self,
@@ -286,6 +301,18 @@ impl Relay {
                 .feed(&mut bytes)
                 .map_err(|_| Failure::from(Problem::ServerProtocol))?;
             *status = self.splitter.head().and_then(|head| head.status);
+            // SECURITY: after this answer the connection is a pipe to that server. A browser that
+            // did not ask for it goes on with requests, which can be for other sites and contain
+            // the password of this listener.
+            if let Some(head) = self.splitter.head()
+                && head.status == Some(101)
+                && !switches_as_asked(self.request, head)
+            {
+                return Err(Failure {
+                    problem: Problem::ServerProtocol,
+                    evidence: "the server switched to a protocol that nobody asked for".into(),
+                });
+            }
             for (interim, piece) in pieces(parts) {
                 if interim == Some(100) {
                     continue;
@@ -310,6 +337,7 @@ async fn forward_http1(
     browser: &mut Browser<'_>,
 ) -> Result<After, Failure> {
     let target = &incoming.target;
+    let head = head_of(&incoming.message).ok_or(Problem::Unclear)?;
     let idle = take_idle(lanes, target).await;
     let is_reused = idle.is_some();
     let line = match (idle, target.scheme) {
@@ -328,6 +356,7 @@ async fn forward_http1(
 
     let splitter = Splitter::new(incoming.method == "HEAD", shared.settings.limits.head_bytes);
     let mut relay = Relay {
+        request: &head,
         splitter,
         has_started: false,
         is_written: false,
@@ -346,6 +375,7 @@ async fn forward_http1(
         has_started,
         is_written,
         rest,
+        ..
     } = relay;
 
     let stream = reader.unsplit(writer);
@@ -353,9 +383,7 @@ async fn forward_http1(
         && let Browser::Http1 { wire, .. } = browser
     {
         if wire.send(&rest).await.is_ok() {
-            let mut stream = stream;
-            // Either side may end it at any time, which is not a failure.
-            let _ = copy_bidirectional(&mut **wire, &mut stream).await;
+            pipe(&mut **wire, stream).await;
         }
         return Ok(After::Close);
     }
@@ -413,13 +441,20 @@ fn http2_request(request: &Http2Request) -> Option<Request<()>> {
     let mut output = Request::new(());
     *output.method_mut() = Method::from_bytes(pseudo(":method")?.as_bytes()).ok()?;
     *output.uri_mut() = uri;
-    for field in request.fields.iter().filter(|f| !f.name.starts_with(b":")) {
-        output.headers_mut().append(
+    let headers = request.fields.iter();
+    *output.headers_mut() = header_map(headers.filter(|field| !field.name.starts_with(b":")))?;
+    Some(output)
+}
+
+fn header_map<'a>(fields: impl IntoIterator<Item = &'a Field>) -> Option<HeaderMap> {
+    let mut map = HeaderMap::new();
+    for field in fields {
+        map.append(
             HeaderName::from_bytes(&field.name).ok()?,
             HeaderValue::from_bytes(&field.value).ok()?,
         );
     }
-    Some(output)
+    Some(map)
 }
 
 fn http2_failed(error: &h2::Error) -> Failure {
@@ -477,9 +512,10 @@ async fn exchange_http2(
 ) -> Result<After, Failure> {
     let failed = |error: h2::Error| http2_failed(&error);
     let body = message.body.wire_bytes();
+    let trailers = &message.trailers;
     let mut client = client.ready().await.map_err(failed)?;
     let (response, mut output) = client
-        .send_request(request, body.is_empty())
+        .send_request(request, body.is_empty() && trailers.is_empty())
         .map_err(failed)?;
     let upload = async {
         let mut bytes = Bytes::copy_from_slice(body);
@@ -489,8 +525,11 @@ async fn exchange_http2(
                 break;
             };
             let part = bytes.split_to(ready?.min(bytes.len()));
-            let is_last = bytes.is_empty();
+            let is_last = bytes.is_empty() && trailers.is_empty();
             output.send_data(part, is_last)?;
+        }
+        if !trailers.is_empty() {
+            output.send_trailers(header_map(trailers).ok_or(h2::Reason::INTERNAL_ERROR)?)?;
         }
         Ok(())
     };
@@ -559,10 +598,10 @@ pub(crate) async fn tunnel(
     greets: bool,
 ) {
     let mut record = Record::new(shared, connection, target, None, reason);
-    let mut line = match open(shared, target).await {
+    let line = match open(shared, target).await {
         Ok(line) => line,
         Err(failure) => {
-            shared.failed(connection, Some(&target.host), &failure);
+            shared.failed(connection, Some(target), &failure).await;
             if greets {
                 let _ = wire
                     .send(&crate::browser::page(failure.problem, false))
@@ -576,8 +615,7 @@ pub(crate) async fn tunnel(
     if greets && wire.send(crate::connection::CONNECTED).await.is_err() {
         return;
     }
-    // Either side may end it at any time, which is not a failure.
-    let _ = copy_bidirectional(&mut wire, &mut line.stream).await;
+    pipe(wire, line.stream).await;
 }
 
 #[cfg(test)]
@@ -609,11 +647,28 @@ mod tests {
             ("Host: a.test\r\n", false),
             ("Host: b.test:8080\r\n", false),
             ("Host: a.test:8080/x\r\n", false),
+            ("Host: a.test:8080/\r\n", false),
+            ("Host: a.test:8080#c.test\r\n", false),
+            ("Host: a.test:8080?c.test\r\n", false),
+            ("Host: a.test:8080\\\r\n", false),
+            ("Host: a.te\tst:8080\r\n", false),
+            ("Host: %61.test:8080\r\n", false),
             ("Host: a.test:8080\r\nHost: a.test:8080\r\n", false),
             ("Host: a.test:8080\r\nX-Forwarded-Host: b.test\r\n", false),
             ("Host: a.test:8080\r\nX-Original-URL: /admin\r\n", false),
         ] {
             assert_eq!(is_for(&http1(headers), &target), expected, "{headers:?}");
+        }
+        for (trailer, expected) in [
+            ("X-Sum: 1", true),
+            ("X-Forwarded-Host: b.test", false),
+            ("Host: b.test", false),
+        ] {
+            let message = format!(
+                "POST / HTTP/1.1\r\nHost: a.test:8080\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{trailer}\r\n\r\n"
+            );
+            let message = Message::Http1(message.as_str().into());
+            assert_eq!(is_for(&message, &target), expected, "{trailer}");
         }
         let (target, _) = Target::from_url("https://a.test").unwrap();
         for (fields, expected) in [
@@ -624,6 +679,11 @@ mod tests {
         ] {
             assert_eq!(is_for(&http2(fields), &target), expected, "{fields:?}");
         }
+        let Message::Http2(mut request) = http2(&[(":authority", "a.test")]) else {
+            panic!()
+        };
+        request.trailers = vec![Field::new("x-forwarded-host", "b.test")];
+        assert!(!is_for(&Message::Http2(request), &target));
     }
 
     #[test]

@@ -70,24 +70,40 @@ pub(crate) fn is_this_machine(address: IpAddr) -> bool {
 /// Whether traffic to this address stays on this machine. `None` if the system cannot answer, for
 /// example because it has no route to an IPv6 address.
 ///
-/// Connecting a UDP socket sends nothing. It only makes the system choose a source address, which
-/// equals the destination when that is one of the machine's own addresses.
+/// Nothing is remembered, because a machine gets and loses addresses while Rawbyte runs. Nothing is
+/// sent either:
+///
+/// 1. A system binds a socket only to an address of its own.
+/// 2. A link-local address cannot be bound without its interface. For those, connecting a UDP
+///    socket makes the system choose a source address, which equals the destination when it is an
+///    own one. The first step is still needed: a machine with several IPv6 addresses can choose
+///    another one of them.
 pub(crate) fn stays_here(address: IpAddr) -> Option<bool> {
     if address.is_unspecified() || special_range(address) == Some(SpecialRange::Loopback) {
         return Some(true);
     }
+    is_own(address, can_bind(address), source_for(address))
+}
+
+fn is_own(address: IpAddr, can_bind: bool, source: Option<IpAddr>) -> Option<bool> {
+    if can_bind {
+        return Some(true);
+    }
+    source.map(|source| source == address)
+}
+
+fn can_bind(address: IpAddr) -> bool {
+    UdpSocket::bind((address, 0)).is_ok()
+}
+
+fn source_for(address: IpAddr) -> Option<IpAddr> {
     let any = match address {
         IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
         IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
     };
-    let source = || {
-        let socket = UdpSocket::bind((any, 0))?;
-        socket.connect((address, 9))?;
-        socket.local_addr()
-    };
-    source()
-        .ok()
-        .map(|source: SocketAddr| source.ip() == address)
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    socket.connect((address, 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 /// A new connection that nothing has been sent on.
@@ -169,7 +185,7 @@ impl Socket {
 
 #[cfg(test)]
 mod tests {
-    use super::stays_here;
+    use super::{can_bind, is_own, stays_here};
 
     #[test]
     fn only_own_addresses_stay_on_this_machine() {
@@ -179,6 +195,21 @@ mod tests {
         // Whether there is a route or not, these documentation addresses are never ours.
         for other in ["192.0.2.1", "2001:db8::1"] {
             assert_ne!(stays_here(other.parse().unwrap()), Some(true), "{other}");
+        }
+    }
+
+    /// Which source a system chooses changes from hour to hour, so no test on a real one shows
+    /// this each time.
+    #[test]
+    fn an_own_address_counts_when_the_system_chooses_another_source() {
+        let [own, temporary] = ["2001:db8::1", "2001:db8::2"].map(|text| text.parse().unwrap());
+        assert_eq!(is_own(own, true, Some(temporary)), Some(true));
+        assert_eq!(is_own(own, true, None), Some(true));
+        assert_eq!(is_own(own, false, Some(own)), Some(true));
+        assert_eq!(is_own(own, false, Some(temporary)), Some(false));
+        assert_eq!(is_own(own, false, None), None);
+        for (address, expected) in [("127.0.0.1", true), ("192.0.2.1", false)] {
+            assert_eq!(can_bind(address.parse().unwrap()), expected, "{address}");
         }
     }
 }

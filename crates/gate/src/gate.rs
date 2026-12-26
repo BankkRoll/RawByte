@@ -70,7 +70,7 @@ pub enum GateError {
     #[error("this address is one of Rawbyte's own listeners")]
     OwnListener,
     /// A person's browser asked for a name that leads to this computer.
-    #[error("this name leads to this computer, and no scope rule names that address")]
+    #[error("this name leads to this computer, and the scope does not name both of them")]
     LeadsHere,
     /// The name has no address.
     #[error("the host name could not be found")]
@@ -294,11 +294,14 @@ impl State {
             // SECURITY: a website can point its own name at this computer, and its page can then
             // read what a program here answers. Behind a proxy the browser cannot notice it. An
             // address without a route cannot be reached, so it must not break the site's others.
+            // A rule for the address alone is about that address, not about every name that leads
+            // to it.
             ConnectionClass::UserBrowsing => {
                 let is_claim = !target.host.always_means_this_machine();
                 if is_claim
                     && stays_here(address) == Some(true)
-                    && self.scope.check_address(target, address).is_err()
+                    && (self.scope.check_inclusions(target, None).is_err()
+                        || self.scope.check_address(target, address).is_err())
                 {
                     return Err(GateError::LeadsHere);
                 }
@@ -930,7 +933,7 @@ impl Browsing {
     /// Opens a connection for a person's own browsing. It may leave scope and has no limits, but
     /// it obeys the stop switch, goes only to the address that was looked up and checked, and never
     /// reaches Rawbyte's own listeners. A name other than `localhost` that leads to this computer
-    /// is refused, unless a scope rule names that address.
+    /// is refused, unless the scope includes both the name and that address.
     pub async fn connect(&self, target: &Target) -> Result<GateStream, GateError> {
         self.gate
             .open(ConnectionClass::UserBrowsing, target, TestKind::Manual)

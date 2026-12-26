@@ -15,10 +15,10 @@ use crate::support::{OK, Plan, Server, World, eventually, get};
 #[tokio::test]
 async fn without_a_record_nothing_is_sent() {
     let server = Server::answering(OK).await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     world.notes.fails_to_open.store(true, Ordering::SeqCst);
     let mut tab = world.browser().await;
-    tab.write(get("a.test", server.port, "/")).await;
+    tab.write(get("a.localhost", server.port, "/")).await;
     let answer = tab.rest_text().await;
     assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
     assert_eq!(server.log.connections(), 0);
@@ -28,10 +28,10 @@ async fn without_a_record_nothing_is_sent() {
 #[tokio::test]
 async fn a_record_that_breaks_is_reported() {
     let server = Server::answering(OK).await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     world.notes.fails_to_write.store(true, Ordering::SeqCst);
     let mut tab = world.browser().await;
-    tab.write(get("a.test", server.port, "/")).await;
+    tab.write(get("a.localhost", server.port, "/")).await;
     tab.expect(OK).await;
     let records = world.notes.finished(1).await;
     let expected = Event::NotRecorded {
@@ -46,12 +46,12 @@ async fn a_large_body_is_cut_in_the_record_and_not_for_the_browser() {
     let body = vec![b'x'; 5_000_000];
     let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
     let server = Server::answering([head.as_bytes(), &body].concat()).await;
-    let world = Plan::new(&["a.test"], &[])
+    let world = Plan::new(&["a.localhost"], &[])
         .change(|settings| settings.limits.stored_bytes = 1_000_000)
         .start()
         .await;
     let mut tab = world.browser().await;
-    tab.write(get("a.test", server.port, "/")).await;
+    tab.write(get("a.localhost", server.port, "/")).await;
     assert_eq!(tab.head().await, head);
     assert_eq!(tab.exactly(body.len()).await, body);
     let records = world.notes.finished(1).await;
@@ -103,8 +103,8 @@ const BUFFERS: usize = 32 * 1024 * 1024;
 #[tokio::test]
 async fn a_browser_that_does_not_read_slows_the_server_down() {
     let (server, sent) = endless().await;
-    for host in ["a.test", "outside.test"] {
-        let world = World::new(&["a.test"], &[]).await;
+    for host in ["a.localhost", "outside.localhost"] {
+        let world = World::new(&["a.localhost"], &[]).await;
         let mut tab = world.browser().await;
         sent.store(0, Ordering::SeqCst);
         tab.write(get(host, server.port, "/")).await;
@@ -118,10 +118,10 @@ async fn a_browser_that_does_not_read_slows_the_server_down() {
 #[tokio::test]
 async fn a_slow_disk_slows_the_server_down() {
     let (server, sent) = endless().await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     *world.notes.delay.lock().unwrap() = Duration::from_secs(2);
     let mut tab = world.browser().await;
-    tab.write(get("a.test", server.port, "/")).await;
+    tab.write(get("a.localhost", server.port, "/")).await;
     tab.head().await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     let count = sent.load(Ordering::SeqCst);

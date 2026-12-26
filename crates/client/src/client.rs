@@ -274,6 +274,7 @@ impl Client {
     /// 2. Connect, or take an unused connection of the same project, identity and settings.
     /// 3. Announce and count each request, and add the headers that the program requires.
     /// 4. Read and check the final bytes again, then send them, checking before each part.
+    /// 5. Check again for each part of the answer, and end the exchange if it is out of scope now.
     ///
     /// # Errors
     ///

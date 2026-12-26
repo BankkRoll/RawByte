@@ -1,11 +1,11 @@
 //! Tells the gate the truth about a message, before and while it is sent.
 
-use std::net::IpAddr;
+use std::{fmt, net::IpAddr};
 
 use memchr::memchr;
 use rawbyte_gate::{
-    Gate, GateError, Header, Host, LimitError, Outcome, Query, RequestPermit, Requests, Target,
-    TestKind, explain::Step as Check,
+    Gate, GateError, Header, Host, LimitError, Outcome, Query, RequestPermit, Requests, Scheme,
+    Target, TestKind, explain::Step as Check,
 };
 use tokio::{
     task::yield_now,
@@ -173,6 +173,65 @@ impl Asking {
             asking: self.clone(),
             _permits: permits,
         })
+    }
+}
+
+/// The check of [`Client::send`](crate::Client::send) for a message that somebody else sends, such
+/// as the handshake of a `WebSocket`.
+///
+/// The connection stays open after such a message, so ask again before each part that is sent or
+/// kept. It counts nothing: announce the message on its connection as well.
+pub struct Guard {
+    asking: Asking,
+    reading: Reading,
+    way: Way,
+}
+
+impl fmt::Debug for Guard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Guard(..)")
+    }
+}
+
+impl Guard {
+    /// Reads the message in every reasonable way. For HTTPS, the TLS server name has to be the
+    /// host of `connection`.
+    pub fn new(
+        gate: Gate,
+        kind: TestKind,
+        connection: &Target,
+        message: &Message,
+    ) -> Result<Self, ClientError> {
+        let is_named = connection.scheme == Scheme::Https && connection.host.name().is_some();
+        let asking = Asking {
+            gate,
+            kind,
+            connection: connection.clone(),
+            server_name: is_named.then(|| connection.host.clone()),
+        };
+        Ok(Self {
+            reading: asking.read(message)?,
+            asking,
+            way: Way::Unknown,
+        })
+    }
+
+    /// Takes the address of the open connection into account. `None` means that an upstream proxy
+    /// looked it up.
+    #[must_use]
+    pub fn at(mut self, address: Option<IpAddr>) -> Self {
+        self.way = address.map_or(Way::ByProxy, Way::Address);
+        self
+    }
+
+    /// Whether every host is allowed with every path at this moment.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::NotAllowed`] names the part of the message that is not allowed, and a stop
+    /// is [`GateError::Stopped`].
+    pub async fn check(&self) -> Result<(), ClientError> {
+        self.asking.check(&self.reading, self.way).await
     }
 }
 

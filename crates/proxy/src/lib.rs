@@ -46,6 +46,7 @@ mod route;
 mod secure;
 mod settings;
 mod shared;
+mod shares;
 mod socket;
 mod split;
 mod websocket;
@@ -62,5 +63,5 @@ pub use record::{
     Ending, Event, Facts, Fate, Opening, Outcome, OutsideReason, Part, Piece, Protocol, Recorder,
     Recording, SocketMessage,
 };
-pub use route::Decider;
+pub use route::{Confirmed, Decider};
 pub use settings::{Limits, Settings, Source};

@@ -22,8 +22,8 @@ use rawbyte_core::{Actor, Timestamp, id::RunId};
 use rawbyte_gate::{
     Block, Browsing, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits,
     Lookup, NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError,
-    Scheme, Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict,
-    Window,
+    Scheme, Scope, Setup, StartState, StopStore, SystemResolver, Target, TestKind, TestingHours,
+    Upstream, Verdict, Window,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -382,7 +382,7 @@ async fn browsing_connects_to_the_address_that_was_checked() {
         ],
         asked: Arc::clone(&asked),
     };
-    let (_gate, control) = start(scope(&["127.0.0.0/8"], &[]), FAST, resolver);
+    let (_gate, control) = start(scope(&["a.test", "127.0.0.0/8"], &[]), FAST, resolver);
     let browsing = browsing_of(&control);
     let stream = browsing.connect(&target("a.test", port)).await.unwrap();
     assert_eq!(asked.load(Ordering::SeqCst), 1);
@@ -397,7 +397,14 @@ async fn a_website_cannot_point_its_name_at_this_machine() {
         "127.8.8.8",
         "::1",
         "0.0.0.0",
+        "127.255.255.254",
         "::ffff:127.0.0.1",
+        "::",
+        "::127.0.0.1",
+        "::ffff:0:127.0.0.1",
+        "64:ff9b::7f00:1",
+        "2002:7f00:1::",
+        "fe80::5efe:7f00:1",
     ] {
         let (listener, port) = server().await;
         let start_with = |scope| {
@@ -429,6 +436,50 @@ async fn a_website_cannot_point_its_name_at_this_machine() {
         assert!(
             browsing.connect(&target(host, port)).await.is_ok(),
             "{host}"
+        );
+    }
+}
+
+/// Someone who tests a program on this computer has such a rule.
+#[tokio::test]
+async fn a_rule_for_this_machine_is_not_for_other_names() {
+    let (listener, port) = server().await;
+    let connect = async |rules: &[&str], host: &str| {
+        let resolver = Answers {
+            list: vec![vec!["127.0.0.1".parse().unwrap()]],
+            asked: Arc::default(),
+        };
+        let (_gate, control) = start(scope(rules, &[]), FAST, resolver);
+        browsing_of(&control).connect(&target(host, port)).await
+    };
+    for rule in ["127.0.0.1", "127.0.0.0/8", "localhost"] {
+        let refused = connect(&[rule], "evil.test").await;
+        assert!(matches!(refused, Err(GateError::LeadsHere)), "{rule}");
+    }
+    assert_no_connection(&listener).await;
+    for host in ["localhost", "127.0.0.1", "app.test"] {
+        let rules = ["127.0.0.1", "localhost", "app.test"];
+        assert!(connect(&rules, host).await.is_ok(), "{host}");
+    }
+}
+
+/// The special name lists the addresses of this computer.
+#[cfg(windows)]
+#[tokio::test]
+async fn every_address_of_this_machine_counts_as_local() {
+    let own = SystemResolver.resolve("..localmachine").await.unwrap();
+    assert!(!own.is_empty());
+    for address in own {
+        let resolver = Answers {
+            list: vec![vec![address]],
+            asked: Arc::default(),
+        };
+        let (_gate, control) = start(Scope::default(), FAST, resolver);
+        // Nothing listens on this port, so any other answer means that it was dialled.
+        let result = browsing_of(&control).connect(&target("a.test", 9)).await;
+        assert!(
+            matches!(result, Err(GateError::LeadsHere)),
+            "{address}: {result:?}"
         );
     }
 }

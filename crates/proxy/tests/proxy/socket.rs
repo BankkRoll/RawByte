@@ -1,6 +1,13 @@
 //! `WebSocket` connections: captured frame by frame, passed on byte for byte.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
+use rawbyte_client::Message;
 use rawbyte_core::actor::Actor;
 use rawbyte_gate::{RequiredHeader, TestKind};
 use rawbyte_proxy::{
@@ -8,7 +15,12 @@ use rawbyte_proxy::{
     Protocol, Switches,
 };
 
-use crate::support::{Certificate, Plan, SAMPLE_NONCE, Server, Tab, World, eventually, get, soon};
+use tokio::{io::AsyncReadExt, sync::Notify};
+use tokio_rustls::TlsAcceptor;
+
+use crate::support::{
+    Certificate, Plan, REQUESTS, SAMPLE_NONCE, Server, Tab, World, eventually, get, soon,
+};
 
 const MESSAGES: Switches = Switches {
     requests: false,
@@ -60,7 +72,7 @@ async fn echo(extra: &'static str) -> Server {
 
 async fn open(world: &World, port: u16, extra: &str) -> Tab {
     let mut tab = world.browser().await;
-    let host = format!("a.test:{port}");
+    let host = format!("a.localhost:{port}");
     tab.write(handshake(&format!("http://{host}/ws"), &host, extra))
         .await;
     let head = tab.head().await;
@@ -71,7 +83,7 @@ async fn open(world: &World, port: u16, extra: &str) -> Tab {
 #[tokio::test]
 async fn frames_pass_byte_for_byte_and_are_all_recorded() {
     let server = echo("").await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     let mut tab = open(&world, server.port, "").await;
     let frames = [
         frame(0x01, b"Hel", true),
@@ -123,7 +135,7 @@ async fn frames_pass_byte_for_byte_and_are_all_recorded() {
 
 #[tokio::test]
 async fn it_works_over_tls_with_the_required_headers() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let config = certificate.server(&[]);
     let server = Server::run(Some(config), |mut peer| async move {
         peer.request().await;
@@ -132,12 +144,12 @@ async fn it_works_over_tls_with_the_required_headers() {
         peer.wait_for_close().await;
     })
     .await;
-    let mut plan = Plan::new(&["a.test"], &[]).trusting(&certificate);
+    let mut plan = Plan::new(&["a.localhost"], &[]).trusting(&certificate);
     let header = RequiredHeader::new("X-Bug-Bounty", "me").unwrap();
     plan.scope = plan.scope.with_headers([header]);
     let world = plan.start().await;
-    let mut browser = world.secure("a.test", server.port, &[]).await;
-    let host = format!("a.test:{}", server.port);
+    let mut browser = world.secure("a.localhost", server.port, &[]).await;
+    let host = format!("a.localhost:{}", server.port);
     let request = handshake("/ws", &host, "x-bug-bounty: other\r\n");
     browser.tab.write(&request).await;
     browser.tab.head().await;
@@ -155,8 +167,8 @@ async fn it_works_over_tls_with_the_required_headers() {
 #[tokio::test]
 async fn an_ordinary_answer_to_a_handshake_is_passed_on() {
     let server = Server::answering("HTTP/1.1 403 No\r\nContent-Length: 2\r\n\r\nno").await;
-    let world = World::new(&["a.test"], &[]).await;
-    let host = format!("a.test:{}", server.port);
+    let world = World::new(&["a.localhost"], &[]).await;
+    let host = format!("a.localhost:{}", server.port);
     let mut tab = world.browser().await;
     let request = handshake(&format!("http://{host}/ws"), &host, "");
     for _ in 0..2 {
@@ -171,19 +183,19 @@ async fn an_ordinary_answer_to_a_handshake_is_passed_on() {
 #[tokio::test]
 async fn a_handshake_with_a_second_receiver_is_refused() {
     let server = echo("").await;
-    let world = World::new(&["a.test"], &["a.test/private"]).await;
+    let world = World::new(&["a.localhost"], &["a.localhost/private"]).await;
     let port = server.port;
-    let host = format!("a.test:{port}");
+    let host = format!("a.localhost:{port}");
     for (request, status) in [
         (
-            handshake(&format!("http://{host}/ws"), "other.test", ""),
+            handshake(&format!("http://{host}/ws"), "other.localhost", ""),
             400,
         ),
         (
             handshake(
                 &format!("http://{host}/ws"),
                 &host,
-                "X-Forwarded-Host: other.test\r\n",
+                "X-Forwarded-Host: other.localhost\r\n",
             ),
             400,
         ),
@@ -206,7 +218,7 @@ async fn a_handshake_with_a_second_receiver_is_refused() {
 #[tokio::test]
 async fn messages_wait_and_can_be_changed_or_dropped() {
     let server = echo("").await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     let mut tab = open(&world, server.port, "").await;
     world.hold(MESSAGES);
     let text = |payload: &[u8]| frame(0x81, payload, true);
@@ -222,6 +234,7 @@ async fn messages_wait_and_can_be_changed_or_dropped() {
     let pack = Decider {
         actor: Actor::Pack { name: "p".into() },
         kind: TestKind::Manual,
+        confirmed: None,
     };
     let refused = world.proxy.intercept().decide(
         item.item,
@@ -298,7 +311,7 @@ async fn compressed_messages_stay_readable_after_a_change() {
         peer.wait_for_close().await;
     })
     .await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     world.hold(MESSAGES);
     let mut tab = open(&world, server.port, extension).await;
     let first = world.held().await;
@@ -343,7 +356,7 @@ async fn compressed_messages_stay_readable_after_a_change() {
 #[tokio::test]
 async fn a_large_message_passes_and_only_its_start_is_kept() {
     let server = echo("").await;
-    let world = Plan::new(&["a.test"], &[])
+    let world = Plan::new(&["a.localhost"], &[])
         .change(|settings| {
             settings.limits.message_bytes = 1000;
             settings.limits.held_bytes = 2000;
@@ -386,12 +399,12 @@ async fn a_large_message_passes_and_only_its_start_is_kept() {
 #[tokio::test]
 async fn a_socket_ends_when_its_scope_ends() {
     let server = echo("").await;
-    let world = World::new(&["a.test"], &[]).await;
+    let world = World::new(&["a.localhost"], &[]).await;
     let mut tab = open(&world, server.port, "").await;
     let hello = frame(0x81, b"hello", true);
     tab.write(&hello).await;
     tab.expect(&hello).await;
-    world.set_scope(&["a.test"], &["a.test/ws"]);
+    world.set_scope(&["a.localhost"], &["a.localhost/ws"]);
     tab.write(frame(0x81, b"later", true)).await;
     assert_eq!(tab.rest().await, b"");
     let seen = &server.log.all()[0];
@@ -406,12 +419,229 @@ async fn a_socket_ends_when_its_scope_ends() {
     assert_eq!(tab.rest().await, b"");
     eventually(|| (world.gate.open_connections() == 0).then_some(())).await;
     let mut tab = world.browser().await;
-    tab.write(get("a.test", server.port, "/")).await;
+    tab.write(get("a.localhost", server.port, "/")).await;
     assert!(tab.rest_text().await.contains(Problem::Stopped.next_step()));
 }
 
 /// Opens the scope again.
 fn world_again(world: &World) -> &World {
-    world.set_scope(&["a.test"], &[]);
+    world.set_scope(&["a.localhost"], &[]);
     world
+}
+
+/// Accepts a socket and only listens.
+async fn quiet() -> Server {
+    Server::run(None, |mut peer| async move {
+        peer.request().await;
+        peer.write(format!("{SWITCHED}\r\n")).await;
+        peer.wait_for_close().await;
+    })
+    .await
+}
+
+fn has(server: &Server, bytes: &[u8]) -> bool {
+    let all = server.log.all().concat();
+    all.windows(bytes.len()).any(|window| window == bytes)
+}
+
+#[tokio::test]
+async fn a_held_message_does_not_leave_after_the_scope_narrowed() {
+    let message = frame(0x82, b"waiting", true);
+    for (action, is_in_scope) in [
+        (Action::Forward, true),
+        (Action::Forward, false),
+        (Action::EditMessage(b"changed".to_vec()), false),
+    ] {
+        let server = quiet().await;
+        let world = World::new(&["a.localhost"], &[]).await;
+        let mut tab = open(&world, server.port, "").await;
+        let before = server.log.all()[0].len();
+        world.hold(MESSAGES);
+        tab.write(&message).await;
+        let item = world.held().await;
+        if !is_in_scope {
+            world.set_scope(&["c.localhost"], &[]);
+        }
+        world.decide(&item, action);
+        if is_in_scope {
+            eventually(|| has(&server, &message).then_some(())).await;
+            continue;
+        }
+        assert_eq!(tab.rest().await, b"");
+        let records = world.notes.finished(1).await;
+        assert_eq!(records[0].messages[0].fate, Fate::Dropped);
+        assert_eq!(server.log.all()[0].len(), before);
+    }
+}
+
+#[tokio::test]
+async fn the_rest_of_a_message_stops_when_the_scope_narrows() {
+    let server = quiet().await;
+    let world = World::new(&["a.localhost"], &[]).await;
+    let mut tab = open(&world, server.port, "").await;
+    let first = frame(0x02, b"before", true);
+    tab.write(&first).await;
+    eventually(|| has(&server, &first).then_some(())).await;
+    world.set_scope(&["c.localhost"], &[]);
+    let later = frame(0x00, b"afterwards", true);
+    for _ in 0..3 {
+        tab.try_write(&later).await;
+    }
+    assert_eq!(tab.rest().await, b"");
+    let records = world.notes.finished(1).await;
+    assert_eq!(records[0].messages.len(), 1);
+    assert_eq!(records[0].messages[0].payload, b"before");
+    assert_eq!(records[0].messages[0].frames, [6]);
+    assert!(!has(&server, &later));
+
+    // The same inside one long frame.
+    world.set_scope(&["a.localhost"], &[]);
+    let mut tab = open(&world, server.port, "").await;
+    let long = frame(0x82, &vec![7; 100_000], true);
+    let (start, end) = long.split_at(1000);
+    tab.write(start).await;
+    eventually(|| has(&server, start).then_some(())).await;
+    world.set_scope(&["c.localhost"], &[]);
+    tab.try_write(end).await;
+    assert_eq!(tab.rest().await, b"");
+    let records = world.notes.finished(2).await;
+    assert_eq!(records[1].messages[0].payload.len(), start.len() - 14);
+}
+
+/// Connecting and the TLS handshake take time.
+#[tokio::test]
+async fn a_handshake_does_not_leave_after_the_scope_narrowed() {
+    let certificate = Certificate::new("a.localhost");
+    let config = certificate.server(&[b"http/1.1"]);
+    let (hello, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let received = Arc::new(AtomicUsize::new(0));
+    let server = Server::run(None, {
+        let (hello, go, received) = (hello.clone(), go.clone(), received.clone());
+        move |peer| {
+            let (hello, go, received) = (hello.clone(), go.clone(), received.clone());
+            let config = config.clone();
+            async move {
+                hello.notify_one();
+                go.notified().await;
+                let accepted = TlsAcceptor::from(config).accept(peer.stream).await;
+                let mut buffer = [0; 4096];
+                if let Ok(count) = accepted.unwrap().read(&mut buffer).await {
+                    received.fetch_add(count, Ordering::SeqCst);
+                }
+            }
+        }
+    })
+    .await;
+    let world = Plan::new(&["a.localhost"], &[])
+        .trusting(&certificate)
+        .start()
+        .await;
+    let mut tab = world.secure("a.localhost", server.port, &[]).await.tab;
+    let host = format!("a.localhost:{}", server.port);
+    tab.write(handshake("/ws", &host, "")).await;
+    soon(hello.notified()).await;
+    world.set_scope(&["c.localhost"], &[]);
+    go.notify_one();
+    assert!(tab.rest_text().await.starts_with("HTTP/1.1 403"));
+    assert_eq!(received.load(Ordering::SeqCst), 0);
+    assert_eq!(world.notes.finished(1).await[0].text(Part::Sent), "");
+}
+
+#[tokio::test]
+async fn the_edited_path_counts_for_as_long_as_it_is_open() {
+    let server = quiet().await;
+    let world = World::new(&["a.localhost"], &[]).await;
+    let host = format!("a.localhost:{}", server.port);
+    world.hold(REQUESTS);
+    let mut tab = world.browser().await;
+    tab.write(handshake(&format!("http://{host}/ws"), &host, ""))
+        .await;
+    let edited = handshake("/secret", &host, "");
+    let edit = Action::EditRequest(Message::Http1(edited.as_str().into()));
+    world.decide(&world.held().await, edit);
+    assert!(tab.head().await.starts_with(SWITCHED));
+    world.set_scope(&["a.localhost"], &["a.localhost/secret"]);
+    let message = frame(0x82, b"payload", true);
+    tab.write(&message).await;
+    assert_eq!(tab.rest().await, b"");
+    assert!(!has(&server, &message));
+}
+
+/// Every reading of the path, and the address as well.
+#[tokio::test]
+async fn a_handshake_gets_the_same_checks_as_a_request() {
+    for (exclude, path) in [
+        ("127.0.0.1/ws", "/ws"),
+        ("c.localhost", "//c.localhost/ws"),
+        ("a.localhost/admin", "/ws/..%2fadmin"),
+        ("a.localhost/admin", "/x/..;/admin"),
+    ] {
+        let server = quiet().await;
+        let world = World::new(&["a.localhost"], &[exclude]).await;
+        let host = format!("a.localhost:{}", server.port);
+        world.hold(REQUESTS);
+        let mut tab = world.browser().await;
+        tab.write(handshake(&format!("http://{host}/start"), &host, ""))
+            .await;
+        // An edited request never leaves as browsing outside the scope, so it shows the check.
+        let edited = handshake(path, &host, "");
+        let edit = Action::EditRequest(Message::Http1(edited.as_str().into()));
+        world.decide(&world.held().await, edit);
+        let answer = tab.rest_text().await;
+        assert!(answer.starts_with("HTTP/1.1 403"), "{path}: {answer}");
+        assert_eq!(server.log.text(), "", "{path}");
+        // The first case needs the address, which is known only after connecting.
+        assert!(
+            path == "/ws" || server.log.connections() == 0,
+            "{path}: a refused request contacts nobody"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unfinished_messages_leave_memory_for_others() {
+    let mut state = Compress::new(Compression::best(), false);
+    let mut packed = pack(&mut state, &vec![0; 5 * 1024 * 1024]);
+    packed.push(0);
+    // The first frame of a compressed message whose end never comes.
+    let start = frame(0x41, &packed, false);
+    let evil = Server::run(None, move |mut peer| {
+        let start = start.clone();
+        async move {
+            peer.request().await;
+            let extension = "Sec-WebSocket-Extensions: permessage-deflate";
+            peer.write(format!("{SWITCHED}{extension}\r\n\r\n")).await;
+            peer.write(start).await;
+            peer.wait_for_close().await;
+        }
+    })
+    .await;
+    let good = echo("").await;
+    let world = Plan::new(&["a.localhost", "b.localhost"], &[])
+        .change(|settings| settings.limits.message_memory_bytes = 16 * 1024 * 1024)
+        .start()
+        .await;
+    let mut tabs = Vec::new();
+    for _ in 0..16 {
+        tabs.push(open(&world, evil.port, "").await);
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let host = format!("b.localhost:{}", good.port);
+    let mut tab = world.browser().await;
+    tab.write(handshake(&format!("http://{host}/ws"), &host, ""))
+        .await;
+    tab.head().await;
+    let message = frame(0x82, &vec![1; 200_000], true);
+    tab.write(&message).await;
+    tab.expect(&message).await;
+    drop(tab);
+    let records = world.notes.finished(1).await;
+    let record = records.iter().find(|record| record.ending.is_some());
+    assert!(
+        record
+            .unwrap()
+            .messages
+            .iter()
+            .all(|message| message.is_complete)
+    );
 }

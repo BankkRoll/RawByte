@@ -1,9 +1,11 @@
 //! Where a request belongs, and which connections it may use.
 
+use std::sync::Arc;
+
 use rawbyte_core::{Actor, Timestamp};
 use rawbyte_gate::{Gate, Outcome, Query, Rule, Scope, Target, TestKind, explain::Step};
 
-use crate::{OutsideReason, Source};
+use crate::{Action, OutsideReason, Source};
 
 /// Where a request belongs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +69,21 @@ pub struct Decider {
     pub actor: Actor,
     /// What kind of test it is if this is not a person.
     pub kind: TestKind,
+    /// What a person confirmed before this decision, if anybody was asked.
+    pub confirmed: Option<Arc<Confirmed>>,
+}
+
+/// A change that a person has seen and confirmed.
+///
+/// SECURITY: the engine creates this only from the person's answer to a question that showed this
+/// action for this item. The queue compares both, so a confirmation is of no use for another item
+/// or another change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Confirmed {
+    /// Number of the waiting item.
+    pub item: u64,
+    /// The whole change.
+    pub action: Action,
 }
 
 /// Which connections a request uses.
@@ -107,6 +124,7 @@ mod tests {
         let by = |actor| Decider {
             actor,
             kind: TestKind::Scan,
+            confirmed: None,
         };
         let person = by(Actor::User);
         assert_eq!(lane(Source::Person, None), Lane::Browsing);

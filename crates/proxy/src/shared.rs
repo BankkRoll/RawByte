@@ -11,15 +11,15 @@ use std::{
 
 use rawbyte_authority::Authority;
 use rawbyte_client::{Client, Sender, TlsSettings};
-use rawbyte_gate::{Browsing, Gate, GateError, GateStream, Host, Rule, Target, TestKind};
-use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
-    time::Instant,
-};
+use rawbyte_gate::{Browsing, Gate, GateError, GateStream, Rule, Target, TestKind};
+use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    Event, Facts, Failure, Intercept, Recorder, Settings, Source, direct::Idle, route::Lane,
+    Event, Facts, Failure, Intercept, Recorder, Settings, Source,
+    direct::Idle,
+    route::{Lane, Route, route},
+    shares::{Share, Shares},
 };
 
 /// How long it is remembered whether a server speaks HTTP/2, and for how many servers.
@@ -39,9 +39,9 @@ pub(crate) struct Shared {
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
     pub(crate) numbers: AtomicU64,
-    /// Requests at once.
-    pub(crate) exchanges: Semaphore,
-    pub(crate) memory: Memory,
+    /// Places for browser connections that may stay.
+    pub(crate) connections: Arc<Semaphore>,
+    pub(crate) shares: Shares,
     pub(crate) versions: Mutex<HashMap<Target, (bool, Instant)>>,
 }
 
@@ -75,10 +75,20 @@ impl Shared {
         matches!(self.settings.source, Source::Person)
     }
 
-    pub(crate) fn failed(&self, connection: u64, host: Option<&Host>, failure: &Failure) {
+    /// Reports a failure. It names a host outside the scope only if facts about those are recorded.
+    pub(crate) async fn failed(&self, connection: u64, target: Option<&Target>, failure: &Failure) {
+        let is_named = self.stores_outside.load(Ordering::Relaxed)
+            || match target {
+                Some(target) => {
+                    route(&self.gate, target, None, self.kind()).await == Route::InScope
+                }
+                None => false,
+            };
         self.recorder.event(Event::Failed {
             connection,
-            host: host.cloned(),
+            host: target
+                .filter(|_| is_named)
+                .map(|target| target.host.clone()),
             failure: failure.clone(),
         });
     }
@@ -142,44 +152,6 @@ impl Shared {
     }
 }
 
-/// Copies of a request that exist at once while it is read, checked, recorded and sent. Measured
-/// with uploads of 60 MB.
-const COPIES: u32 = 4;
-
-/// Memory for bodies and messages, counted in KiB.
-pub(crate) struct Memory {
-    free: Arc<Semaphore>,
-    most: u32,
-}
-
-fn kib(bytes: usize) -> u32 {
-    u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX)
-}
-
-impl Memory {
-    pub(crate) fn new(bytes: usize) -> Self {
-        let most = kib(bytes).min(u32::try_from(Semaphore::MAX_PERMITS).unwrap_or(u32::MAX));
-        Self {
-            free: Arc::new(Semaphore::new(usize::try_from(most).unwrap_or(usize::MAX))),
-            most,
-        }
-    }
-
-    /// Waits until there is room for a request of this size, with its copies. A caller takes
-    /// everything it will need at once, so two of them cannot wait for each other.
-    pub(crate) async fn take(&self, bytes: usize) -> Option<OwnedSemaphorePermit> {
-        let count = kib(bytes).saturating_mul(COPIES).min(self.most);
-        Arc::clone(&self.free).acquire_many_owned(count).await.ok()
-    }
-
-    /// Takes it only if it is free now.
-    pub(crate) fn try_take(&self, bytes: usize) -> Option<OwnedSemaphorePermit> {
-        Arc::clone(&self.free)
-            .try_acquire_many_owned(kib(bytes))
-            .ok()
-    }
-}
-
 /// The connections to servers that belong to one connection of the browser.
 ///
 /// They are not shared with other browser connections, because some servers sign a connection in
@@ -187,6 +159,8 @@ impl Memory {
 pub(crate) struct Lanes {
     browsing: Option<Client>,
     testing: Client,
+    /// The memory that this connection has for itself.
+    pub(crate) share: Share,
     pub(crate) idle: Mutex<Option<Idle>>,
 }
 
@@ -198,6 +172,7 @@ impl Lanes {
                 .is_person()
                 .then(|| Client::for_browsing(gate.clone(), Arc::clone(&shared.browsing))),
             testing: Client::new(gate.clone()),
+            share: shared.shares.connection(),
             idle: Mutex::default(),
         }
     }

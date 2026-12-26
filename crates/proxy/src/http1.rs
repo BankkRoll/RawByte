@@ -452,6 +452,38 @@ impl Body {
     }
 }
 
+/// Names of the trailers of a complete body with this framing.
+pub(crate) fn trailer_names(framing: Framing, body: &[u8]) -> Vec<&[u8]> {
+    let mut reader = Body::new(framing);
+    let end = reader.feed(body).unwrap_or(0);
+    let start = end.saturating_sub(reader.trailers);
+    body.get(start..end)
+        .unwrap_or_default()
+        .split(|&byte| byte == b'\n')
+        .map(|line| line.split(|&byte| byte == b':').next().unwrap_or_default())
+        .map(<[u8]>::trim_ascii)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Whether a server switched to a protocol that the client asked for.
+pub(crate) fn switches_as_asked(request: &RequestHead, response: &ResponseHead) -> bool {
+    let words = |value: &[u8]| -> Vec<Vec<u8>> {
+        value
+            .split(|&byte| byte == b',')
+            .map(|word| word.trim_ascii().to_ascii_lowercase())
+            .filter(|word| !word.is_empty())
+            .collect()
+    };
+    let asked: Vec<_> = request.values("upgrade").flat_map(words).collect();
+    let given: Vec<_> = response.values("upgrade").flat_map(words).collect();
+    request
+        .values("connection")
+        .any(|value| lists(value, "upgrade"))
+        && !given.is_empty()
+        && given.iter().all(|word| asked.contains(word))
+}
+
 /// How much of `rest` belongs to `left` bytes, and what is left afterwards.
 fn take(rest: &[u8], left: u64) -> (usize, u64) {
     let used = usize::try_from(left).unwrap_or(usize::MAX).min(rest.len());

@@ -1,4 +1,7 @@
-//! A proxy whose names all lead to this machine, a browser that sends exact bytes, and servers
+//! A proxy whose names all lead to this machine. They end with `localhost`, which only this machine
+//! can mean, so they need no rule outside the scope. In scope, tests need one for the address too.
+//!
+//! A browser that sends exact bytes, and servers
 //! that write down what they receive.
 
 use std::{
@@ -24,8 +27,8 @@ use rawbyte_lab_support::{
     listen::{self, Stream},
 };
 use rawbyte_proxy::{
-    Action, Decider, Ending, Event, Facts, Opening, Part, Parts, Piece, Problem, Proxy, Recorder,
-    Recording, Settings, SocketMessage, Source, Switches, Waiting, WhenOff,
+    Action, Confirmed, Decider, Ending, Event, Facts, Opening, Part, Parts, Piece, Problem, Proxy,
+    Recorder, Recording, Settings, SocketMessage, Source, Switches, Waiting, WhenOff,
 };
 use rawbyte_secrets::{AccessLog, AccessReason, Label, Secret};
 use rcgen::{CertificateParams, KeyPair};
@@ -62,7 +65,7 @@ struct Here;
 impl Resolve for Here {
     fn resolve<'a>(&'a self, name: &'a str) -> Lookup<'a> {
         Box::pin(async move {
-            if name == "missing.test" {
+            if name == "missing.localhost" {
                 return Err(io::ErrorKind::NotFound.into());
             }
             Ok(vec!["127.0.0.1".parse().unwrap()])
@@ -306,7 +309,7 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
-    /// The rule for this machine's address is needed because every name leads to it.
+    /// In scope, an address of this machine needs its own rule, and every name leads to it.
     pub(crate) fn new(include: &[&str], exclude: &[&str]) -> Self {
         Self {
             scope: scope(&[include, &["127.0.0.1"]].concat(), exclude),
@@ -428,10 +431,37 @@ impl World {
     }
 }
 
+pub(crate) const REQUESTS: Switches = Switches {
+    requests: true,
+    responses: false,
+    messages: false,
+    outside: false,
+};
+
+pub(crate) fn script() -> Decider {
+    Decider {
+        actor: Actor::Script { name: "s".into() },
+        ..person()
+    }
+}
+
+/// The same decider after the person confirmed this change.
+pub(crate) fn confirmed(by: Decider, item: u64, action: &Action) -> Decider {
+    let confirmed = Confirmed {
+        item,
+        action: action.clone(),
+    };
+    Decider {
+        confirmed: Some(Arc::new(confirmed)),
+        ..by
+    }
+}
+
 pub(crate) fn person() -> Decider {
     Decider {
         actor: Actor::User,
         kind: TestKind::Manual,
+        confirmed: None,
     }
 }
 
@@ -492,6 +522,18 @@ impl Tab {
         );
     }
 
+    /// The next head, or nothing if none comes within this time.
+    pub(crate) async fn answer_within(&mut self, seconds: u64) -> Option<String> {
+        let head = timeout(Duration::from_secs(seconds), self.head());
+        head.await.ok()
+    }
+
+    /// Writes to a connection that may have ended already.
+    pub(crate) async fn try_write(&mut self, bytes: impl AsRef<[u8]>) {
+        let _ = self.stream.write_all(bytes.as_ref()).await;
+        let _ = self.stream.flush().await;
+    }
+
     /// Everything until the connection ends.
     pub(crate) async fn rest(&mut self) -> Vec<u8> {
         while self.fill().await {}
@@ -514,6 +556,17 @@ impl Tab {
         trusted: CertificateDer<'static>,
         protocols: &[&[u8]],
     ) -> io::Result<SecureTab> {
+        self.encrypt_as(host, trusted, protocols, true).await
+    }
+
+    /// The same, for a client that may leave the name out of its handshake.
+    pub(crate) async fn encrypt_as(
+        self,
+        host: &str,
+        trusted: CertificateDer<'static>,
+        protocols: &[&[u8]],
+        names_host: bool,
+    ) -> io::Result<SecureTab> {
         let mut roots = RootCertStore::empty();
         roots.add(trusted).unwrap();
         let provider = Arc::new(aws_lc_rs::default_provider());
@@ -522,6 +575,7 @@ impl Tab {
             .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
+        config.enable_sni = names_host;
         config.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
         let name = ServerName::try_from(host.to_owned()).unwrap();
         let stream = TlsConnector::from(Arc::new(config))
@@ -697,6 +751,11 @@ pub(crate) fn answer_each(answer: Vec<u8>) -> impl Fn(Peer) -> Handling + Send +
             async move { while peer.request().await.is_some() && peer.write(&answer).await {} },
         )
     }
+}
+
+/// A `POST` request in the form for a proxy.
+pub(crate) fn post(host: &str, port: u16, rest: &str) -> String {
+    format!("POST http://{host}:{port}/ HTTP/1.1\r\nHost: {host}:{port}\r\n{rest}")
 }
 
 /// A `GET` request in the form for a proxy.

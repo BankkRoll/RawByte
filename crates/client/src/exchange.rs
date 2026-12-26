@@ -477,6 +477,9 @@ impl Transfer<'_> {
                         Ok(count) => {
                             let arrived = start.elapsed();
                             account.update(writing.as_ref());
+                            // SECURITY: an answer can go on for hours. What arrives after its host
+                            // left the scope must not be kept.
+                            check_until(cleared, self.cancel, later(start, timeouts.total)).await?;
                             let bytes = buffer.get(..count).unwrap_or_default();
                             take_in(bytes, arrived, protocol, sink, timings)?;
                             continue;

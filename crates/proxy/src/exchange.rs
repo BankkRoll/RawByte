@@ -13,19 +13,20 @@ use rawbyte_client::{
 use rawbyte_core::Timestamp;
 use rawbyte_gate::{Scheme, Target};
 use tokio::{
-    sync::{OwnedSemaphorePermit, SemaphorePermit, mpsc},
+    sync::mpsc,
     time::{Instant, sleep_until},
 };
 
 use crate::{
-    Action, Content, Decider, Event, Failure, Opening, Outcome, OutsideReason, Part, Piece,
-    Problem, Protocol, Reply,
+    Action, Content, Decider, Event, Failure, Opening, Outcome, Part, Piece, Problem, Protocol,
+    Reply,
     browser::{After, Browser, pieces},
     direct,
     http1::{RequestHead, lists},
     record::Record,
     route::{Lane, Route, lane, route},
     shared::{Lanes, Shared},
+    shares::Account,
     socket,
     split::Splitter,
 };
@@ -47,7 +48,7 @@ pub(crate) struct Incoming {
     pub(crate) path: String,
     /// For the server: with the short target and without lines for the proxy.
     pub(crate) message: Message,
-    pub(crate) _memory: Option<OwnedSemaphorePermit>,
+    pub(crate) _memory: Account,
 }
 
 /// A part of an answer on its way from the client.
@@ -148,32 +149,46 @@ pub(crate) async fn run(
     incoming: Incoming,
     browser: &mut Browser<'_>,
 ) -> After {
-    let (target, kind) = (&incoming.target, shared.kind());
-    let reason = match route(&shared.gate, target, Some(&incoming.path), kind).await {
-        Route::Stopped => {
-            return refuse(shared, &incoming, browser, Problem::Stopped.into()).await;
+    let kind = shared.kind();
+    let mut is_decided = false;
+    loop {
+        let target = &incoming.target;
+        let reason = match route(&shared.gate, target, Some(&incoming.path), kind).await {
+            Route::Stopped => {
+                return refuse(shared, &incoming, browser, Problem::Stopped.into()).await;
+            }
+            Route::InScope => {
+                return capture(shared, lanes, incoming, is_decided, browser).await;
+            }
+            Route::Outside(reason) => reason,
+        };
+        if !shared.is_person() {
+            return refuse(shared, &incoming, browser, Problem::Outside.into()).await;
         }
-        Route::InScope => {
-            let Ok(slot) = shared.exchanges.acquire().await else {
-                return After::Vanish;
-            };
-            return capture(shared, lanes, incoming, browser, slot).await;
+        // This host left the scope while its connection was intercepted. The next one is a tunnel.
+        if target.scheme == Scheme::Https
+            && route(&shared.gate, target, None, kind).await != Route::InScope
+        {
+            return After::Leave;
         }
-        Route::Outside(reason) => reason,
-    };
-    if !shared.is_person() {
-        return refuse(shared, &incoming, browser, Problem::Outside.into()).await;
+        let wanted = |switches: crate::Switches| switches.requests && switches.outside;
+        if is_decided || !shared.intercept.may_hold(target, wanted) {
+            return direct::forward(shared, lanes, incoming, reason, browser).await;
+        }
+        let content = Content::Outside {
+            method: incoming.method.clone(),
+        };
+        let verdict = tokio::select! {
+            biased;
+            () = browser.gone() => return After::Vanish,
+            verdict = hold(shared, 0, target, content) => verdict,
+        };
+        if verdict.action != Action::Forward {
+            return refuse(shared, &incoming, browser, Problem::Dropped.into()).await;
+        }
+        // The scope may have changed while it waited, so it is asked again.
+        is_decided = true;
     }
-    // This host left the scope while its connection was intercepted. The next one is a tunnel.
-    if target.scheme == Scheme::Https
-        && route(&shared.gate, target, None, kind).await != Route::InScope
-    {
-        return After::Leave;
-    }
-    let Ok(_slot) = shared.exchanges.acquire().await else {
-        return After::Vanish;
-    };
-    outside(shared, lanes, incoming, reason, browser).await
 }
 
 pub(crate) async fn refuse(
@@ -182,33 +197,20 @@ pub(crate) async fn refuse(
     browser: &mut Browser<'_>,
     failure: Failure,
 ) -> After {
-    shared.failed(incoming.connection, Some(&incoming.target.host), &failure);
+    shared
+        .failed(incoming.connection, Some(&incoming.target), &failure)
+        .await;
     browser.fail(&failure).await
 }
 
-/// Passes on unchanged browsing outside the scope, with facts only.
-async fn outside(
-    shared: &Arc<Shared>,
-    lanes: &Lanes,
-    incoming: Incoming,
-    reason: OutsideReason,
-    browser: &mut Browser<'_>,
-) -> After {
-    let content = Content::Outside {
-        method: incoming.method.clone(),
-    };
-    let wanted = |switches: crate::Switches| switches.requests && switches.outside;
-    if shared.intercept.may_hold(&incoming.target, wanted) {
-        let verdict = tokio::select! {
-            biased;
-            () = browser.gone() => return After::Vanish,
-            verdict = hold(shared, 0, &incoming.target, content) => verdict,
-        };
-        if verdict.action != Action::Forward {
-            return refuse(shared, &incoming, browser, Problem::Dropped.into()).await;
-        }
+/// Why something that waited may not go on, nor its edited form be kept.
+async fn left_scope(shared: &Shared, incoming: &Incoming) -> Option<Failure> {
+    let path = Some(&*incoming.path);
+    match route(&shared.gate, &incoming.target, path, shared.kind()).await {
+        Route::InScope => None,
+        Route::Outside(_) => Some(Problem::Outside.into()),
+        Route::Stopped => Some(Problem::Stopped.into()),
     }
-    direct::forward(shared, lanes, incoming, reason, browser).await
 }
 
 pub(crate) async fn hold(
@@ -276,8 +278,8 @@ async fn capture(
     shared: &Arc<Shared>,
     lanes: &Lanes,
     mut incoming: Incoming,
+    is_decided: bool,
     browser: &mut Browser<'_>,
-    slot: SemaphorePermit<'_>,
 ) -> After {
     let socket = head_of(&incoming.message)
         .as_ref()
@@ -313,16 +315,25 @@ async fn capture(
         record.write(Part::Received, piece).await;
     }
 
-    let editor = match hold_request(shared, &mut incoming, &mut record, browser).await {
-        Ok(editor) => editor,
-        Err(after) => return after,
+    let editor = if is_decided {
+        None
+    } else {
+        match hold_request(shared, &mut incoming, &mut record, browser).await {
+            Ok(editor) => editor,
+            Err(after) => return after,
+        }
     };
     let lane = lane(shared.settings.source, editor.as_ref());
     let after = if socket && let Browser::Http1 { wire, .. } = browser {
         // It stays open for long, and the number of connections limits it already.
-        drop(slot);
-        socket::run(shared, &incoming, lane, &mut record, wire).await
+        socket::run(shared, lanes, &incoming, lane, &mut record, wire).await
     } else {
+        // A request that waits for a decision has no place yet, so it cannot stop others.
+        let _place = tokio::select! {
+            biased;
+            () = browser.gone() => return After::Vanish,
+            place = shared.shares.place(&incoming.target.host) => place,
+        };
         send(shared, lanes, &incoming, lane, &mut record, browser).await
     };
     match after {
@@ -354,6 +365,11 @@ async fn hold_request(
         () = browser.gone() => return Err(After::Vanish),
         verdict = hold(shared, record.number(), &incoming.target, content) => verdict,
     };
+    if let Some(failure) = left_scope(shared, incoming).await {
+        record.ending.outcome = Outcome::Failed;
+        record.ending.failure = Some(failure.clone());
+        return Err(refuse(shared, incoming, browser, failure).await);
+    }
     match verdict.action {
         Action::EditRequest(message) if message != incoming.message => {
             for piece in message_pieces(&message) {
@@ -404,7 +420,7 @@ struct Collected {
     pieces: Vec<Piece>,
     bytes: usize,
     until: Instant,
-    _memory: OwnedSemaphorePermit,
+    memory: Account,
 }
 
 impl Collected {
@@ -433,7 +449,7 @@ impl Collected {
 /// The answer on its way to the browser.
 struct Answer<'a, 'b> {
     shared: &'a Shared,
-    target: &'a Target,
+    incoming: &'a Incoming,
     record: &'a mut Record,
     browser: &'a mut Browser<'b>,
     collected: Option<Collected>,
@@ -461,7 +477,8 @@ impl Answer<'_, '_> {
                 Piece::Fields(fields) | Piece::Trailers(fields) => size_of_fields(fields),
             };
             collected.bytes = collected.bytes.saturating_add(size);
-            let is_too_large = collected.bytes > self.shared.settings.limits.held_bytes;
+            let is_too_large = collected.bytes > self.shared.settings.limits.held_bytes
+                || !collected.memory.try_reach(collected.bytes);
             collected.pieces.push(piece);
             if is_too_large {
                 self.release().await?;
@@ -493,7 +510,12 @@ impl Answer<'_, '_> {
         };
         let reply = collected.into_reply();
         let content = Content::Response(reply.clone());
-        let held = hold(self.shared, self.record.number(), self.target, content);
+        let held = hold(
+            self.shared,
+            self.record.number(),
+            &self.incoming.target,
+            content,
+        );
         let verdict = tokio::select! {
             biased;
             () = self.browser.gone() => {
@@ -504,6 +526,11 @@ impl Answer<'_, '_> {
         };
         match verdict.action {
             Action::Answer(edited) if edited != reply => {
+                if let Some(failure) = left_scope(self.shared, self.incoming).await {
+                    self.record.ending.outcome = Outcome::Failed;
+                    self.record.ending.failure = Some(failure.clone());
+                    return refuse(self.shared, self.incoming, self.browser, failure).await;
+                }
                 deliver(edited, self.record, self.browser).await
             }
             Action::Drop => {
@@ -575,27 +602,22 @@ async fn send(
     let sender = shared.sender(lane, &cancel);
     let mut running = Running::start(lanes.client(lane).clone(), request, sender);
     let mut splitter = Splitter::new(is_head_request, shared.settings.limits.head_bytes);
-    let held_bytes = shared.settings.limits.held_bytes;
+    browser.answers(is_head_request);
     let holds = shared
         .intercept
         .may_hold(&incoming.target, |switches| switches.responses);
-    let memory = holds.then(|| shared.memory.try_take(held_bytes)).flatten();
-    if holds && memory.is_none() {
-        let number = record.number();
-        shared.recorder.event(Event::NotHeld { number });
-    }
     let mut answer = Answer {
         shared,
-        target: &incoming.target,
+        incoming,
         record,
         browser,
-        collected: memory.map(|memory| Collected {
+        collected: holds.then(|| Collected {
             pieces: Vec::new(),
             bytes: 0,
             until: Instant::now()
                 .checked_add(COLLECTING)
                 .unwrap_or_else(Instant::now),
-            _memory: memory,
+            memory: shared.shares.answer(&incoming.target.host, &lanes.share),
         }),
         has_started: false,
         has_head: false,
@@ -740,7 +762,9 @@ async fn finish(
             return Err(failure);
         }
         answer.record.ending.failure = Some(failure.clone());
-        shared.failed(incoming.connection, Some(&incoming.target.host), &failure);
+        shared
+            .failed(incoming.connection, Some(&incoming.target), &failure)
+            .await;
         return Ok(answer.browser.abort());
     }
 

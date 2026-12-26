@@ -42,6 +42,7 @@ mod response;
 mod tls;
 
 pub use alternative::{Alternative, AlternativeError};
+pub use announce::Guard;
 pub use certificate::CertificateFacts;
 pub use client::{
     Announced, Client, Decision, Exchange, Failed, Options, Request, Retry, Sender, ServerName,

@@ -7,12 +7,12 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use h2::{Reason, RecvStream, server::SendResponse};
+use h2::{Reason, RecvStream};
 use http::Request;
 use rawbyte_client::{Field, Http2Request, Message};
 use rawbyte_gate::Target;
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
+    sync::Semaphore,
     task::JoinSet,
     time::{Instant, sleep, timeout},
 };
@@ -24,27 +24,30 @@ use crate::{
     connection::RESTING,
     exchange::{Incoming, run},
     shared::{Lanes, Shared},
-    wire::Stream,
+    shares::Account,
+    wire::{BodyClock, Stream},
 };
 
-/// Bytes in flight per stream and per connection.
-const WINDOWS: (u32, u32) = (256 * 1024, 1024 * 1024);
+/// Bytes in flight per stream. The window of the connection has room for all open streams, or those
+/// that wait for their turn would block the ones that have it.
+const WINDOW: u32 = 64 * 1024;
+
+/// Largest window that HTTP/2 allows.
+const MOST_WINDOW: u32 = 0x7fff_ffff;
 
 /// Streams that a client may open. Several clients assume this many before they know the limit, and
 /// treat a refused stream as a failure, so further requests wait here instead.
 const OPEN: u32 = 100;
 
-/// Time between two parts of a request body.
-const BODY_TIME: Duration = Duration::from_secs(60);
-
 /// Serves the connection until it ends.
 pub(crate) async fn serve(shared: &Arc<Shared>, number: u64, target: Target, stream: impl Stream) {
     let limits = &shared.settings.limits;
+    let open = limits.streams.max(OPEN);
     let handshake = h2::server::Builder::new()
-        .max_concurrent_streams(limits.streams.max(OPEN))
+        .max_concurrent_streams(open)
         .max_header_list_size(u32::try_from(limits.head_bytes).unwrap_or(u32::MAX))
-        .initial_window_size(WINDOWS.0)
-        .initial_connection_window_size(WINDOWS.1)
+        .initial_window_size(WINDOW)
+        .initial_connection_window_size(open.saturating_mul(WINDOW).min(MOST_WINDOW))
         .max_send_buffer_size(256 * 1024)
         .max_concurrent_reset_streams(32)
         .max_pending_accept_reset_streams(20)
@@ -73,8 +76,14 @@ pub(crate) async fn serve(shared: &Arc<Shared>, number: u64, target: Target, str
                 let (lanes, leave) = (Arc::clone(&lanes), leave.clone());
                 let turns = Arc::clone(&turns);
                 running.spawn(async move {
-                    let _turn = turns.acquire().await;
-                    let after = one(&shared, &lanes, number, target, request, respond).await;
+                    let mut browser = Browser::Http2(Http2::new(respond));
+                    let _turn = tokio::select! {
+                        biased;
+                        // Without this, cancelled streams would wait here in any number.
+                        () = browser.gone() => return,
+                        turn = turns.acquire() => turn,
+                    };
+                    let after = one(&shared, &lanes, number, target, request, browser).await;
                     if after == After::Leave {
                         leave.cancel();
                     }
@@ -103,16 +112,16 @@ async fn one(
     number: u64,
     target: Target,
     request: Request<RecvStream>,
-    respond: SendResponse<Bytes>,
+    mut browser: Browser<'_>,
 ) -> After {
-    let mut browser = Browser::Http2(Http2::new(respond));
     let (head, input) = request.into_parts();
     let (Some(path), Some(authority), Some(scheme)) = (
         head.uri.path_and_query().map(ToString::to_string),
         head.uri.authority().map(ToString::to_string),
         head.uri.scheme_str(),
     ) else {
-        shared.failed(number, Some(&target.host), &Problem::Unclear.into());
+        let failure = Problem::Unclear.into();
+        shared.failed(number, Some(&target), &failure).await;
         return browser.fail(&Problem::Unclear.into()).await;
     };
     let mut fields = vec![
@@ -130,10 +139,16 @@ async fn one(
         .headers
         .get(http::header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok()?.parse().ok());
-    let body = match read_body(shared, input, length).await {
+    let mut account = shared.shares.upload(&target.host, &lanes.share);
+    let body = tokio::select! {
+        biased;
+        () = browser.gone() => return After::Vanish,
+        body = read_body(shared, input, length, &mut account) => body,
+    };
+    let body = match body {
         Ok(body) => body,
         Err(Some(problem)) => {
-            shared.failed(number, Some(&target.host), &problem.into());
+            shared.failed(number, Some(&target), &problem.into()).await;
             return browser.fail(&problem.into()).await;
         }
         Err(None) => return After::Vanish,
@@ -150,7 +165,7 @@ async fn one(
         method: head.method.to_string(),
         path,
         message: Message::Http2(message),
-        _memory: body.memory,
+        _memory: account,
     };
     let after = run(shared, lanes, incoming, &mut browser).await;
     if after == After::Leave
@@ -166,7 +181,6 @@ async fn one(
 struct Body {
     bytes: Vec<u8>,
     trailers: Vec<Field>,
-    memory: Option<OwnedSemaphorePermit>,
 }
 
 /// Reads a whole body. An error without a problem means that the client is gone.
@@ -174,6 +188,7 @@ async fn read_body(
     shared: &Shared,
     mut input: RecvStream,
     length: Option<usize>,
+    account: &mut Account,
 ) -> Result<Body, Option<Problem>> {
     if input.is_end_stream() {
         return Ok(Body::default());
@@ -183,24 +198,27 @@ async fn read_body(
     if length > limit {
         return Err(Some(Problem::TooLarge));
     }
-    let mut body = Body {
-        memory: shared.memory.take(length).await,
-        ..Body::default()
-    };
-    while let Some(part) = timeout(BODY_TIME, input.data()).await.map_err(|_| None)? {
+    let mut body = Body::default();
+    let mut clock = BodyClock::new();
+    while let Some(part) = clock.next(input.data()).await.ok_or(None)? {
         let part = part.map_err(|_| None)?;
-        if body.bytes.len().saturating_add(part.len()) > length {
+        let size = body.bytes.len().saturating_add(part.len());
+        if size > length {
             return Err(Some(Problem::TooLarge));
         }
+        // The window opens after this, so a client that sends faster has to wait.
+        account.reach(size).await.map_err(Some)?;
         body.bytes.extend_from_slice(&part);
         // An error means that the stream is over, which the next read says.
         let _ = input.flow_control().release_capacity(part.len());
     }
-    if let Some(trailers) = input.trailers().await.map_err(|_| None)? {
+    let trailers = clock.next(input.trailers()).await.ok_or(None)?;
+    if let Some(trailers) = trailers.map_err(|_| None)? {
         body.trailers = trailers
             .iter()
             .map(|(name, value)| Field::new(name.as_str(), value.as_bytes()))
             .collect();
     }
+    account.complete();
     Ok(body)
 }

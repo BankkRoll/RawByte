@@ -172,6 +172,9 @@ pub enum DecideError {
     /// It would become a test on a connection of the person's browsing.
     #[error("only a person can change a message that the browser sends on an open WebSocket")]
     NeedsPerson,
+    /// The person's browser would follow what somebody else chose. See [`crate::Confirmed`].
+    #[error("a person has to confirm exactly this change to the traffic of their browser")]
+    NotConfirmed,
 }
 
 /// Decides what waits, in addition to the switches. It must be quick.
@@ -304,11 +307,26 @@ impl Intercept {
             let mut state = self.state();
             let waiting = state.items.get(&item).ok_or(DecideError::Gone)?;
             check(waiting, by, &action)?;
+            // SECURITY: whoever writes an answer decides what the browser asks for next, also
+            // outside the scope and without limits. A changed request does the same if a site in
+            // scope redirects to any address.
+            let steers = waiting.source == Source::Person
+                && !matches!(action, Action::Forward | Action::Drop);
+            let is_confirmed = by
+                .confirmed
+                .as_deref()
+                .is_some_and(|confirmed| confirmed.item == item && confirmed.action == action);
+            if steers && !by.actor.is_person() && !is_confirmed {
+                return Err(DecideError::NotConfirmed);
+            }
             state.items.remove(&item).ok_or(DecideError::Gone)?
         };
         let verdict = Verdict {
             action,
-            by: Some(by.clone()),
+            by: Some(Decider {
+                confirmed: None,
+                ..by.clone()
+            }),
         };
         self.notify();
         removed.reply.send(verdict).map_err(|_| DecideError::Gone)

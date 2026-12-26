@@ -1,9 +1,10 @@
 //! The client for a person's own browsing: no limits, but the same scope.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use rawbyte_client::{Client, ClientError, Memory, Request, Retry};
-use rawbyte_gate::{GateError, Limits, TestKind};
+use rawbyte_client::{Client, ClientError, Guard, Memory, Message, Request, Retry};
+use rawbyte_gate::{GateError, Limits, Target, TestKind};
+use tokio::sync::Notify;
 
 use crate::support::{Certificate, FAST, OK, Peer, Sent, Server, World, get, get2, raw, scope};
 
@@ -131,6 +132,64 @@ async fn a_narrower_scope_ends_browsing_before_the_next_part() {
     );
     assert!(!failed.exchange.sent.is_all());
     assert_eq!(world.gate.open_connections(), 0);
+}
+
+/// An event stream goes on for hours, and the gate leaves its connection open.
+#[tokio::test]
+async fn an_answer_is_not_kept_after_the_scope_narrowed() {
+    let (world, browser) = world(FAST);
+    let more = Arc::new(Notify::new());
+    let wait = Arc::clone(&more);
+    let server = Server::run(None, move |mut peer: Peer| {
+        let wait = Arc::clone(&wait);
+        async move {
+            peer.request().await;
+            peer.write("HTTP/1.1 200 OK\r\n\r\nfirst").await;
+            wait.notified().await;
+            peer.write("private").await;
+            peer.wait_for_close().await;
+        }
+    })
+    .await;
+    let request = get(&server.url("http", "a.test", "/"));
+    let mut memory = Memory::new(1_000);
+    let (result, ()) = tokio::join!(browser.send(&request, &world.sender, &mut memory), async {
+        server.log.wait_for(1).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        world.set_scope(&["b.test"], &[]);
+        more.notify_one();
+    });
+    let failed = result.unwrap_err();
+    assert!(
+        matches!(failed.error, ClientError::NotAllowed { .. }),
+        "{failed}"
+    );
+    assert_eq!(memory.body(), b"first");
+}
+
+/// Whoever sends a message without the client asks the same questions.
+#[tokio::test]
+async fn a_guard_checks_every_reading_and_the_address() {
+    let world = World::with(
+        scope(&["a.test", "127.0.0.1"], &["127.0.0.1/ws", "c.test"]),
+        FAST,
+    );
+    let (target, _) = Target::from_url("http://a.test").unwrap();
+    let guard = |path: &str| {
+        let text = format!("GET {path} HTTP/1.1\r\nHost: a.test\r\n\r\n");
+        let message = Message::Http1(text.as_str().into());
+        Guard::new(world.gate.clone(), TestKind::Manual, &target, &message).unwrap()
+    };
+    let address = Some("127.0.0.1".parse().unwrap());
+    let is_refused = |checked| matches!(checked, Err(ClientError::NotAllowed { .. }));
+    assert!(is_refused(guard("//c.test/x").check().await));
+    let socket = guard("/ws");
+    socket.check().await.unwrap();
+    assert!(is_refused(socket.at(address).check().await));
+    let open = guard("/open").at(address);
+    open.check().await.unwrap();
+    world.set_scope(&["b.test"], &[]);
+    assert!(is_refused(open.check().await));
 }
 
 #[tokio::test]

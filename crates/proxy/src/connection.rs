@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rawbyte_client::Message;
 use rawbyte_gate::{Scheme, Target};
-use tokio::time::timeout;
+use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 
 use crate::{
     Failure, Malformed, Problem,
@@ -19,6 +19,7 @@ use crate::{
     http1::{Framing, RequestHead, lists},
     secure,
     shared::{Lanes, Shared},
+    shares::Account,
     wire::{ReadProblem, Stream, Wire},
 };
 
@@ -36,10 +37,33 @@ pub(crate) enum Where {
     Only(Target),
 }
 
-/// Serves a new connection of the listener until it ends.
-pub(crate) async fn serve(shared: Arc<Shared>, stream: Box<dyn Stream>) {
+/// Time for a client to sign in. A browser that opens a connection early opens another one later.
+const SIGN_IN: Duration = Duration::from_secs(5);
+
+/// Serves a new connection of the listener until it ends. `place` counts it until then.
+pub(crate) async fn serve(
+    shared: Arc<Shared>,
+    stream: Box<dyn Stream>,
+    mut place: OwnedSemaphorePermit,
+) {
     let number = shared.number();
-    requests(&shared, number, Wire::new(stream), Where::Anywhere).await;
+    let mut wire = Wire::new(stream);
+    if shared.settings.credential.is_some() {
+        let head = wire.has_head(shared.settings.limits.head_bytes);
+        if timeout(SIGN_IN, head).await != Ok(true) {
+            return;
+        }
+        let head = read_head(&shared, &mut Wire::with(wire.pending())).await;
+        if head.is_ok_and(|head| is_signed_in(&shared, &head)) {
+            let Ok(lasting) = Arc::clone(&shared.connections).acquire_owned().await else {
+                return;
+            };
+            place = lasting;
+        }
+        // Any other request is refused below, which ends the connection.
+    }
+    requests(&shared, number, wire, Where::Anywhere).await;
+    drop(place);
 }
 
 /// Reads requests one after the other. The next one is read after the answer to the current one is
@@ -69,8 +93,17 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
             Ok(found) => found,
             Err(problem) => return refuse(shared, number, wire, &place, problem).await,
         };
-        let body = read_body(shared, &head, &mut wire).await;
-        let (body, memory) = match body {
+        // A connection for one server was counted when it was opened.
+        let line = match place {
+            Where::Anywhere => shared.shares.line(&target.host).map(Some),
+            Where::Only(_) => Ok(None),
+        };
+        let _line = match line {
+            Ok(line) => line,
+            Err(problem) => return refuse(shared, number, wire, &place, problem).await,
+        };
+        let mut account = shared.shares.upload(&target.host, &lanes.share);
+        let body = match read_body(shared, &head, &mut wire, &mut account).await {
             Ok(body) => body,
             Err(ReadProblem::Gone) => return,
             Err(problem) => return refuse(shared, number, wire, &place, problem_of(problem)).await,
@@ -90,7 +123,7 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
             method: String::from_utf8_lossy(head.method()).into_owned(),
             path,
             message: Message::Http1(message.into()),
-            _memory: memory,
+            _memory: account,
         };
         match run(shared, &lanes, incoming, &mut browser).await {
             After::KeepOpen => is_first = false,
@@ -115,30 +148,28 @@ async fn read_head(shared: &Shared, wire: &mut Wire) -> Result<RequestHead, Read
     RequestHead::parse(raw).map_err(ReadProblem::Malformed)
 }
 
-type Body = (Vec<u8>, Option<tokio::sync::OwnedSemaphorePermit>);
-
 async fn read_body(
     shared: &Shared,
     head: &RequestHead,
     wire: &mut Wire,
-) -> Result<Body, ReadProblem> {
+    account: &mut Account,
+) -> Result<Vec<u8>, ReadProblem> {
     let limit = shared.settings.limits.request_bytes;
-    let length = match head.framing {
-        Framing::Length(0) => return Ok((Vec::new(), None)),
-        Framing::Length(length) => usize::try_from(length)
-            .ok()
-            .filter(|length| *length <= limit)
-            .ok_or(ReadProblem::TooLarge)?,
-        Framing::Chunked | Framing::UntilClose => limit,
-    };
-    let memory = shared.memory.take(length).await;
+    if let Framing::Length(length) = head.framing {
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        if !usize::try_from(length).is_ok_and(|length| length <= limit) {
+            return Err(ReadProblem::TooLarge);
+        }
+    }
     if head
         .values("expect")
         .any(|value| lists(value, "100-continue"))
     {
         wire.send(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
     }
-    Ok((wire.body(head.framing, limit).await?, memory))
+    wire.body(head.framing, limit, account).await
 }
 
 const fn problem_of(problem: ReadProblem) -> Problem {
@@ -146,15 +177,17 @@ const fn problem_of(problem: ReadProblem) -> Problem {
         ReadProblem::Gone => Problem::Closed,
         ReadProblem::Malformed(malformed) => Problem::Malformed(malformed),
         ReadProblem::TooLarge => Problem::TooLarge,
+        ReadProblem::Busy => Problem::Busy,
     }
 }
 
 async fn refuse(shared: &Shared, number: u64, mut wire: Wire, place: &Where, problem: Problem) {
-    let host = match place {
+    let target = match place {
         Where::Anywhere => None,
-        Where::Only(target) => Some(&target.host),
+        Where::Only(target) => Some(target),
     };
-    shared.failed(number, host, &Failure::from(problem));
+    let failure = Failure::from(problem);
+    shared.failed(number, target, &failure).await;
     if wire.send(&page(problem, false)).await.is_ok() {
         wire.close().await;
     }

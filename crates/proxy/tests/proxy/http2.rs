@@ -71,7 +71,9 @@ async fn server(certificate: &Certificate) -> (Server, Seen) {
 }
 
 async fn open(world: &World, port: u16) -> SendRequest<Bytes> {
-    let browser = world.secure("a.test", port, &[b"h2", b"http/1.1"]).await;
+    let browser = world
+        .secure("a.localhost", port, &[b"h2", b"http/1.1"])
+        .await;
     assert_eq!(browser.protocol.as_deref(), Some(&b"h2"[..]));
     let (client, connection) = h2::client::handshake(browser.tab.stream).await.unwrap();
     tokio::spawn(connection);
@@ -79,7 +81,7 @@ async fn open(world: &World, port: u16) -> SendRequest<Bytes> {
 }
 
 fn get(port: u16, path: &str) -> Request<()> {
-    Request::get(format!("https://a.test:{port}{path}"))
+    Request::get(format!("https://a.localhost:{port}{path}"))
         .body(())
         .unwrap()
 }
@@ -102,7 +104,7 @@ pub(crate) async fn answer(
 }
 
 async fn world(certificate: &Certificate) -> World {
-    Plan::new(&["a.test"], &["a.test/admin"])
+    Plan::new(&["a.localhost"], &["a.localhost/admin"])
         .trusting(certificate)
         .start()
         .await
@@ -110,7 +112,7 @@ async fn world(certificate: &Certificate) -> World {
 
 #[tokio::test]
 async fn requests_run_at_the_same_time_with_headers_and_trailers() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
@@ -157,13 +159,13 @@ async fn requests_run_at_the_same_time_with_headers_and_trailers() {
 
 #[tokio::test]
 async fn a_body_and_its_trailers_arrive_at_the_server() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
     let world = world(&certificate).await;
     let mut client = open(&world, server.port).await.ready().await.unwrap();
     let request = Request::builder()
         .method(Method::POST)
-        .uri(format!("https://a.test:{}/up?q=%zz", server.port))
+        .uri(format!("https://a.localhost:{}/up?q=%zz", server.port))
         .header("cookie", "a=1")
         .header("cookie", "b=2")
         .body(())
@@ -194,7 +196,7 @@ async fn a_body_and_its_trailers_arrive_at_the_server() {
 
 #[tokio::test]
 async fn a_reset_of_the_server_reaches_the_browser() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, _) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
@@ -209,7 +211,7 @@ async fn a_reset_of_the_server_reaches_the_browser() {
 
 #[tokio::test]
 async fn an_excluded_path_passes_with_facts_only() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
@@ -224,7 +226,7 @@ async fn an_excluded_path_passes_with_facts_only() {
     let facts = world.notes.all_facts(1).await;
     assert_eq!(
         facts[0].reason,
-        OutsideReason::Excluded("a.test/admin".into())
+        OutsideReason::Excluded("a.localhost/admin".into())
     );
     assert_eq!(facts[0].method.as_deref(), Some("GET"));
     assert_eq!(facts[0].status, Some(200));
@@ -232,10 +234,10 @@ async fn an_excluded_path_passes_with_facts_only() {
     assert!(!format!("{facts:?}{:?}", world.notes.events()).contains("classified"));
 
     // Another host in the request makes it unclear who receives it.
-    let request = Request::get("https://b.test/admin").body(()).unwrap();
+    let request = Request::get("https://b.localhost/admin").body(()).unwrap();
     let (head, ..) = answer(&client, request).await.unwrap();
     assert_eq!(head.status(), 400);
-    let request = Request::get("https://b.test/open").body(()).unwrap();
+    let request = Request::get("https://b.localhost/open").body(()).unwrap();
     let (head, ..) = answer(&client, request).await.unwrap();
     assert_eq!(head.status(), 403);
     assert_eq!(seen.lock().await.len(), 1);
@@ -243,7 +245,7 @@ async fn an_excluded_path_passes_with_facts_only() {
 
 #[tokio::test]
 async fn requests_and_answers_wait_for_a_decision() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
@@ -289,12 +291,12 @@ async fn requests_and_answers_wait_for_a_decision() {
 
 #[tokio::test]
 async fn a_host_that_leaves_the_scope_ends_the_connection() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, _) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
     answer(&client, get(server.port, "/1")).await.unwrap();
-    world.set_scope(&["b.test"], &[]);
+    world.set_scope(&["b.localhost"], &[]);
     let error = answer(&client, get(server.port, "/2")).await.unwrap_err();
     assert_eq!(error.reason(), Some(Reason::REFUSED_STREAM));
     eventually(|| world.notes.problems().is_empty().then_some(())).await;
@@ -313,14 +315,14 @@ fn frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
 
 const START: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
-/// A header block for `GET https://a.test/`, with entries of the static table only.
+/// A header block for `GET https://a.localhost/`, with entries of the static table only.
 const BLOCK: &[u8] = &[
     0x82, 0x87, 0x84, 0x41, 6, b'a', b'.', b't', b'e', b's', b't',
 ];
 
 #[tokio::test]
 async fn floods_end_the_connection() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
     let world = world(&certificate).await;
     let resets: Vec<u8> = (0..5000_u32)
@@ -349,7 +351,7 @@ async fn floods_end_the_connection() {
         ("continuations", continuations),
         ("expansion", expansion),
     ] {
-        let browser = world.secure("a.test", server.port, &[b"h2"]).await;
+        let browser = world.secure("a.localhost", server.port, &[b"h2"]).await;
         let (mut reader, mut writer) = tokio::io::split(browser.tab.stream);
         let writing = tokio::spawn(async move {
             use tokio::io::AsyncWriteExt;
@@ -391,9 +393,9 @@ async fn floods_end_the_connection() {
 
 #[tokio::test]
 async fn more_requests_than_run_at_once_wait_instead_of_failing() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
-    let world = Plan::new(&["a.test"], &[])
+    let world = Plan::new(&["a.localhost"], &[])
         .trusting(&certificate)
         .change(|settings| settings.limits.streams = 3)
         .start()
@@ -416,9 +418,9 @@ async fn more_requests_than_run_at_once_wait_instead_of_failing() {
 
 #[tokio::test]
 async fn a_body_without_a_length_has_the_same_limit() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, seen) = server(&certificate).await;
-    let world = Plan::new(&["a.test"], &[])
+    let world = Plan::new(&["a.localhost"], &[])
         .trusting(&certificate)
         .change(|settings| settings.limits.request_bytes = 1000)
         .start()
@@ -435,7 +437,7 @@ async fn a_body_without_a_length_has_the_same_limit() {
 
 #[tokio::test]
 async fn a_failure_is_an_answer_on_its_stream() {
-    let certificate = Certificate::new("a.test");
+    let certificate = Certificate::new("a.localhost");
     let (server, _) = server(&certificate).await;
     let world = world(&certificate).await;
     let client = open(&world, server.port).await;
@@ -447,4 +449,70 @@ async fn a_failure_is_an_answer_on_its_stream() {
             .unwrap()
             .contains(Problem::Stopped.next_step())
     );
+}
+
+/// Those that wait for their turn once blocked the ones that had it.
+#[tokio::test]
+async fn many_uploads_at_once_all_arrive() {
+    let certificate = Certificate::new("a.localhost");
+    let (server, _) = server(&certificate).await;
+    let world = world(&certificate).await;
+    let client = open(&world, server.port).await;
+    let size = 512 * 1024;
+    let mut answers = Vec::new();
+    for _ in 0..60 {
+        let mut client = soon(client.clone().ready()).await.unwrap();
+        let mut request = get(server.port, "/up");
+        *request.method_mut() = Method::POST;
+        let (answer, mut output) = client.send_request(request, false).unwrap();
+        output.send_data(vec![b'x'; size].into(), true).unwrap();
+        answers.push(answer);
+    }
+    for answer in answers {
+        assert_eq!(soon(answer).await.unwrap().status(), 200);
+    }
+}
+
+#[tokio::test]
+async fn cancelled_requests_leave_nothing_behind() {
+    let certificate = Certificate::new("a.localhost");
+    let (server, _) = server(&certificate).await;
+    let world = world(&certificate).await;
+    let client = open(&world, server.port).await;
+    let mut hanging = Vec::new();
+    for _ in 0..32 {
+        let mut client = soon(client.clone().ready()).await.unwrap();
+        hanging.push(
+            client
+                .send_request(get(server.port, "/slow"), true)
+                .unwrap(),
+        );
+    }
+    eventually(|| (world.notes.records().len() == 32).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let tasks = || {
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks()
+    };
+    let before = tasks();
+    for _ in 0..20 {
+        let mut some = Vec::new();
+        for _ in 0..40 {
+            let mut client = soon(client.clone().ready()).await.unwrap();
+            some.push(
+                client
+                    .send_request(get(server.port, "/slow"), true)
+                    .unwrap()
+                    .1,
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        for mut stream in some {
+            stream.send_reset(Reason::CANCEL);
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    eventually(|| (tasks() < before + 50).then_some(())).await;
+    assert_eq!(world.notes.records().len(), 32);
 }

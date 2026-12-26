@@ -143,9 +143,28 @@ impl Browser<'_> {
         }
     }
 
+    /// Says how the request was sent. If someone changed `HEAD` into another method or the other way
+    /// round, the browser finds the end of the answer elsewhere.
+    pub(crate) fn answers(&mut self, is_head: bool) {
+        if let Self::Http1 {
+            is_head_request,
+            keeps_open,
+            ..
+        } = self
+        {
+            *keeps_open &= *is_head_request == is_head;
+        }
+    }
+
     /// Passes a piece on. It returns after the client's connection took it.
     pub(crate) async fn send(&mut self, piece: Piece) -> io::Result<()> {
         match self {
+            // SECURITY: a browser reads no body after `HEAD`, so these bytes would become the
+            // answer to its next request, which can be for another site.
+            Self::Http1 {
+                is_head_request: true,
+                ..
+            } if matches!(piece, Piece::Body(_)) => Ok(()),
             Self::Http1 { wire, .. } => match piece {
                 Piece::Head(bytes) | Piece::Body(bytes) => wire.send(&bytes).await,
                 Piece::Fields(_) | Piece::Trailers(_) => Err(io::ErrorKind::InvalidData.into()),
@@ -194,10 +213,18 @@ impl Browser<'_> {
             ) => {
                 let mut splitter = Splitter::new(*is_head_request, usize::MAX);
                 let mut rest = Bytes::from(bytes.clone());
-                // SECURITY: bytes behind the end would look like the answer to the next request.
-                let is_clear =
-                    splitter.feed(&mut rest).is_ok() && rest.is_empty() && splitter.keeps_open();
-                self.send(Piece::Head(bytes.into())).await?;
+                let is_read = splitter.feed(&mut rest).is_ok();
+                // SECURITY: bytes behind the end would look like the answer to the next request,
+                // which the browser may already have sent.
+                let end = if is_read {
+                    bytes.len().saturating_sub(rest.len())
+                } else {
+                    bytes.len()
+                };
+                let is_clear = is_read && rest.is_empty() && splitter.keeps_open();
+                let mut bytes = Bytes::from(bytes);
+                bytes.truncate(end);
+                self.send(Piece::Head(bytes)).await?;
                 Ok(self.finish(is_clear))
             }
             (

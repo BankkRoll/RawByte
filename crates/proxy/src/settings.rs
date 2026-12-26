@@ -68,9 +68,11 @@ impl Settings {
 /// waits, and what could not be kept is named in the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Open browser connections. Further ones wait in the queue of the operating system.
+    /// Open browser connections. Further ones wait in the queue of the operating system. One site
+    /// gets at most half of them, and an eighth is open to clients that have not signed in yet.
     pub connections: usize,
-    /// Requests at once, over all connections.
+    /// Requests in scope that are sent at once, over all connections. One site gets at most half
+    /// of them. A request that waits for a decision does not count.
     pub exchanges: usize,
     /// Requests at once on one HTTP/2 connection. Further ones wait, up to 100 or this number.
     pub streams: u32,
@@ -78,9 +80,12 @@ pub struct Limits {
     pub head_bytes: usize,
     /// Bytes of a request body. It is read completely before it is checked and sent.
     pub request_bytes: usize,
-    /// Memory for all bodies and messages that are kept at once. A request counts four times,
-    /// because that many copies of it exist while it is checked, recorded and sent.
+    /// Memory for all bodies that are kept at once. A request counts four times, because that many
+    /// copies of it exist while it is checked, recorded and sent. Up to a quarter is divided among
+    /// the connections, and one site gets at most two thirds of the rest.
     pub memory_bytes: usize,
+    /// Memory for all `WebSocket` messages that are kept at once, divided in the same way.
+    pub message_memory_bytes: usize,
     /// Bytes recorded of one body. The rest passes and is counted.
     pub stored_bytes: u64,
     /// Bytes of a response that can wait for a decision. A larger one passes.
@@ -102,6 +107,7 @@ impl Default for Limits {
             head_bytes: 256 * 1024,
             request_bytes: 64 * 1024 * 1024,
             memory_bytes: 512 * 1024 * 1024,
+            message_memory_bytes: 128 * 1024 * 1024,
             stored_bytes: 1024 * 1024 * 1024,
             held_bytes: 8 * 1024 * 1024,
             message_bytes: 4 * 1024 * 1024,

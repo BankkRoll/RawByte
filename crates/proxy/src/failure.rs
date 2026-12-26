@@ -52,6 +52,9 @@ pub enum Problem {
     /// A limit of the program or this computer was reached.
     #[error("a limit was reached")]
     Limit,
+    /// One site uses as many connections or as much memory as it may.
+    #[error("too many requests of this site are open or waiting")]
+    Busy,
     /// This computer has no free port.
     #[error("this computer could not open another connection")]
     NoLocalPort,
@@ -110,11 +113,14 @@ impl Problem {
                 "Add the target to the scope if its program allows it, or send the request unchanged from your browser."
             }
             Self::LocalAddress => {
-                "If you run this site yourself, open it as localhost or add this name and address to the scope. Otherwise a website may be trying to reach programs on this computer."
+                "If you run this site yourself, open it as localhost, or add both this name and its address to the scope. Otherwise a website may be trying to reach programs on this computer."
             }
             Self::OwnListener => "Use the address of the site that you want to open.",
             Self::Stopped => "Resume traffic in Rawbyte when you are ready.",
             Self::Limit => "Wait a moment, or change the limits in the project settings.",
+            Self::Busy => {
+                "Decide what waits in the intercept queue, or close tabs of this site, then try again."
+            }
             Self::NoLocalPort => {
                 "Close programs with many connections, wait a minute and try again."
             }
@@ -143,7 +149,7 @@ impl Problem {
             Self::TooLarge => 413,
             Self::SignIn => 407,
             Self::Outside | Self::LocalAddress | Self::OwnListener | Self::Dropped => 403,
-            Self::Stopped | Self::Limit | Self::NoLocalPort | Self::NotRecorded => 503,
+            Self::Stopped | Self::Limit | Self::Busy | Self::NoLocalPort | Self::NotRecorded => 503,
             Self::TimedOut => 504,
             _ => 502,
         }

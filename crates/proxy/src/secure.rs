@@ -7,6 +7,7 @@
 
 use std::{io, sync::Arc, time::Duration};
 
+use memchr::{memchr, memmem};
 use rawbyte_authority::LeafName;
 use rawbyte_gate::{Host, Scheme, Target};
 use rustls::{AlertDescription, server::Acceptor};
@@ -68,6 +69,10 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
         let problem = Problem::Malformed(crate::Malformed::RequestLine);
         return refuse(shared, number, None, wire, problem).await;
     };
+    let _line = match shared.shares.line(&https.host) {
+        Ok(line) => line,
+        Err(problem) => return refuse(shared, number, Some(&https), wire, problem).await,
+    };
     let http = Target {
         scheme: Scheme::Http,
         ..https.clone()
@@ -77,7 +82,7 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     let secure_route = route(&shared.gate, &https, None, kind).await;
     let plain_route = route(&shared.gate, &http, None, kind).await;
     if secure_route == Route::Stopped {
-        return refuse(shared, number, Some(&https.host), wire, Problem::Stopped).await;
+        return refuse(shared, number, Some(&https), wire, Problem::Stopped).await;
     }
     let passes = shared.passes_through(&https) || shared.passes_through(&http);
     let reason = if passes {
@@ -89,7 +94,7 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     };
     if let Some(reason) = reason {
         if !shared.is_person() {
-            return refuse(shared, number, Some(&https.host), wire, Problem::Outside).await;
+            return refuse(shared, number, Some(&https), wire, Problem::Outside).await;
         }
         return tunnel(shared, number, &https, reason, wire, true).await;
     }
@@ -100,7 +105,7 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     let speaks = match timeout(SILENCE, wire.ready()).await {
         Err(_) => Speaks::Unknown,
         Ok(Err(_)) => return,
-        Ok(Ok(())) => listen(&mut wire).await,
+        Ok(Ok(())) => listen(&mut wire, shared.settings.limits.head_bytes).await,
     };
     let way = match &speaks {
         Speaks::Unknown => Way::Tunnel(OutsideReason::UnknownProtocol),
@@ -122,7 +127,8 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     match (way, speaks) {
         (Way::Stopped, _) => {}
         (Way::Tunnel(_), _) if !shared.is_person() => {
-            shared.failed(number, Some(&https.host), &Problem::Outside.into());
+            let failure = Problem::Outside.into();
+            shared.failed(number, Some(&https), &failure).await;
         }
         (Way::Tunnel(reason), _) => tunnel(shared, number, &https, reason, wire, false).await,
         (Way::Capture(target), Speaks::Tls(hello)) => {
@@ -150,11 +156,11 @@ fn way(route: Route, target: Target) -> Way {
 async fn refuse(
     shared: &Shared,
     number: u64,
-    host: Option<&Host>,
+    target: Option<&Target>,
     mut wire: Wire,
     problem: Problem,
 ) {
-    shared.failed(number, host, &problem.into());
+    shared.failed(number, target, &problem.into()).await;
     if wire
         .send(&crate::browser::page(problem, false))
         .await
@@ -165,20 +171,20 @@ async fn refuse(
 }
 
 /// Finds out which protocol the client speaks. Nothing is taken from the connection.
-async fn listen(wire: &mut Wire) -> Speaks {
+async fn listen(wire: &mut Wire, most_line: usize) -> Speaks {
     /// A TLS record that carries handshake messages.
     const HANDSHAKE_RECORD: u8 = 0x16;
     if wire.pending().first() != Some(&HANDSHAKE_RECORD) {
-        let is_http = wire
-            .pending()
-            .iter()
-            .take_while(|byte| **byte != b' ')
-            .all(u8::is_ascii_uppercase);
-        return if is_http {
-            Speaks::Http
-        } else {
-            Speaks::Unknown
+        let read = async {
+            loop {
+                match is_request(wire.pending()) {
+                    Some(true) => return Speaks::Http,
+                    None if wire.pending().len() < most_line && wire.fill().await.is_ok() => {}
+                    _ => return Speaks::Unknown,
+                }
+            }
         };
+        return timeout(SILENCE, read).await.unwrap_or(Speaks::Unknown);
     }
     let read = async {
         loop {
@@ -194,6 +200,21 @@ async fn listen(wire: &mut Wire) -> Speaks {
         }
     };
     timeout(HANDSHAKE, read).await.unwrap_or(Speaks::Unknown)
+}
+
+/// Whether the first line is one of HTTP/1. `None` means that more has to arrive. Other protocols
+/// also start with a word in capitals, such as `NICK me`, or `PRI * HTTP/2.0`.
+fn is_request(bytes: &[u8]) -> Option<bool> {
+    let bytes = bytes.strip_prefix(b"\r\n").unwrap_or(bytes);
+    let end = memchr(b'\n', bytes);
+    let line = bytes.get(..end.unwrap_or(bytes.len())).unwrap_or_default();
+    if line
+        .iter()
+        .any(|byte| byte.is_ascii_control() && !b"\t\r".contains(byte))
+    {
+        return Some(false);
+    }
+    end.map(|_| memmem::find(line, b" HTTP/1.").is_some())
 }
 
 /// Reads a first TLS message. `None` means that more has to arrive.
@@ -265,13 +286,14 @@ async fn intercept(shared: &Arc<Shared>, number: u64, target: Target, hello: &He
             problem: Problem::ClientProtocol,
             evidence: "no certificate could be made for this host".into(),
         };
-        return shared.failed(number, Some(&target.host), &failure);
+        return shared.failed(number, Some(&target), &failure).await;
     };
     let accepting = TlsAcceptor::from(Arc::new(config)).accept(wire);
     let stream = match timeout(HANDSHAKE, accepting).await {
         Ok(Ok(stream)) => stream,
         Ok(Err(error)) => {
-            return shared.failed(number, Some(&target.host), &client_failure(&error));
+            let failure = client_failure(&error);
+            return shared.failed(number, Some(&target), &failure).await;
         }
         Err(_) => return,
     };
@@ -326,7 +348,7 @@ fn client_failure(error: &io::Error) -> Failure {
 mod tests {
     use proptest::prelude::*;
 
-    use super::{hello, target_of};
+    use super::{hello, is_request, target_of};
 
     #[test]
     fn connect_names_one_host_and_port() {
@@ -346,6 +368,21 @@ mod tests {
             if let (Some(found), Some(expected)) = (found, expected) {
                 assert_eq!(found.replace(['[', ']'], ""), expected);
             }
+        }
+    }
+
+    #[test]
+    fn only_a_request_line_is_http() {
+        for (bytes, expected) in [
+            ("GET / HTTP/1.1\r\nHost", Some(true)),
+            ("\r\nx-y /a b HTTP/1.0\n", Some(true)),
+            ("GET / HTTP/1", None),
+            ("", None),
+            ("NICK me\r\n", Some(false)),
+            ("PRI * HTTP/2.0\r\n", Some(false)),
+            ("GET /\x01", Some(false)),
+        ] {
+            assert_eq!(is_request(bytes.as_bytes()), expected, "{bytes:?}");
         }
     }
 
