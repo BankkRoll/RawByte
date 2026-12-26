@@ -1,6 +1,10 @@
 > [!WARNING]
 > **Rawbyte is in development and not ready for use.** Many of the features described here are not built yet, and there is no release to download. Expect things to change or break.
 
+<p align="center">
+  <img src=".github/app.gif" width="100%" alt="The Rawbyte window: filtering traffic, reading a request and its response, sending it again in Replay, decoding a value, and a conversation with the agent. Sample data.">
+</p>
+
 # Rawbyte
 
 A free, open-source desktop workbench for authorized security testing. You and an AI agent work on the same traffic, with the same tools, inside the same scope. Nothing becomes a finding until it is reproduced.

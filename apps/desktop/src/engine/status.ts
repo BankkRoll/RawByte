@@ -51,7 +51,13 @@ export class StatusStore {
 
 const store = new StatusStore(engine)
 
+/** Replaces the status in the lab, which has no engine. Null follows the real one. */
+export const EngineStatusContext = React.createContext<EngineStatus | null>(
+  null
+)
+
 /** Reads the status of the engine, and draws the component again when it changes. */
 export function useEngineStatus(): EngineStatus {
-  return React.useSyncExternalStore(store.subscribe, store.get)
+  const status = React.useSyncExternalStore(store.subscribe, store.get)
+  return React.useContext(EngineStatusContext) ?? status
 }

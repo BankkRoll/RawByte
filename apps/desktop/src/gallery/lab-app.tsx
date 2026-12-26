@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { App } from "@/app"
+import { EngineStatusContext } from "@/engine/status"
 import { PermissionsContext } from "@/permissions/permissions-context"
 import { RemovalContext } from "@/removal/removal-context"
 
@@ -38,6 +39,7 @@ import {
   type MemoryProjects,
 } from "./projects/memory-projects"
 import { createMemorySource, type MemorySource } from "./traffic/memory-source"
+import { SHOWCASE_EXCHANGES } from "./traffic/showcase"
 
 declare global {
   /** Lets the browser suite add traffic while it runs. */
@@ -85,12 +87,15 @@ function numberIn(name: string, fallback: number): number {
  * does. `versions=10000` sets the number of versions of the first request in Replay, and
  * `conversations=0` cannot send conversations, as the engine does. `chat=hostile` opens another conversation, `chat=none` has no model, and `messages=9`
  * sets the length of the long one. `ask=1` adds a button for each sample question.
+ * `show=1` has only normal traffic and a connected engine, as in the pictures of the app.
  * `open=0` starts without an open project, and `projects=0` without any.
  */
 export default function LabApp() {
+  const isShowcase = numberIn("show", 0) === 1
   const [source] = React.useState(() =>
     createMemorySource({
       count: numberIn("rows", 1_000_000),
+      ...(isShowcase && { exchanges: SHOWCASE_EXCHANGES }),
       hasTotal: numberIn("total", 1) === 1,
     })
   )
@@ -111,7 +116,11 @@ export default function LabApp() {
     const first = /\bchat=(\w+)/.exec(window.location.hash)?.[1] ?? "run"
     return first === "none"
       ? null
-      : createMemoryChat({ first, length: numberIn("messages", 5_000) })
+      : createMemoryChat({
+          first,
+          length: numberIn("messages", 5_000),
+          isShowcase,
+        })
   })
   const [decoder] = React.useState(() =>
     createMemoryDecoder({ hasKeys: numberIn("keys", 1) === 1 })
@@ -176,17 +185,19 @@ export default function LabApp() {
     </LabProjects>
   )
   return (
-    <PermissionsContext value={permissions}>
-      <RemovalContext value={removal}>
-        {chat && numberIn("ask", 0) === 1 ? (
-          <div className="flex h-dvh flex-col">
-            <AskBar chat={chat} />
-            <div className="min-h-0 flex-1 [&_.h-dvh]:h-full!">{app}</div>
-          </div>
-        ) : (
-          app
-        )}
-      </RemovalContext>
-    </PermissionsContext>
+    <EngineStatusContext value={isShowcase ? "connected" : null}>
+      <PermissionsContext value={permissions}>
+        <RemovalContext value={removal}>
+          {chat && numberIn("ask", 0) === 1 ? (
+            <div className="flex h-dvh flex-col">
+              <AskBar chat={chat} />
+              <div className="min-h-0 flex-1 [&_.h-dvh]:h-full!">{app}</div>
+            </div>
+          ) : (
+            app
+          )}
+        </RemovalContext>
+      </PermissionsContext>
+    </EngineStatusContext>
   )
 }

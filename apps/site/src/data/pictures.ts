@@ -22,7 +22,7 @@ interface Size {
 
 const TEXTS = {
   overview:
-    "The Traffic area. A query filters the table to JSON requests of one host. The first row is selected, and its message is shown below the table.",
+    "The whole window of Rawbyte, with the areas on the left and the state of the engine at the bottom. It shows the Traffic area. A query filters the table to JSON requests of one host. The first row is selected, and its message is shown below the table.",
   traffic:
     "The Traffic area. A query filters the table to JSON requests of one host. The first row is selected, and its message is shown below the table.",
   details:

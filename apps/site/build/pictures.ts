@@ -2,8 +2,8 @@
  * Takes the pictures of the app that the pages show. Run it with `pnpm pictures` after a change of
  * the interface, or with names to take only those: `pnpm pictures traffic decoder`.
  *
- * It opens the interface from `apps/desktop` with the sample data of its own test lab. Only the
- * finished part of the window is in a picture, never the status of an engine that does not run.
+ * It opens the interface from `apps/desktop` with the sample data of its own test lab, whose
+ * `show=1` stands for a normal session with a running engine.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -65,21 +65,24 @@ const inspector = (page: Page) =>
 async function openOrders(page: Page): Promise<void> {
   await filter(page, "host:api.shop.test type:json")
   await row(page, "/v1/orders").click()
-  await page.getByText("201 Lab").first().waitFor()
+  await page.getByText("200 OK").first().waitFor()
 }
 
-/** The windows are as narrow as the pictures are shown, because nobody can enlarge them. */
+/**
+ * The windows are as narrow as the pictures are shown, because nobody can enlarge them. Only the
+ * overview is wider, because it shows the whole window.
+ */
 const SCENES: Record<string, Scene> = {
   overview: {
-    hash: "#lab?rows=5000",
-    width: 864,
-    height: 820,
+    hash: "#lab?rows=2418&show=1",
+    width: 1280,
+    height: 800,
     phoneHeight: 700,
     prepare: openOrders,
-    part: workspace,
+    part: (page) => page.locator("body"),
   },
   traffic: {
-    hash: "#lab?rows=5000",
+    hash: "#lab?rows=2418&show=1",
     width: 730,
     height: 760,
     phoneHeight: 700,
@@ -87,7 +90,7 @@ const SCENES: Record<string, Scene> = {
     part: workspace,
   },
   details: {
-    hash: "#lab?rows=5000",
+    hash: "#lab?rows=2418&show=1",
     width: 730,
     height: 1170,
     phoneHeight: 1920,
@@ -98,7 +101,7 @@ const SCENES: Record<string, Scene> = {
     part: inspector,
   },
   decoder: {
-    hash: "#lab",
+    hash: "#lab?show=1",
     width: 730,
     height: 560,
     phoneHeight: 430,
@@ -120,7 +123,7 @@ const SCENES: Record<string, Scene> = {
     part: workspace,
   },
   agent: {
-    hash: "#lab?chat=run",
+    hash: "#lab?chat=run&show=1",
     width: 730,
     height: 822,
     phoneHeight: 914,

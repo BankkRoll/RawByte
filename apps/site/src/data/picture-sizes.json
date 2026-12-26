@@ -40,11 +40,11 @@
     }
   },
   "overview": {
-    "width": 864,
-    "height": 750,
+    "width": 1280,
+    "height": 800,
     "phone": {
       "width": 345,
-      "height": 630
+      "height": 700
     }
   }
 }

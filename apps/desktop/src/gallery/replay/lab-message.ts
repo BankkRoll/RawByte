@@ -3,6 +3,8 @@
  * knows only what the lab needs.
  */
 import { bytesOf } from "@/traffic/format/bytes"
+
+import { USER_AGENT } from "../traffic/messages"
 import type {
   AppliedFix,
   Check,
@@ -253,7 +255,11 @@ export const requestOf = (
   body = ""
 ): Uint8Array =>
   bytesOf(
-    [`${method} ${path} HTTP/1.1`, ...fields, "User-Agent: Lab", "", body].join(
-      "\r\n"
-    )
+    [
+      `${method} ${path} HTTP/1.1`,
+      ...fields,
+      `User-Agent: ${USER_AGENT}`,
+      "",
+      body,
+    ].join("\r\n")
   )

@@ -31,6 +31,27 @@ export function bodyOf(content: string | Uint8Array): LabBody {
   }
 }
 
+/** What the browser of the lab calls itself. */
+export const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0"
+
+const REASONS: Readonly<Record<number, string>> = {
+  101: "Switching Protocols",
+  200: "OK",
+  201: "Created",
+  301: "Moved Permanently",
+  302: "Found",
+  304: "Not Modified",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  500: "Internal Server Error",
+}
+
+/** Writes the first line of an answer. */
+export const statusLine = (status: number): string =>
+  `HTTP/1.1 ${status} ${REASONS[status] ?? ""}`
+
 const RECORD = 64
 
 /** 100 MB of JSON, made when it is read. */

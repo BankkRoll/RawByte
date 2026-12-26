@@ -31,6 +31,8 @@ import {
   type LabBody,
   type LabExchange,
   LAB_EXCHANGES,
+  statusLine,
+  USER_AGENT,
 } from "./messages"
 
 const START = Date.UTC(2026, 11, 25, 9)
@@ -160,13 +162,16 @@ export async function findIn(
  * Makes a source.
  *
  * @param options.count Rows at the start.
+ * @param options.exchanges The newest rows, which are worth opening.
  * @param options.hasTotal Whether it counts its rows, which the engine may not do.
  */
 export function createMemorySource({
   count,
+  exchanges = LAB_EXCHANGES,
   hasTotal = true,
 }: {
   count: number
+  exchanges?: readonly LabExchange[]
   hasTotal?: boolean
 }): MemorySource {
   let last = count
@@ -178,7 +183,7 @@ export function createMemorySource({
   const redone = new Map<RecordedActionId, () => void>()
 
   const specialOf = (number: number): LabExchange | undefined =>
-    LAB_EXCHANGES[count - number]
+    exchanges[count - number]
   const tell = () => listeners.forEach((listener) => listener())
   const marksOf = (number: number) => marks.get(number) ?? NO_MARKS
 
@@ -354,11 +359,11 @@ export function createMemorySource({
     const { method, host, path, query, response_type } =
       row.traffic.untrusted_content
     const target = query === null ? path : `${path}?${query}`
-    const request = `${method} ${target} HTTP/1.1\r\nHost: ${host ?? ""}\r\nUser-Agent: Lab\r\n${special?.requestHeaders ?? ""}\r\n`
+    const request = `${method} ${target} HTTP/1.1\r\nHost: ${host ?? ""}\r\nUser-Agent: ${USER_AGENT}\r\n${special?.requestHeaders ?? ""}\r\n`
     const response =
       row.status === null
         ? null
-        : `HTTP/1.1 ${row.status} Lab\r\nContent-Type: ${response_type ?? ""}\r\nServer: lab/${number % 7}\r\n${special?.responseHeaders ?? ""}\r\n`
+        : `${statusLine(row.status)}\r\nContent-Type: ${response_type ?? ""}\r\nServer: nginx\r\n${special?.responseHeaders ?? ""}\r\n`
     return {
       request: bytesOf(request),
       response: response === null ? null : bytesOf(response),
@@ -423,7 +428,7 @@ export function createMemorySource({
         protocol: "http/1.1",
         sent_name: true,
         subject: host,
-        issuer: "Lab CA",
+        issuer: "Shop Test CA",
         valid_until: START + 86_400_000 * 30,
         problems:
           number % 2 === 0

@@ -47,7 +47,12 @@ import {
 } from "../approval/memory-approvals"
 import { REPLAY_APPROVAL } from "../approval/samples"
 import { encode, findIn } from "../traffic/memory-source"
-import { addressOf, bodyOf, type LabBody } from "../traffic/messages"
+import {
+  addressOf,
+  bodyOf,
+  type LabBody,
+  statusLine,
+} from "../traffic/messages"
 import {
   checkDraft,
   charsOf,
@@ -686,7 +691,7 @@ export function createMemoryReplay({
         answer && "status" in answer
           ? {
               head: bytesOf(
-                `${[`HTTP/1.1 ${answer.status} Lab`, ...answer.fields, `Content-Length: ${answer.body.size}`].join("\r\n")}\r\n\r\n`
+                `${[statusLine(answer.status), ...answer.fields, `Content-Length: ${answer.body.size}`].join("\r\n")}\r\n\r\n`
               ),
               body: answer.body,
             }
@@ -785,7 +790,7 @@ export function createMemoryReplay({
         protocol: "http/1.1",
         sent_name: true,
         subject: host,
-        issuer: "Lab CA",
+        issuer: "Shop Test CA",
         valid_until: START + 86_400_000 * 30,
         problems: [],
       },

@@ -125,7 +125,8 @@ const approvedSteps = (plan: Plan, steps: readonly ApprovedStep[]) =>
 export function createMemoryChat({
   first = "run",
   length = 5_000,
-}: { first?: string; length?: number } = {}): MemoryChat {
+  isShowcase = false,
+}: { first?: string; length?: number; isShowcase?: boolean } = {}): MemoryChat {
   const kept = new Map<ConversationId, Kept>()
   const listeners = new Map<
     ConversationId,
@@ -171,10 +172,16 @@ export function createMemoryChat({
       ],
     },
   })
-  add("cnv_tools", "Results of every kind", [TOOL_MESSAGE], {}, 1)
-  add("cnv_hostile", "Hostile <b>content</b> \u202e", HOSTILE_MESSAGES, {}, 3)
-  add("cnv_empty", "Nothing yet", [], {}, 4)
-  add("cnv_long", "Long conversation", longConversation(length), {}, 30)
+  if (isShowcase) {
+    add("cnv_map", "Map of the shop API", [...RUN_MESSAGES], {}, 1)
+    add("cnv_coupon", "Coupon used twice", [...RUN_MESSAGES], {}, 3)
+    add("cnv_login", "Limits of the sign-in", [...RUN_MESSAGES], {}, 4)
+  } else {
+    add("cnv_tools", "Results of every kind", [TOOL_MESSAGE], {}, 1)
+    add("cnv_hostile", "Hostile <b>content</b> \u202e", HOSTILE_MESSAGES, {}, 3)
+    add("cnv_empty", "Nothing yet", [], {}, 4)
+    add("cnv_long", "Long conversation", longConversation(length), {}, 30)
+  }
 
   const order = () =>
     [...kept.values()].toSorted(

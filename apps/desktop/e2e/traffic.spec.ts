@@ -29,7 +29,7 @@ for (const theme of THEMES) {
     await open({ theme, hash: "#lab" })
     await expect(rowAt(page, 0)).toBeVisible()
     await rowAt(page, 0).click()
-    await expect(viewer(pane(page, "response"))).toContainText("201 Lab")
+    await expect(viewer(pane(page, "response"))).toContainText("201 Created")
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 })
       await expect(rowAt(page, 0)).toBeVisible()
@@ -305,7 +305,7 @@ test("columns can be resized, moved, hidden and added", async ({
   await expect(header(en["column.time"])).toHaveCount(0)
   await expect(header("Server")).toBeVisible()
   await expect(header("User-Agent")).toBeVisible()
-  await expect(rowAt(page, 1)).toContainText("lab/")
+  await expect(rowAt(page, 1)).toContainText("nginx")
 })
 
 test("a query is checked by the source and runs on Enter", async ({
@@ -376,7 +376,7 @@ test("large bodies open at once and stay usable", async ({ page, open }) => {
   await rowWith(page, "orders.json").click()
   await expect(response).toContainText(text("message.cut", { size: "4.2 MB" }))
   await openView(response, "message.raw")
-  await expect(viewer(response)).toContainText("HTTP/1.1 200 Lab")
+  await expect(viewer(response)).toContainText("HTTP/1.1 200 OK")
   expect(await response.locator("[data-row]").count()).toBeLessThan(120)
   await response.getByRole("button", { name: en["message.nextPart"] }).click()
   await expect(response).toContainText("Bytes 1,048,576 to 2,097,152")
