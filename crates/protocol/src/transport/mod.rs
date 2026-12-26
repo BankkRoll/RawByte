@@ -186,7 +186,8 @@ mod tests {
         let listener = Listener::bind(folder.path()).unwrap();
         let (client, server) = tokio::join!(connect(listener.address()), listener.accept());
         let program = std::env::current_exe().unwrap();
-        for stream in [client.unwrap(), server.unwrap()] {
+        // Both stay open, because macOS names nobody on a closed side.
+        for stream in &[client.unwrap(), server.unwrap()] {
             let peer = stream.peer().unwrap();
             assert_eq!(peer.process, std::process::id());
             assert!(peer.runs(&program));

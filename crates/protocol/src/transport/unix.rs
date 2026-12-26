@@ -66,9 +66,14 @@ impl Listener {
     }
 
     pub(super) async fn accept(&self) -> io::Result<Stream> {
-        let (socket, _) = self.socket.accept().await?;
-        check_user(&socket, self.owner)?;
-        Ok(Stream(socket))
+        loop {
+            let (socket, _) = self.socket.accept().await?;
+            match check_user(&socket, self.owner) {
+                // COMPAT: macOS forgets who was there once the other side has left.
+                Err(error) if error.kind() == io::ErrorKind::NotConnected => {}
+                checked => return checked.map(|()| Stream(socket)),
+            }
+        }
     }
 }
 

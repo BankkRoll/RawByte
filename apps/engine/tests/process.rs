@@ -976,10 +976,15 @@ async fn only_a_few_strangers_may_wait_at_once() {
     let home = Home::new();
     let process = Process::new(&home).await;
     let mut strangers = Vec::new();
-    for _ in 0..40 {
-        strangers.push(connect(&process.address).await.unwrap().split());
-    }
     let mut closed = 0;
+    for _ in 0..40 {
+        match connect(&process.address).await {
+            Ok(stream) => strangers.push(stream.split()),
+            // On macOS the engine can be gone before the client has looked who it is.
+            Err(error) if error.kind() == std::io::ErrorKind::NotConnected => closed += 1,
+            Err(error) => panic!("{error}"),
+        }
+    }
     for (read, _) in &mut strangers {
         let mut byte = [0];
         let end = timeout(Duration::from_millis(50), read.read(&mut byte)).await;

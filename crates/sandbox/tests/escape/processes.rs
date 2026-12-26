@@ -2,9 +2,9 @@
 
 use std::{process::Command, time::Duration};
 
-use rawbyte_sandbox::{Limits, Outcome, StopReason};
+use rawbyte_sandbox::{Outcome, StopReason};
 
-use crate::support::{Place, assert_refused, assert_worked, probe, small, stdout};
+use crate::support::{Place, assert_refused, assert_worked, probe};
 
 /// Whether a process with this number exists, as the system tells everyone.
 fn is_running(process: &str) -> bool {
@@ -34,14 +34,14 @@ async fn one_process_means_one_process() {
 #[tokio::test]
 async fn a_child_that_detached_ends_with_the_run() {
     let place = Place::new().await;
-    let limits = Limits {
+    let limits = rawbyte_sandbox::Limits {
         processes: 4,
-        ..small()
+        ..crate::support::small()
     };
     let finished = place.run(probe(&["leave-child"]).limits(limits)).await;
     assert_worked(&finished);
     // The child writes to the same stream, and may be faster.
-    let output = stdout(&finished);
+    let output = crate::support::stdout(&finished);
     let child = output.lines().find(|line| line.parse::<u32>().is_ok());
     let child = child.expect(&output).to_owned();
     // Numbers of a Linux namespace mean nothing outside.
