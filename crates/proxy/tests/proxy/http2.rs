@@ -496,9 +496,11 @@ async fn cancelled_requests_leave_nothing_behind() {
             .num_alive_tasks()
     };
     let before = tasks();
-    for _ in 0..20 {
+    // The proxy closes a connection with more than 20 cancelled requests that it has not looked at
+    // yet, and a busy computer can leave a whole round waiting.
+    for _ in 0..50 {
         let mut some = Vec::new();
-        for _ in 0..40 {
+        for _ in 0..16 {
             let mut client = soon(client.clone().ready()).await.unwrap();
             some.push(
                 client

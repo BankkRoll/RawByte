@@ -70,6 +70,9 @@ async fn the_environment_is_built_from_nothing() {
             "OS",
             "PATH",
             "PATHEXT",
+            // Windows adds this one itself on ARM. It names only the kind of processor.
+            #[cfg(target_arch = "aarch64")]
+            "PROCESSOR_ARCHITECTURE",
             "SystemDrive",
             "SystemRoot",
             "TEMP",

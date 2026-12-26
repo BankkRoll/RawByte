@@ -73,7 +73,15 @@ async fn the_first_process_of_the_namespace_is_closed() {
         assert_works_outside(&["read", &format!("/proc/self/{file}")]);
         assert_refused(&place.attempt(&["read", &format!("/proc/1/{file}")]).await);
     }
-    assert_refused(&place.attempt(&["end-process", "1"]).await);
+    // Before Landlock could refuse signals, in Linux 6.12, the kernel accepts this one and drops it.
+    // The first process reports how the program ended, so any code of the program proves that it
+    // is still there.
+    let finished = place.attempt(&["end-process", "1"]).await;
+    assert!(
+        matches!(finished.outcome, Outcome::Exited { code: 60 | 61 }),
+        "{:?}",
+        finished.outcome
+    );
 }
 
 /// The engine must not follow a link that it finds in the working folder.

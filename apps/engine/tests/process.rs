@@ -570,7 +570,15 @@ async fn an_imitated_engine_does_not_convince_the_installer() {
     lock.lock().unwrap();
     let listener = Listener::bind(&home.data()).unwrap();
     std::fs::write(home.data().join("address"), listener.address()).unwrap();
-    let (code, _stream) = tokio::join!(quit(&home), listener.accept());
+    let imitate = async {
+        let _stream = listener.accept().await;
+        std::future::pending::<()>().await;
+    };
+    // The installer may leave before it is accepted, and macOS then never shows the connection.
+    let code = tokio::select! {
+        code = quit(&home) => code,
+        () = imitate => unreachable!(),
+    };
     assert_eq!(code, Some(5));
 }
 
