@@ -27,6 +27,7 @@ use windows as system;
 use std::{
     env, fs, io,
     io::{Read, Write},
+    path::Path,
     process::{Command, ExitCode},
     time::Duration,
 };
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
             .and_then(|mut file| file.write_all(b"out")),
         ["rename", from, to] => fs::rename(from, to),
         ["hard-link", from, to] => fs::hard_link(from, to),
-        ["run", program] => Command::new(program).arg("nothing").output().map(drop),
+        ["run", program] => start(Path::new(program)),
         // The second one is asked of the helper. This one finds a way out, which must stop every run.
         ["nothing"] | ["attempt", ..] => Ok(()),
         ["desktop" | "forward" | "isolate" | "listen", ..] => {
@@ -110,7 +111,13 @@ fn run_a_copy() -> Attempt {
     };
     fs::write(copy, fs::read(env::current_exe()?)?)?;
     system::allow_running(copy)?;
-    Command::new(copy).arg("nothing").output().map(drop)
+    start(Path::new(copy))
+}
+
+/// Starts a program with the channels of this one. A new one would open `NUL`, which Windows Server
+/// refuses inside the sandbox.
+fn start(program: &Path) -> Attempt {
+    Command::new(program).arg("nothing").status().map(drop)
 }
 
 /// Starts a child that no longer belongs to this process and ends at once.

@@ -16,7 +16,7 @@ import {
 } from "./replay-page.ts"
 import { longestPause } from "./pause.ts"
 
-/** Longest time without a frame, in milliseconds. The other tests run at the same time. */
+/** Longest time without a frame, in milliseconds. Generous, because slow computers run this too. */
 const LONGEST_PAUSE = 400
 
 const report = (type: string, pause: number) => {

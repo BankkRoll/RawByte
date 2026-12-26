@@ -55,6 +55,19 @@ async fn an_endless_loop_ends() {
     assert_eq!(reached("processor", limits).await, limit(Limit::WallTime));
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn several_processes_are_refused() {
+    let place = Place::new().await;
+    let limits = Limits {
+        processes: 2,
+        ..small()
+    };
+    let started = place.sandbox.start(probe(&["nothing"]).limits(limits));
+    assert!(started.await.is_err());
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn a_fork_bomb_ends() {
     let limits = Limits {

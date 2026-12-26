@@ -8,6 +8,7 @@ import { w } from "../src/messages/welcome.ts"
 import { STORAGE_KEY } from "../src/welcome/store.ts"
 import { audit, expect, measure, test, THEMES } from "./app-page.ts"
 
+const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/140"
 const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 Safari/605"
 const MACOS = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605"
 
@@ -111,11 +112,15 @@ test("says when the name was not saved", async ({ page, open }) => {
   await expect(nameField(page)).toHaveValue("Ada")
 })
 
-test("Windows leaves the data to the uninstaller", async ({ page, open }) => {
-  await open({ hash: "#lab" })
-  await openGroup(page, "privacy")
-  await expect(section(page).getByText(r("windows"))).toBeVisible()
-  await expect(section(page).getByRole("checkbox")).toHaveCount(0)
+test.describe("on Windows", () => {
+  test.use({ userAgent: WINDOWS })
+
+  test("leaves the data to the uninstaller", async ({ page, open }) => {
+    await open({ hash: "#lab" })
+    await openGroup(page, "privacy")
+    await expect(section(page).getByText(r("windows"))).toBeVisible()
+    await expect(section(page).getByRole("checkbox")).toHaveCount(0)
+  })
 })
 
 test.describe("on Linux", () => {

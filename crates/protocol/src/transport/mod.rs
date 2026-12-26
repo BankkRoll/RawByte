@@ -41,7 +41,7 @@ impl Listener {
     /// Opens a channel with a new random name.
     ///
     /// `folder` is a private folder of the engine. Only systems with Unix sockets put something
-    /// there. It must be called inside a Tokio runtime.
+    /// there, a link to the folder of the socket. It must be called inside a Tokio runtime.
     pub fn bind(folder: &Path) -> io::Result<Self> {
         let mut random = [0; 16];
         getrandom::fill(&mut random).map_err(|_| io::Error::other("no random values"))?;

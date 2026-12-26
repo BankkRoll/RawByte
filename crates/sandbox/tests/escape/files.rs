@@ -77,7 +77,8 @@ async fn the_program_and_its_inputs_cannot_be_changed() {
 async fn a_program_cannot_run_what_it_wrote() {
     let place = Place::new().await;
     let limits = rawbyte_sandbox::Limits {
-        processes: 3,
+        // More than one does not start on macOS, where the profile refuses the copy as well.
+        processes: if cfg!(target_os = "macos") { 1 } else { 3 },
         // Room for the copy. A program built for tests is large.
         file_bytes: 64 << 20,
         disk_bytes: 128 << 20,

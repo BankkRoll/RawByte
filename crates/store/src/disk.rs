@@ -153,12 +153,33 @@ impl ProjectLock {
                 }
                 _ => StoreError::io("open", path)(error),
             })?;
-        match file.try_lock() {
+        match lock_patiently(&file) {
             Ok(()) => Ok(Self { _file: file }),
             Err(fs::TryLockError::WouldBlock) => Err(StoreError::InUse),
             Err(fs::TryLockError::Error(error)) => Err(StoreError::io("lock", path)(error)),
         }
     }
+}
+
+/// COMPAT: a process that starts another one is copied first on Unix, and the copy holds every open
+/// lock until the new program runs. A project that was just closed is therefore free only shortly
+/// after.
+#[cfg(unix)]
+fn lock_patiently(file: &File) -> std::result::Result<(), fs::TryLockError> {
+    for wait_ms in [1, 5, 20, 80, 300] {
+        match file.try_lock() {
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+            }
+            other => return other,
+        }
+    }
+    file.try_lock()
+}
+
+#[cfg(not(unix))]
+fn lock_patiently(file: &File) -> std::result::Result<(), fs::TryLockError> {
+    file.try_lock()
 }
 
 /// Captured traffic holds live sessions, so other users of the machine may not read new files.

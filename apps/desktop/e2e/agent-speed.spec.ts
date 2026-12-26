@@ -1,7 +1,7 @@
 /**
  * Long conversations and fast answers must stay smooth, and text must not move while it is read.
  *
- * The budgets are generous, because other tests run at the same time. They still catch what really
+ * The budgets are generous, because slow computers run this too. They still catch what really
  * goes wrong: drawing every message, or work that grows with the length of an answer.
  */
 import type { Page } from "@playwright/test"

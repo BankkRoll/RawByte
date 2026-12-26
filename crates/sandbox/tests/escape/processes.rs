@@ -14,6 +14,9 @@ fn is_running(process: &str) -> bool {
             .output()
             .unwrap();
         String::from_utf8_lossy(&output.stdout).contains(&format!("\"{process}\""))
+    } else if cfg!(target_os = "macos") {
+        let found = Command::new("ps").args(["-p", process]).output().unwrap();
+        found.status.success()
     } else {
         std::path::Path::new(&format!("/proc/{process}")).exists()
     }
@@ -26,6 +29,8 @@ async fn one_process_means_one_process() {
     assert_refused(&finished);
 }
 
+/// A program on macOS has no child, because only one process may run.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn a_child_that_detached_ends_with_the_run() {
     let place = Place::new().await;
@@ -35,10 +40,10 @@ async fn a_child_that_detached_ends_with_the_run() {
     };
     let finished = place.run(probe(&["leave-child"]).limits(limits)).await;
     assert_worked(&finished);
-    // The child writes to the same stream.
+    // The child writes to the same stream, and may be faster.
     let output = stdout(&finished);
-    let child = output.lines().next().unwrap().to_owned();
-    assert!(child.parse::<u32>().is_ok(), "{child}");
+    let child = output.lines().find(|line| line.parse::<u32>().is_ok());
+    let child = child.expect(&output).to_owned();
     // Numbers of a Linux namespace mean nothing outside.
     if cfg!(windows) {
         assert!(is_running(&std::process::id().to_string()));
@@ -216,7 +221,7 @@ async fn engine_that_is_killed() {
 
 /// On Linux the program knows only its number in the namespace, so this looks for its name.
 fn outside_number(inside: &str) -> String {
-    if cfg!(windows) {
+    if !cfg!(target_os = "linux") {
         return inside.to_owned();
     }
     let found = std::fs::read_dir("/proc").unwrap().flatten().find(|entry| {

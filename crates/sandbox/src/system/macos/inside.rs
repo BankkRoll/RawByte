@@ -169,6 +169,9 @@ fn quoted(path: &Path) -> io::Result<String> {
 }
 
 /// Everything that is not named here is refused, including new processes and system services.
+///
+/// `dyld-support.sb` belongs to macOS. It allows what loading any program needs, which changes
+/// between versions, and nothing else.
 fn profile(folder: &Path, program: &Path, port: Option<u16>) -> io::Result<CString> {
     let work = quoted(&folder.join("work"))?;
     let copies = quoted(&folder.join("program"))?;
@@ -189,6 +192,7 @@ fn profile(folder: &Path, program: &Path, port: Option<u16>) -> io::Result<CStri
     let mut text = format!(
         "(version 1)\n\
          (deny default)\n\
+         (import \"dyld-support.sb\")\n\
          (allow process-exec* (literal {program}) (subpath \"/bin\") (subpath \"/usr/bin\"))\n\
          (allow file-map-executable {system}(subpath {copies}))\n\
          (allow file-read* {system}{devices}(subpath {copies}) (subpath {input}) (subpath {work}))\n\

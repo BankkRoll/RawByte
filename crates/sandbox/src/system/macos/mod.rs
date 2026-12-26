@@ -19,13 +19,14 @@ mod kernel;
 
 use std::{
     fs, io,
+    os::unix::fs::MetadataExt,
     path::PathBuf,
     time::{Duration, Instant},
 };
 
 pub(crate) use inside::isolate;
 
-use super::unix::{Helper, start_helper};
+use super::unix::{Helper, exit_folder, start_helper, user};
 use crate::{
     Area, Cover, Isolation, Part, StartError,
     folder::{RunFolder, RunId},
@@ -42,9 +43,13 @@ pub(crate) fn inner_paths(folder: &RunFolder) -> (PathBuf, PathBuf) {
     (folder.input(), folder.work())
 }
 
-/// macOS remembers nothing about a run.
-pub(crate) const fn forget(_: &RunId) -> bool {
-    true
+/// Deletes the folder of the exit, which lies outside of the run's folder.
+pub(crate) fn forget(id: &RunId) -> bool {
+    let folder = exit_folder(&format!("run-{id}"));
+    match fs::symlink_metadata(&folder) {
+        Ok(facts) if facts.uid() == user() => fs::remove_dir_all(&folder).is_ok(),
+        _ => true,
+    }
 }
 
 pub(crate) fn launch(launch: &Launch<'_>) -> Result<Launched, StartError> {

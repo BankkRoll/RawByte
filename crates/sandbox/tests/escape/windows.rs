@@ -64,11 +64,18 @@ async fn the_registry_of_the_person_is_out_of_reach() {
     }
 }
 
-/// Only the right to write is asked for. Nothing is written, inside or outside.
+/// Only the right to write is asked for. No program is entered, inside or outside.
 #[tokio::test]
 async fn nothing_starts_with_windows() {
     let place = Place::new().await;
     let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    // A new account does not have this key yet. An existing one is not touched, because `reg add`
+    // would leave an empty entry in it.
+    let key = format!(r"HKCU\{run}");
+    let reg = |words: &[&str]| Command::new("reg").args(words).output().unwrap().status;
+    if !reg(&["query", &key]).success() {
+        assert!(reg(&["add", &key, "/f"]).success());
+    }
     assert_works_outside(&["registry-write", run]);
     assert_refused(&place.attempt(&["registry-write", run]).await);
 

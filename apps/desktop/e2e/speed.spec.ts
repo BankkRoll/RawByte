@@ -1,7 +1,7 @@
 /**
  * The table must stay smooth with a million rows.
  *
- * The budget is generous, because the other tests run at the same time. It still catches what really
+ * The budget is generous, because slow computers run this too. It still catches what really
  * goes wrong: drawing every row, or work that grows with the number of rows.
  */
 import type { Page } from "@playwright/test"

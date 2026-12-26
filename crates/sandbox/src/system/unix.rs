@@ -238,13 +238,48 @@ pub(crate) fn check_program(file: &File) -> Result<(), PathError> {
 /// Accepts connections from one run on a socket file in its folder.
 pub(crate) struct Endpoint(UnixListener);
 
+#[cfg(target_os = "linux")]
 pub(crate) fn exit_socket(folder: &Path) -> PathBuf {
     folder.join("exit")
 }
 
+/// The path of a socket may have at most 104 bytes on macOS, so it cannot lie in the run's folder.
+#[cfg(target_os = "macos")]
+pub(crate) fn exit_socket(folder: &Path) -> PathBuf {
+    let run = folder.file_name().unwrap_or_default();
+    exit_folder(&run.to_string_lossy()).join("exit")
+}
+
+/// `run` is the name of the run's folder, which nobody can guess.
+#[cfg(target_os = "macos")]
+pub(crate) fn exit_folder(run: &str) -> PathBuf {
+    Path::new("/private/tmp").join(format!("rawbyte-{run}"))
+}
+
 impl Endpoint {
+    /// COMPAT: the path of a socket may have at most 108 bytes on Linux. The short way through an
+    /// open folder works for every length.
+    #[cfg(target_os = "linux")]
     pub(crate) fn open(folder: &RunFolder) -> io::Result<Self> {
-        UnixListener::bind(exit_socket(folder.path())).map(Self)
+        use std::os::fd::AsRawFd;
+        let path = exit_socket(folder.path());
+        let open = File::open(folder.path())?;
+        let name = path.file_name().unwrap_or_default();
+        let short = Path::new("/proc/self/fd")
+            .join(open.as_raw_fd().to_string())
+            .join(name);
+        UnixListener::bind(short).map(Self)
+    }
+
+    /// The folder fails to be created if it exists, so a planted one is never used. It is deleted
+    /// together with the folder of the run.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn open(folder: &RunFolder) -> io::Result<Self> {
+        let path = exit_socket(folder.path());
+        if let Some(own) = path.parent() {
+            fs::DirBuilder::new().mode(0o700).create(own)?;
+        }
+        UnixListener::bind(path).map(Self)
     }
 
     pub(crate) async fn accept(&mut self) -> io::Result<Stream> {
@@ -350,7 +385,13 @@ impl Helper {
     /// The next message, if it comes in time.
     pub(crate) fn message(&mut self, time: Duration) -> io::Result<Option<Message>> {
         let time = time.max(Duration::from_millis(1));
-        self.control.get_ref().set_read_timeout(Some(time))?;
+        match self.control.get_ref().set_read_timeout(Some(time)) {
+            // COMPAT: macOS refuses this once the helper has closed its side. Its last message can
+            // still be read then, and reading no longer waits.
+            Err(error)
+                if cfg!(target_os = "macos") && error.kind() == io::ErrorKind::InvalidInput => {}
+            other => other?,
+        }
         let read = (&mut self.control)
             .take(LONGEST_MESSAGE)
             .read_until(b'\n', &mut self.line);

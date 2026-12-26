@@ -22,8 +22,8 @@ use rawbyte_core::{Actor, Timestamp, id::RunId};
 use rawbyte_gate::{
     Block, Browsing, Control, Day, Gate, GateError, GateStream, Header, Host, LimitError, Limits,
     Lookup, NotAPerson, ProxyProtocol, Query, ReducedChecks, RequiredHeader, Resolve, ResumeError,
-    Scheme, Scope, Setup, StartState, StopStore, SystemResolver, Target, TestKind, TestingHours,
-    Upstream, Verdict, Window,
+    Scheme, Scope, Setup, StartState, StopStore, Target, TestKind, TestingHours, Upstream, Verdict,
+    Window,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -467,7 +467,10 @@ async fn a_rule_for_this_machine_is_not_for_other_names() {
 #[cfg(windows)]
 #[tokio::test]
 async fn every_address_of_this_machine_counts_as_local() {
-    let own = SystemResolver.resolve("..localmachine").await.unwrap();
+    let own = rawbyte_gate::SystemResolver
+        .resolve("..localmachine")
+        .await
+        .unwrap();
     assert!(!own.is_empty());
     for address in own {
         let resolver = Answers {

@@ -50,7 +50,11 @@ pub(crate) fn require_limits(memory: u64, processes: u64) -> Attempt {
             && limit(libc::RLIMIT_NPROC) <= processes.saturating_add(256)
             && fs::read_to_string("/etc/passwd")?.starts_with("user:x:")
     } else {
-        limit(libc::RLIMIT_NPROC) <= processes
+        // macOS has no such caps for one program. Its profile refuses every new process, and the
+        // engine measures the memory, so a refused start proves that the sandbox is there.
+        std::process::Command::new("/usr/bin/true")
+            .status()
+            .is_err()
     };
     if is_limited && limit(libc::RLIMIT_CPU) <= 60 && limit(libc::RLIMIT_FSIZE) <= 256 << 20 {
         Ok(())

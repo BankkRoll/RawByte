@@ -5,7 +5,7 @@ import { add, command, d, input, openDecoder, output } from "./decoder-page.ts"
 import { longestPause } from "./pause.ts"
 
 const SIZE = 10_000_000
-/** Longest time without a frame, in milliseconds. The other tests run at the same time. */
+/** Longest time without a frame, in milliseconds. Generous, because slow computers run this too. */
 const LONGEST_PAUSE = 400
 
 test("10 MB of input keep the window usable", async ({ page, open }) => {
