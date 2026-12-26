@@ -12,7 +12,7 @@ use rawbyte_core::Timestamp;
 use rawbyte_gate::{Header, Scheme};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::Mutex,
+    sync::{Mutex, mpsc},
     time::timeout,
 };
 
@@ -22,6 +22,7 @@ use crate::{
     direct::is_for,
     exchange::{Incoming, head_of, hold},
     http1::{RequestHead, switches_as_asked},
+    inject::{Handshake, InjectError, Order},
     record::Record,
     route::Lane,
     shared::{Lanes, Shared},
@@ -120,6 +121,11 @@ pub(crate) async fn run(
         .map_err(refused)?
         .at(address);
     guard.check().await.map_err(refused)?;
+    let handshake = Handshake {
+        message: Message::Http1(bytes.as_slice().into()),
+        address,
+        requests: requests.clone(),
+    };
     if bytes != head.raw() {
         let piece = Piece::Head(Bytes::copy_from_slice(&bytes));
         record.write(Part::Sent, piece).await;
@@ -151,7 +157,7 @@ pub(crate) async fn run(
         incoming,
         guard: &guard,
     };
-    pump(&open, record, wire, server, rest, compression).await;
+    pump(&open, record, wire, server, rest, compression, handshake).await;
     Ok(After::Close)
 }
 
@@ -239,8 +245,11 @@ async fn pump(
     server: Box<dyn Stream>,
     rest: Bytes,
     compression: Option<Compression>,
+    handshake: Handshake,
 ) {
     let number = record.number();
+    let target = &open.incoming.target;
+    let mut orders = open.shared.sockets.add(number, target, handshake);
     let record = Mutex::new(record);
     let (browser_reader, browser_writer) = tokio::io::split(wire);
     let (server_reader, server_writer) = tokio::io::split(server);
@@ -256,6 +265,7 @@ async fn pump(
         writer: server_writer,
         pending: Vec::new(),
         inflater: inflater(|agreed| agreed.browser_keeps_state),
+        orders: orders.to_server.take(),
         is_rewritten: false,
         has_closed: false,
     };
@@ -268,6 +278,7 @@ async fn pump(
         writer: browser_writer,
         pending: rest.to_vec(),
         inflater: inflater(|agreed| agreed.server_keeps_state),
+        orders: orders.to_browser.take(),
         is_rewritten: false,
         has_closed: false,
     };
@@ -347,6 +358,8 @@ struct Flow<'a, 'r, R, W> {
     writer: W,
     pending: Vec<u8>,
     inflater: Option<Inflater>,
+    /// New messages from Rawbyte.
+    orders: Option<mpsc::Receiver<Order>>,
     /// Whether a compressed message was changed or dropped. The receiver lacks its content, so
     /// later messages, which may refer to it, have to go uncompressed.
     is_rewritten: bool,
@@ -356,6 +369,15 @@ struct Flow<'a, 'r, R, W> {
 
 /// Why a direction ended.
 struct Ended;
+
+/// Reads more bytes. Nothing is lost when this is dropped early.
+async fn fill(reader: &mut (impl AsyncRead + Unpin), pending: &mut Vec<u8>) -> Result<(), Ended> {
+    pending.reserve(16 * 1024);
+    if reader.read_buf(pending).await? == 0 {
+        return Err(Ended);
+    }
+    Ok(())
+}
 
 impl From<io::Error> for Ended {
     fn from(_: io::Error) -> Self {
@@ -384,10 +406,53 @@ where
     }
 
     async fn fill(&mut self) -> Result<(), Ended> {
-        self.pending.reserve(16 * 1024);
-        if self.reader.read_buf(&mut self.pending).await? == 0 {
-            return Err(Ended);
+        fill(&mut self.reader, &mut self.pending).await
+    }
+
+    /// Records and sends a new message. An error means that the connection ends.
+    async fn add(&mut self, order: Order) -> Result<(), Ended> {
+        let Order {
+            injection,
+            actor,
+            guard,
+            _permit,
+            done,
+        } = order;
+        // Whoever asked for it has changed their mind.
+        if done.is_closed() {
+            return Ok(());
         }
+        if self.has_closed {
+            let _ = done.send(Err(InjectError::Gone));
+            return Ok(());
+        }
+        self.open.allowed().await?;
+        if let Some(guard) = guard
+            && let Err(error) = guard.check().await
+        {
+            let _ = done.send(Err(InjectError::Refused(Failure::from(&error))));
+            return Ok(());
+        }
+        let opcode = if injection.is_text { 1 } else { 2 };
+        let bytes = self.encode(opcode, &injection.payload)?;
+        let length = u64::try_from(injection.payload.len()).unwrap_or(u64::MAX);
+        let message = SocketMessage {
+            direction: self.direction,
+            time: Timestamp::now(),
+            opcode,
+            is_compressed: false,
+            frames: vec![length],
+            wire_bytes: length,
+            payload: injection.payload,
+            content: None,
+            is_complete: true,
+            fate: Fate::Forwarded,
+            is_odd: false,
+            added_by: Some(actor),
+        };
+        self.record.lock().await.message(message).await;
+        self.write(&bytes).await?;
+        let _ = done.send(Ok(()));
         Ok(())
     }
 
@@ -432,10 +497,43 @@ where
 
     /// Handles the next frame.
     async fn frame(&mut self, message: &mut Option<Arriving>) -> Result<(), Ended> {
+        let is_between = message.is_none();
         let head = loop {
-            match FrameHead::read(&self.pending) {
-                Some(head) => break head,
-                None => self.fill().await?,
+            // Also while frames arrive without a pause, or a busy connection would never take one.
+            if is_between
+                && let Some(order) = self
+                    .orders
+                    .as_mut()
+                    .and_then(|orders| orders.try_recv().ok())
+            {
+                self.add(order).await?;
+            }
+            if let Some(head) = FrameHead::read(&self.pending) {
+                break head;
+            }
+            let order = {
+                let Self {
+                    orders,
+                    reader,
+                    pending,
+                    ..
+                } = self;
+                let next = async {
+                    match orders {
+                        Some(orders) if is_between => orders.recv().await,
+                        _ => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    filled = fill(reader, pending) => {
+                        filled?;
+                        None
+                    }
+                    order = next => order,
+                }
+            };
+            if let Some(order) = order {
+                self.add(order).await?;
             }
         };
         let is_new = head.is_control() || head.opcode != 0 || message.is_none();
@@ -637,6 +735,7 @@ where
             is_complete,
             fate,
             is_odd: message.is_odd,
+            added_by: None,
         };
         self.record.lock().await.message(message).await;
     }

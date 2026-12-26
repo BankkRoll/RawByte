@@ -101,10 +101,18 @@ pub(crate) enum Lane {
 /// the person edited, is browsing. Everything else is a test with limits.
 pub(crate) const fn lane(source: Source, editor: Option<&Decider>) -> Lane {
     match (source, editor) {
-        (Source::Tool(kind), _) => Lane::Testing(kind),
+        (Source::Tool(kind), None) => Lane::Testing(kind),
         (Source::Person, None) => Lane::Browsing,
-        (Source::Person, Some(editor)) if editor.actor.is_person() => Lane::Browsing,
-        (Source::Person, Some(editor)) => Lane::Testing(editor.kind),
+        (source, Some(editor)) => tool_lane(source, &editor.actor, editor.kind),
+    }
+}
+
+/// The same choice for something that `actor` wrote.
+pub(crate) const fn tool_lane(source: Source, actor: &Actor, kind: TestKind) -> Lane {
+    match source {
+        Source::Tool(kind) => Lane::Testing(kind),
+        Source::Person if actor.is_person() => Lane::Browsing,
+        Source::Person => Lane::Testing(kind),
     }
 }
 

@@ -165,6 +165,7 @@ async fn one(
         method: head.method.to_string(),
         path,
         message: Message::Http2(message),
+        upload: 0,
         _memory: account,
     };
     let after = run(shared, lanes, incoming, &mut browser).await;

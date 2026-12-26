@@ -3,7 +3,11 @@
 //! It opens no port. The engine hands it each connection that comes out of the sandbox, so no
 //! other program can even try to use it.
 
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    net::{Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
 
 use thiserror::Error;
 use tokio::{
@@ -12,14 +16,15 @@ use tokio::{
 };
 
 use crate::{
-    Intercept, Parts, Settings, Source, connection,
+    Intercept, Mode, Parts, Settings, Source, connection,
     proxy::{places, share},
     shared::Shared,
 };
 
-/// The settings would give a tool the rights of a person, or would let it in without a credential.
+/// The settings would give a tool the rights of a person, let it in without a credential, or need a
+/// listener.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("a proxy for a tool needs a tool as its source, and a credential")]
+#[error("a proxy for a tool needs a tool as its source, a credential and the forward mode")]
 pub struct NotForTools;
 
 /// A proxy without a listener. Dropping it ends every connection, and [`Inside::stop`] also waits
@@ -41,12 +46,17 @@ impl Inside {
     /// Prepares the proxy. The address and port of the settings are not used.
     ///
     /// SECURITY: with [`Source::Person`] a tool could leave the scope and would have no limits, so
-    /// that is refused.
+    /// that is refused. The other modes answer clients that did not sign in.
     pub fn new(parts: Parts, settings: Settings) -> Result<Self, NotForTools> {
-        if matches!(settings.source, Source::Person) || settings.credential.is_none() {
+        if matches!(settings.source, Source::Person)
+            || settings.credential.is_none()
+            || settings.mode != Mode::Forward
+        {
             return Err(NotForTools);
         }
-        let shared = share(parts, settings);
+        // No listener exists, and only the other modes look at its address.
+        let nowhere = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        let shared = share(parts, settings, nowhere);
         let free = places(&shared);
         Ok(Self { shared, free })
     }

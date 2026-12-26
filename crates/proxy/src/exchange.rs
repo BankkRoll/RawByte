@@ -8,13 +8,13 @@ use std::{io, pin::Pin, sync::Arc, time::Duration};
 use bytes::Bytes;
 use rawbyte_client::{
     Client, ClientError, End, Exchange, Failed, Field, Message, Options, Request, Response,
-    ResponseLimits, Sender, Sink, Timeouts,
+    ResponseLimits, Sender, Sink, Timeouts, Upload, UploadPlace, UploadSource, upload,
 };
 use rawbyte_core::Timestamp;
 use rawbyte_gate::{Scheme, Target};
 use tokio::{
     sync::mpsc,
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout_at},
 };
 
 use crate::{
@@ -37,7 +37,10 @@ const PATIENCE: Duration = Duration::from_hours(24);
 /// How long an answer is collected before it is passed on without waiting for a decision.
 const COLLECTING: Duration = Duration::from_secs(30);
 
-/// A request that was read completely.
+/// How long a client may pause in the middle of a body that is sent while it arrives.
+const PAUSE: Duration = Duration::from_secs(60);
+
+/// A request that was read completely, or up to its body if that is too large for the memory.
 pub(crate) struct Incoming {
     /// Number of the browser's connection.
     pub(crate) connection: u64,
@@ -48,6 +51,8 @@ pub(crate) struct Incoming {
     pub(crate) path: String,
     /// For the server: with the short target and without lines for the proxy.
     pub(crate) message: Message,
+    /// Bytes of a body that is still to come and has to be sent while it arrives.
+    pub(crate) upload: u64,
     pub(crate) _memory: Account,
 }
 
@@ -110,12 +115,15 @@ struct Running {
 }
 
 impl Running {
-    fn start(client: Client, request: Request, sender: Sender) -> Self {
+    fn start(client: Client, request: Request, body: Option<Upload>, sender: Sender) -> Self {
         let (output, input) = mpsc::unbounded_channel();
         let is_http2 = matches!(request.message, Message::Http2(_));
         let sending = Box::pin(async move {
             let mut tap = Tap { is_http2, output };
-            client.send(&request, &sender, &mut tap).await
+            match body {
+                Some(body) => client.send_upload(&request, body, &sender, &mut tap).await,
+                None => client.send(&request, &sender, &mut tap).await,
+            }
         });
         Self {
             sending,
@@ -162,8 +170,11 @@ pub(crate) async fn run(
             }
             Route::Outside(reason) => reason,
         };
-        if !shared.is_person() {
+        if !shared.may_leave_scope() {
             return refuse(shared, &incoming, browser, Problem::Outside.into()).await;
+        }
+        if incoming.upload > 0 {
+            return refuse(shared, &incoming, browser, Problem::TooLarge.into()).await;
         }
         // This host left the scope while its connection was intercepted. The next one is a tunnel.
         if target.scheme == Scheme::Https
@@ -281,9 +292,8 @@ async fn capture(
     is_decided: bool,
     browser: &mut Browser<'_>,
 ) -> After {
-    let socket = head_of(&incoming.message)
-        .as_ref()
-        .is_some_and(is_websocket);
+    let head = head_of(&incoming.message).filter(|_| incoming.upload == 0);
+    let socket = head.as_ref().is_some_and(is_websocket);
     let opening = Opening {
         number: shared.number(),
         connection: incoming.connection,
@@ -300,19 +310,23 @@ async fn capture(
     };
     let limit = shared.settings.limits.stored_bytes;
     let record = Record::open(&shared.recorder, &shared.tasks, opening, limit).await;
+    // SECURITY: nothing is sent that would be missing in the record.
+    let not_recorded = |error: io::Error| Failure {
+        problem: Problem::NotRecorded,
+        evidence: format!("the recorder failed: {}", error.kind()),
+    };
     let mut record = match record {
         Ok(record) => record,
-        Err(error) => {
-            // SECURITY: nothing is sent that would be missing in the record.
-            let failure = Failure {
-                problem: Problem::NotRecorded,
-                evidence: format!("the recorder failed: {}", error.kind()),
-            };
-            return refuse(shared, &incoming, browser, failure).await;
-        }
+        Err(error) => return refuse(shared, &incoming, browser, not_recorded(error)).await,
     };
     for piece in message_pieces(&incoming.message) {
         record.write(Part::Received, piece).await;
+    }
+    if let Err(error) = record.received().await {
+        let failure = not_recorded(error);
+        record.ending.outcome = Outcome::Failed;
+        record.ending.failure = Some(failure.clone());
+        return refuse(shared, &incoming, browser, failure).await;
     }
 
     let editor = if is_decided {
@@ -358,6 +372,13 @@ async fn hold_request(
         .may_hold(&incoming.target, |switches| switches.requests)
     {
         return Ok(None);
+    }
+    if incoming.upload > 0 {
+        // SECURITY: nothing passes unseen that somebody wants to see first.
+        let failure = Failure::from(Problem::TooLarge);
+        record.ending.outcome = Outcome::Failed;
+        record.ending.failure = Some(failure.clone());
+        return Err(refuse(shared, incoming, browser, failure).await);
     }
     let content = Content::Request(incoming.message.clone());
     let verdict = tokio::select! {
@@ -600,7 +621,10 @@ async fn send(
         Message::Http2(_) => false,
     };
     let sender = shared.sender(lane, &cancel);
-    let mut running = Running::start(lanes.client(lane).clone(), request, sender);
+    let mut left = incoming.upload;
+    let (mut source, body) = (left > 0).then(upload).unzip();
+    let mut last_part = Instant::now();
+    let mut running = Running::start(lanes.client(lane).clone(), request, body, sender);
     let mut splitter = Splitter::new(is_head_request, shared.settings.limits.head_bytes);
     browser.answers(is_head_request);
     let holds = shared
@@ -623,10 +647,24 @@ async fn send(
         has_head: false,
     };
     let result = loop {
+        if left == 0 {
+            source = None;
+        }
         let until = answer.collected.as_ref().map(|collected| collected.until);
         let step = tokio::select! {
             biased;
-            () = answer.browser.gone() => return Ok(After::Vanish),
+            place = next_place(answer.browser, source.as_ref(), last_part) => {
+                let Some(place) = place else {
+                    return Ok(After::Vanish);
+                };
+                let part = answer.browser.part(left);
+                left = left.saturating_sub(u64::try_from(part.len()).unwrap_or(u64::MAX));
+                let piece = Piece::Body(Bytes::copy_from_slice(&part));
+                answer.record.write(Part::Received, piece).await;
+                place.fill(part);
+                last_part = Instant::now();
+                continue;
+            }
             step = running.next() => step,
             () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() && answer.has_head => {
                 if answer.release().await.is_err() {
@@ -644,7 +682,32 @@ async fn send(
             return Ok(After::Vanish);
         }
     };
-    finish(shared, incoming, answer, splitter, result).await
+    let after = finish(shared, incoming, answer, splitter, result).await?;
+    // The server answered before it had everything. The rest would look like another request.
+    let is_cut = left > 0 && after == After::KeepOpen;
+    Ok(if is_cut { After::Close } else { after })
+}
+
+/// Waits until the next part of an upload has arrived and fits. `None` means that the browser is
+/// gone or paused for too long. Nothing is lost when this future is dropped.
+async fn next_place<'a>(
+    browser: &mut Browser<'_>,
+    source: Option<&'a UploadSource>,
+    last_part: Instant,
+) -> Option<UploadPlace<'a>> {
+    let Some(source) = source else {
+        browser.gone().await;
+        return None;
+    };
+    let end = last_part.checked_add(PAUSE).unwrap_or(last_part);
+    if timeout_at(end, browser.has_more()).await != Ok(true) {
+        return None;
+    }
+    match source.place().await {
+        Some(place) => Some(place),
+        // The exchange is over, and its result says why.
+        None => std::future::pending().await,
+    }
 }
 
 /// Passes on one part. The outer error is the server's fault, the inner one the browser's.

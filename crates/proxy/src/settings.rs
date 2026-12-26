@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rawbyte_core::id::{IdentityId, ProjectId};
-use rawbyte_gate::{Rule, TestKind};
+use rawbyte_gate::{Rule, Target, TestKind};
 use rawbyte_secrets::Secret;
 
 use crate::Loopback;
@@ -21,9 +21,40 @@ pub enum Source {
     Tool(TestKind),
 }
 
+/// How clients reach a listener, and how they say where they want to go.
+///
+/// In every mode the listener is on loopback, connections to servers come from the gate, and a
+/// client that leaves the scope gets no more than with [`Mode::Forward`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mode {
+    /// An HTTP proxy, as every browser knows it.
+    #[default]
+    Forward,
+    /// A SOCKS5 proxy for TCP connections. A client should send names and not addresses, because
+    /// a scope with names does not cover an address.
+    Socks5,
+    /// The listener stands for this site, for programs that have no proxy setting. `Host` is
+    /// replaced by the name of the target, and nothing else is. So a redirect with a full URL, or
+    /// a cookie for the domain of the target, leads the client away from the listener. Nothing
+    /// outside the scope is reachable, not even for a person.
+    Reverse(Target),
+    /// Connections of programs that do not know about the proxy, which the system sends here. The
+    /// name comes from the TLS handshake or from `Host`. A connection without a name is refused.
+    ///
+    /// Something else has to redirect the connections, and has to leave out those of Rawbyte
+    /// itself. A client cannot sign in, so a listener with a credential does not start.
+    Transparent {
+        /// Port of encrypted connections, which their handshake does not name.
+        tls_port: u16,
+    },
+}
+
 /// How one listener works.
 #[derive(Debug)]
 pub struct Settings {
+    /// How clients say where they want to go.
+    pub mode: Mode,
     /// The address to listen on.
     pub at: Loopback,
     /// The port, or zero for a free one.
@@ -35,7 +66,9 @@ pub struct Settings {
     /// Identity whose session the browser uses.
     pub identity: Option<IdentityId>,
     /// `name:password` that a client has to send with the Basic scheme. Every local program can
-    /// reach a listener on loopback, also one of another user, so this keeps them out.
+    /// reach a listener on loopback, also one of another user, so this keeps them out. A SOCKS5
+    /// client sends both in its greeting. With [`Mode::Reverse`] the client has to add the header
+    /// `Proxy-Authorization` itself, which a browser cannot do.
     pub credential: Option<Secret>,
     /// Hosts whose connections stay encrypted from the browser to the server, even in scope.
     pub pass_through: Vec<Rule>,
@@ -49,6 +82,7 @@ impl Settings {
     /// The defaults for a listener.
     pub fn new(source: Source, project: ProjectId) -> Self {
         Self {
+            mode: Mode::default(),
             at: Loopback::default(),
             port: 0,
             source,
@@ -78,8 +112,14 @@ pub struct Limits {
     pub streams: u32,
     /// Bytes of a request head.
     pub head_bytes: usize,
-    /// Bytes of a request body. It is read completely before it is checked and sent.
+    /// Bytes of a request body that is read completely before it is checked and sent.
     pub request_bytes: usize,
+    /// Bytes of a request body that is larger than `request_bytes` and is sent while it arrives.
+    ///
+    /// It needs HTTP/1.1, a plain `Content-Length` of at most nine digits and a target in scope,
+    /// and it cannot wait for a decision. A body with anything that looks like another request is
+    /// cut off before that, because it can no longer be checked as a whole. Zero refuses all.
+    pub upload_bytes: u64,
     /// Memory for all bodies that are kept at once. A request counts four times, because that many
     /// copies of it exist while it is checked, recorded and sent. Up to a quarter is divided among
     /// the connections, and one site gets at most two thirds of the rest.
@@ -106,6 +146,7 @@ impl Default for Limits {
             streams: 32,
             head_bytes: 256 * 1024,
             request_bytes: 64 * 1024 * 1024,
+            upload_bytes: 999_999_999,
             memory_bytes: 512 * 1024 * 1024,
             message_memory_bytes: 128 * 1024 * 1024,
             stored_bytes: 1024 * 1024 * 1024,

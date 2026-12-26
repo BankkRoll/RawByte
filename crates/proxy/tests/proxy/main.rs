@@ -12,10 +12,13 @@
 mod forward;
 mod hold;
 mod http2;
+mod inject;
 mod lab;
 mod listener;
+mod modes;
 mod outside;
 mod recording;
 mod secure;
 mod socket;
 mod support;
+mod uploads;

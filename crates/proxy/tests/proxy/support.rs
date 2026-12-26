@@ -16,7 +16,7 @@ use std::{
 };
 
 use rawbyte_authority::{Authority, KeyStore, KeyStoreError};
-use rawbyte_client::{TlsSettings, Trust};
+use rawbyte_client::{ClientCertificate, TlsSettings, Trust};
 use rawbyte_core::{actor::Actor, id::ProjectId};
 use rawbyte_gate::{
     Browsing, Control, Gate, Limits, Lookup, Resolve, Scope, Setup, StopStore, Target, TestKind,
@@ -36,6 +36,7 @@ use rustls::{
     ClientConfig, RootCertStore, ServerConfig,
     crypto::aws_lc_rs,
     pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName},
+    server::WebPkiClientVerifier,
 };
 use tempfile::TempDir;
 use tokio::{
@@ -160,6 +161,7 @@ pub(crate) struct Notes {
     store: Arc<Mutex<Store>>,
     pub(crate) fails_to_open: Arc<AtomicBool>,
     pub(crate) fails_to_write: Arc<AtomicBool>,
+    pub(crate) fails_to_keep: Arc<AtomicBool>,
     pub(crate) delay: Arc<Mutex<Duration>>,
 }
 
@@ -248,6 +250,10 @@ impl Recording for Note {
             .pieces
             .push((part, piece));
         Ok(())
+    }
+
+    fn received(&mut self) -> io::Result<()> {
+        Notes::result(&self.notes.fails_to_keep)
     }
 
     fn message(&mut self, message: SocketMessage) -> io::Result<()> {
@@ -414,6 +420,17 @@ impl World {
         let tab = self.tunnel(&format!("{host}:{port}")).await;
         let trusted = self.authority.certificate_der().clone();
         soon(tab.encrypt(host, trusted, protocols)).await.unwrap()
+    }
+
+    /// What another listener of the same project needs.
+    pub(crate) fn parts(&self) -> Parts {
+        Parts {
+            gate: self.gate.clone(),
+            browsing: Arc::clone(&self.browsing),
+            authority: Arc::clone(&self.authority),
+            tls: Arc::new(TlsSettings::new(Trust::only([]).unwrap())),
+            recorder: Arc::new(self.notes.clone()),
+        }
     }
 
     pub(crate) fn hold(&self, switches: Switches) {
@@ -784,6 +801,33 @@ impl Certificate {
         let params = CertificateParams::new(vec![name.to_owned()]).unwrap();
         let certificate = params.self_signed(&key).unwrap();
         Self { certificate, key }
+    }
+
+    /// What `own` uses to identify to a server.
+    pub(crate) fn identity(&self) -> ClientCertificate {
+        let key = secret(self.key.serialize_pem().as_bytes());
+        ClientCertificate::from_pem(self.certificate.pem().as_bytes(), &key, &Quiet).unwrap()
+    }
+
+    /// A server that refuses everyone who does not identify with `own`.
+    pub(crate) fn server_for(&self, own: &Self) -> Arc<ServerConfig> {
+        let provider = Arc::new(aws_lc_rs::default_provider());
+        let mut trusted = RootCertStore::empty();
+        trusted.add(own.certificate.der().clone()).unwrap();
+        let verifier =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(trusted), Arc::clone(&provider))
+                .build()
+                .unwrap();
+        let key = PrivatePkcs8KeyDer::from(self.key.serialize_der()).into();
+        // With TLS 1.2 the refusal is a part of the handshake, so it is never lost.
+        let mut config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS12])
+            .unwrap()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(vec![self.certificate.der().clone()], key)
+            .unwrap();
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Arc::new(config)
     }
 
     pub(crate) fn server(&self, protocols: &[&[u8]]) -> Arc<ServerConfig> {

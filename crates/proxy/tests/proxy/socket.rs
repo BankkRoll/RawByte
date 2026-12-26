@@ -31,7 +31,7 @@ const MESSAGES: Switches = Switches {
 
 const KEY: [u8; 4] = [1, 2, 3, 4];
 
-fn frame(first: u8, payload: &[u8], is_masked: bool) -> Vec<u8> {
+pub(crate) fn frame(first: u8, payload: &[u8], is_masked: bool) -> Vec<u8> {
     let flag = if is_masked { 0x80 } else { 0 };
     let mut bytes = vec![first];
     if payload.len() < 126 {
@@ -59,7 +59,7 @@ fn handshake(url: &str, host: &str, extra: &str) -> String {
 const SWITCHED: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n";
 
 /// Sends back exactly the bytes that arrive, with these headers in the handshake.
-async fn echo(extra: &'static str) -> Server {
+pub(crate) async fn echo(extra: &'static str) -> Server {
     Server::run(None, move |mut peer| async move {
         peer.request().await;
         peer.write(format!("{SWITCHED}{extra}\r\n")).await;
@@ -70,7 +70,7 @@ async fn echo(extra: &'static str) -> Server {
     .await
 }
 
-async fn open(world: &World, port: u16, extra: &str) -> Tab {
+pub(crate) async fn open(world: &World, port: u16, extra: &str) -> Tab {
     let mut tab = world.browser().await;
     let host = format!("a.localhost:{port}");
     tab.write(handshake(&format!("http://{host}/ws"), &host, extra))

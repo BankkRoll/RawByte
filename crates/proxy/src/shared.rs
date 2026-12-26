@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    net::SocketAddr,
     sync::{
         Arc, Mutex, PoisonError, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -16,8 +17,9 @@ use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    Event, Facts, Failure, Intercept, Recorder, Settings, Source,
+    Event, Facts, Failure, Intercept, Mode, Recorder, Settings, Source,
     direct::Idle,
+    inject::Sockets,
     route::{Lane, Route, route},
     shares::{Share, Shares},
 };
@@ -33,9 +35,12 @@ pub(crate) struct Shared {
     pub(crate) tls: RwLock<Arc<TlsSettings>>,
     pub(crate) recorder: Arc<dyn Recorder>,
     pub(crate) settings: Settings,
+    /// Where clients connect.
+    pub(crate) address: SocketAddr,
     pub(crate) pass_through: RwLock<Vec<Rule>>,
     pub(crate) stores_outside: AtomicBool,
     pub(crate) intercept: Arc<Intercept>,
+    pub(crate) sockets: Sockets,
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
     pub(crate) numbers: AtomicU64,
@@ -73,6 +78,12 @@ impl Shared {
 
     pub(crate) const fn is_person(&self) -> bool {
         matches!(self.settings.source, Source::Person)
+    }
+
+    /// Whether requests outside the scope are passed on.
+    pub(crate) const fn may_leave_scope(&self) -> bool {
+        // SECURITY: a reverse listener answers like a website, so other pages can reach it.
+        self.is_person() && !matches!(self.settings.mode, Mode::Reverse(_))
     }
 
     /// Reports a failure. It names a host outside the scope only if facts about those are recorded.

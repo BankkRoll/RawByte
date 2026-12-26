@@ -1,7 +1,7 @@
 //! Every way in which the proxy can fail, with a cause, evidence and a next step.
 
 use rawbyte_client::{ClientError, HandshakeProblem, TlsError};
-use rawbyte_gate::GateError;
+use rawbyte_gate::{GateError, UpstreamProblem};
 use thiserror::Error;
 
 use crate::Malformed;
@@ -28,6 +28,10 @@ pub enum Problem {
     /// The client used the listener as if it were a web server.
     #[error("this is a proxy, not a website")]
     NotAWebsite,
+    /// A listener that stands for one site was used by a page of another site, or under a name that
+    /// is neither its own nor that of the target.
+    #[error("the request does not come from this computer's own use of the listener")]
+    ForeignPage,
     /// The client did not sign in to the listener.
     #[error("this proxy needs a name and a password")]
     SignIn,
@@ -64,9 +68,18 @@ pub enum Problem {
     /// Nothing answers at the address.
     #[error("the server did not accept the connection")]
     Refused,
+    /// An upstream proxy did not open the connection. The server may be fine.
+    #[error("the upstream proxy did not open the connection")]
+    Upstream,
+    /// An upstream proxy did not let Rawbyte in.
+    #[error("the upstream proxy did not accept the sign-in")]
+    UpstreamSignIn,
     /// The certificate of the server is not valid.
     #[error("the certificate of the server is not valid")]
     Certificate,
+    /// The server wants a certificate that identifies the person.
+    #[error("the server asks for a client certificate, and there is none that it accepts")]
+    CertificateRequired,
     /// The server failed in the TLS handshake.
     #[error("a secure connection to the server was not possible")]
     ServerTls,
@@ -107,6 +120,9 @@ impl Problem {
             Self::NotAWebsite => {
                 "Set this address as the HTTP and HTTPS proxy of your browser instead of opening it."
             }
+            Self::ForeignPage => {
+                "Open the address of this listener yourself, with localhost or 127.0.0.1 and its port. Other websites cannot use it."
+            }
             Self::SignIn => "Enter the name and password shown in Rawbyte's proxy settings.",
             Self::WrongHost => "Send this request from Replay, which can name any host in scope.",
             Self::Outside => {
@@ -126,11 +142,20 @@ impl Problem {
             }
             Self::Lookup => "Check the spelling of the host and your network connection.",
             Self::Refused => "Check that the server runs and that the port is right.",
+            Self::Upstream => {
+                "Check the upstream proxy for this host in the project settings. Nothing goes around it by itself."
+            }
+            Self::UpstreamSignIn => {
+                "Check the name and password of the upstream proxy in the project settings."
+            }
             Self::Certificate => {
                 "Look at the problems of the certificate. If you expect them, accept them for this host in the project settings."
             }
+            Self::CertificateRequired => {
+                "Add a client certificate for this host in the project settings, or choose another one."
+            }
             Self::ServerTls => {
-                "The server may support only old TLS versions or need a client certificate. Check both in the project settings."
+                "The server may support only old TLS versions. Check the versions for this host in the project settings."
             }
             Self::ServerProtocol => "Look at the raw answer in the record.",
             Self::Closed => {
@@ -148,7 +173,11 @@ impl Problem {
             Self::Malformed(_) | Self::NotAWebsite | Self::WrongHost | Self::Unclear => 400,
             Self::TooLarge => 413,
             Self::SignIn => 407,
-            Self::Outside | Self::LocalAddress | Self::OwnListener | Self::Dropped => 403,
+            Self::Outside
+            | Self::ForeignPage
+            | Self::LocalAddress
+            | Self::OwnListener
+            | Self::Dropped => 403,
             Self::Stopped | Self::Limit | Self::Busy | Self::NoLocalPort | Self::NotRecorded => 503,
             Self::TimedOut => 504,
             _ => 502,
@@ -185,10 +214,21 @@ impl From<&GateError> for Failure {
             GateError::LeadsHere => Problem::LocalAddress,
             GateError::Lookup(_) => Problem::Lookup,
             GateError::NoLocalPort(_) => Problem::NoLocalPort,
-            GateError::Connect(_) | GateError::Upstream(_) => Problem::Refused,
+            GateError::Connect(_) => Problem::Refused,
+            GateError::Upstream(_) => match error.upstream_problem() {
+                Some(
+                    UpstreamProblem::SignInRequired
+                    | UpstreamProblem::SignInRefused
+                    | UpstreamProblem::PasswordLength,
+                ) => Problem::UpstreamSignIn,
+                _ => Problem::Upstream,
+            },
             GateError::UpstreamChanged | GateError::Closed => Problem::Closed,
         };
         let evidence = match error {
+            GateError::Upstream(_) => error
+                .upstream_problem()
+                .map_or_else(|| error.to_string(), |problem| problem.to_string()),
             GateError::Connect(source) | GateError::Lookup(source) => {
                 format!("{error} ({})", source.kind())
             }
@@ -208,6 +248,9 @@ impl From<&ClientError> for Failure {
             }
             ClientError::TooLarge => Problem::TooLarge,
             ClientError::Tls(TlsError::Certificate) => Problem::Certificate,
+            ClientError::Tls(TlsError::Handshake(HandshakeProblem::CertificateRequired)) => {
+                Problem::CertificateRequired
+            }
             ClientError::Tls(TlsError::Handshake(HandshakeProblem::Closed))
             | ClientError::Closed
             | ClientError::Connection(_)

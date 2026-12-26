@@ -8,7 +8,7 @@ use std::{fmt, io, net::IpAddr, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rawbyte_client::{ConnectionDetails, Decision, Field, Oddity, Sent, Timings};
-use rawbyte_core::Timestamp;
+use rawbyte_core::{Actor, Timestamp};
 use rawbyte_gate::{Host, Target};
 use tokio::sync::Mutex;
 use tokio_util::task::TaskTracker;
@@ -61,10 +61,13 @@ impl fmt::Debug for Opening {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     /// The request as the browser meant it: for HTTP/1.1 every byte, except that the target has
-    /// its short form and that the two header lines for the proxy itself are missing.
+    /// its short form and that the two header lines for the proxy itself are missing. A listener
+    /// that stands for one site also replaces `Host`. Parts of a body that is sent while it
+    /// arrives can come after the first parts of the response.
     Received,
     /// The request as it was sent. Only written if it differs. When it comes twice, the second one
-    /// counts, because it contains the headers that the program requires.
+    /// counts, because it contains the headers that the program requires. For a body that was sent
+    /// while it arrived, it is only the head.
     Sent,
     /// The response as the server sent it.
     Response,
@@ -123,6 +126,8 @@ pub struct SocketMessage {
     pub fate: Fate,
     /// Reserved bits, a missing mask or an unknown kind: legal programs do not send this.
     pub is_odd: bool,
+    /// Who added this message through Rawbyte. `None` if the browser or the server sent it.
+    pub added_by: Option<Actor>,
 }
 
 impl fmt::Debug for SocketMessage {
@@ -291,6 +296,15 @@ pub trait Recording: Send + 'static {
     /// Adds a piece.
     fn write(&mut self, part: Part, piece: Piece) -> io::Result<()>;
 
+    /// Everything of [`Part::Received`] was written, and the request is about to wait for a
+    /// decision or to be sent. If this fails, the request is refused.
+    ///
+    /// Only for a body that is larger than [`crate::Limits::request_bytes`], more pieces of it
+    /// follow while it is sent.
+    fn received(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Adds a `WebSocket` message.
     fn message(&mut self, message: SocketMessage) -> io::Result<()>;
 
@@ -339,6 +353,15 @@ impl Record {
 
     pub(crate) const fn number(&self) -> u64 {
         self.number
+    }
+
+    /// Makes the request part of the record before anything is sent.
+    pub(crate) async fn received(&mut self) -> io::Result<()> {
+        let mut slot = Arc::clone(&self.slot).lock_owned().await;
+        self.tasks
+            .spawn_blocking(move || slot.as_deref_mut().map_or(Ok(()), Recording::received))
+            .await
+            .map_err(io::Error::other)?
     }
 
     async fn run(

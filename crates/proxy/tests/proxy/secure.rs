@@ -1,10 +1,14 @@
 //! `CONNECT`: capture in scope, an untouched tunnel for everything else.
 
-use rawbyte_client::CertificateProblem;
+use std::sync::Arc;
+
+use rawbyte_client::{
+    CertificateProblem, ClientAuthentication, HostTls, Relaxation, TlsSettings, Trust,
+};
 use rawbyte_gate::TestKind;
 use rawbyte_proxy::{Outcome, OutsideReason, Part, Problem, Source};
 
-use crate::support::{Certificate, OK, Plan, Server, World, short, soon};
+use crate::support::{Certificate, OK, Plan, Server, World, answer_each, short, soon};
 
 const REQUEST: &str = "GET /x HTTP/1.1\r\nHost: HOST\r\n\r\n";
 
@@ -327,4 +331,48 @@ async fn only_the_scheme_in_scope_is_captured() {
     tab.write(short("a.localhost", server.port, "/")).await;
     tab.expect(OK).await;
     assert!(world.notes.records().is_empty());
+}
+
+#[tokio::test]
+async fn a_client_certificate_identifies_the_browser_to_its_host_only() {
+    let certificate = Certificate::new("a.localhost");
+    let own = Certificate::new("alex");
+    let config = certificate.server_for(&own);
+    let server = Server::run(Some(config), answer_each(OK.into())).await;
+    let world = Plan::new(&["a.localhost"], &[])
+        .trusting(&certificate)
+        .start()
+        .await;
+    let request = request("a.localhost", server.port);
+    let mut browser = world.secure("a.localhost", server.port, &[]).await;
+    browser.tab.write(&request).await;
+    let answer = browser.tab.rest_text().await;
+    assert!(answer.contains("asks for a client certificate"), "{answer}");
+    assert_eq!(world.notes.problems(), [Problem::CertificateRequired]);
+    assert_eq!(server.log.text(), "");
+
+    let settings = |rule: &str| {
+        let trust = Trust::only([certificate.certificate.der().as_ref()]).unwrap();
+        let host = HostTls::new(rule.parse().unwrap()).unwrap();
+        let host = host.with_certificate(own.identity()).with_trust(trust);
+        Arc::new(TlsSettings::new(Trust::only([]).unwrap()).with_host(host))
+    };
+    world.proxy.set_tls(settings("a.localhost"));
+    let relaxed = world.proxy.relaxed_tls();
+    assert_eq!(relaxed[0].hosts, "a.localhost");
+    assert_eq!(relaxed[0].how, Relaxation::OwnAuthorities);
+    let mut browser = world.secure("a.localhost", server.port, &[]).await;
+    browser.tab.write(&request).await;
+    browser.tab.expect(OK).await;
+    let records = world.notes.finished(2).await;
+    let connection = records[1].ending().connection.clone().unwrap();
+    let identified = connection.tls.unwrap().client_certificate;
+    assert_eq!(identified, ClientAuthentication::Presented);
+    assert!(connection.certificate.unwrap().has_own_authorities);
+
+    world.proxy.set_tls(settings("b.localhost"));
+    let mut browser = world.secure("a.localhost", server.port, &[]).await;
+    browser.tab.write(&request).await;
+    let answer = browser.tab.rest_text().await;
+    assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
 }

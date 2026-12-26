@@ -17,7 +17,7 @@
 //! 2. New requests wait for a free slot, and large uploads wait for free memory.
 //! 3. New connections wait in the operating system.
 //!
-//! If a record cannot be opened, the request is refused. If a later write fails, traffic goes on
+//! If a request cannot be recorded, it is refused. If a later write fails, traffic goes on
 //! and [`Event::NotRecorded`] names the exchange.
 //!
 //! # Modules
@@ -26,10 +26,12 @@
 //! - [`Inside`]: the same proxy for one sandboxed tool, without a socket
 //! - `wire`, `http1`, `split`, `websocket`: reading bytes without changing them
 //! - `connection`, `secure`, `http2`: the side of the browser
+//! - `socks`, `reverse`: other ways in than an HTTP proxy
 //! - `route`: what is in scope, and which connections a request may use
 //! - `exchange`, `socket`: captured traffic
 //! - `direct`: browsing outside the scope
 //! - [`Intercept`]: what waits for a decision
+//! - `inject`: new messages on an open `WebSocket`
 //! - [`Recorder`]: what the engine implements to store it
 
 mod browser;
@@ -39,23 +41,27 @@ mod exchange;
 mod failure;
 mod http1;
 mod http2;
+mod inject;
 mod inside;
 mod intercept;
 mod listen;
 mod proxy;
 mod record;
+mod reverse;
 mod route;
 mod secure;
 mod settings;
 mod shared;
 mod shares;
 mod socket;
+mod socks;
 mod split;
 mod websocket;
 mod wire;
 
 pub use failure::{Failure, Problem};
 pub use http1::Malformed;
+pub use inject::{ConfirmedInjection, InjectError, Injection, Injector, OpenSocket};
 pub use inside::{Inside, NotForTools};
 pub use intercept::{
     Action, Content, DecideError, Direction, Filter, Intercept, Reply, Switches, Waiting, WhenOff,
@@ -67,4 +73,4 @@ pub use record::{
     Recording, SocketMessage,
 };
 pub use route::{Confirmed, Decider};
-pub use settings::{Limits, Settings, Source};
+pub use settings::{Limits, Mode, Settings, Source};

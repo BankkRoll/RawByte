@@ -10,7 +10,7 @@ use std::{
 
 use rawbyte_proxy::{Event, Outcome, Part, Problem};
 
-use crate::support::{OK, Plan, Server, World, eventually, get};
+use crate::support::{OK, Plan, REQUESTS, Server, World, eventually, get};
 
 #[tokio::test]
 async fn without_a_record_nothing_is_sent() {
@@ -22,6 +22,22 @@ async fn without_a_record_nothing_is_sent() {
     let answer = tab.rest_text().await;
     assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
     assert_eq!(server.log.connections(), 0);
+    assert_eq!(world.notes.problems(), [Problem::NotRecorded]);
+}
+
+#[tokio::test]
+async fn a_request_that_cannot_be_kept_is_neither_held_nor_sent() {
+    let server = Server::answering(OK).await;
+    let world = World::new(&["a.localhost"], &[]).await;
+    world.hold(REQUESTS);
+    world.notes.fails_to_keep.store(true, Ordering::SeqCst);
+    let mut tab = world.browser().await;
+    tab.write(get("a.localhost", server.port, "/")).await;
+    let answer = tab.rest_text().await;
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    assert_eq!(server.log.connections(), 0);
+    let records = world.notes.finished(1).await;
+    assert_eq!(records[0].ending().outcome, Outcome::Failed);
     assert_eq!(world.notes.problems(), [Problem::NotRecorded]);
 }
 

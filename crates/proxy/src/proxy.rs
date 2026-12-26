@@ -11,14 +11,19 @@ use std::{
 };
 
 use rawbyte_authority::Authority;
-use rawbyte_client::TlsSettings;
-use rawbyte_gate::{Browsing, Gate, Rule};
+use rawbyte_client::{Relaxed, TlsSettings};
+use rawbyte_gate::{Browsing, Gate, Rule, Scheme};
 use thiserror::Error;
 use tokio::{sync::Semaphore, time::sleep};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    Intercept, Recorder, Settings, connection::serve, listen::Door, shared::Shared, shares::Shares,
+    InjectError, Injection, Injector, Intercept, Mode, OpenSocket, Recorder, Settings,
+    connection::serve,
+    inject::{self, Sockets},
+    listen::Door,
+    shared::Shared,
+    shares::Shares,
 };
 
 /// How long a listener waits after the system could not accept a connection.
@@ -74,12 +79,28 @@ impl fmt::Debug for Proxy {
 
 impl Proxy {
     /// Opens the listener. It has to be called inside a Tokio runtime.
+    ///
+    /// A transparent listener with a credential fails as [`io::ErrorKind::Unsupported`], and one
+    /// that stands for a site without HTTP as [`io::ErrorKind::InvalidInput`].
     pub async fn start(parts: Parts, settings: Settings) -> Result<Self, StartError> {
+        if matches!(settings.mode, Mode::Transparent { .. }) && settings.credential.is_some() {
+            // SECURITY: starting without the password would let in everyone it should keep out.
+            return Err(StartError::Listen(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "clients of a transparent listener cannot sign in",
+            )));
+        }
+        if matches!(&settings.mode, Mode::Reverse(target) if target.scheme == Scheme::Tcp) {
+            return Err(StartError::Listen(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a reverse listener needs an http or https target",
+            )));
+        }
         let door = Door::open(settings.at, settings.port, Arc::clone(&parts.browsing))
             .await
             .map_err(StartError::Listen)?;
-        let shared = share(parts, settings);
         let address = door.address();
+        let shared = share(parts, settings, address);
         shared.tasks.spawn(accept(Arc::clone(&shared), door));
         Ok(Self { address, shared })
     }
@@ -94,6 +115,20 @@ impl Proxy {
         &self.shared.intercept
     }
 
+    /// The open `WebSocket` connections in scope, in the order in which they opened.
+    pub fn open_sockets(&self) -> Vec<OpenSocket> {
+        self.shared.sockets.open()
+    }
+
+    /// Adds a message to an open `WebSocket`, and returns after it was recorded and sent.
+    ///
+    /// It never goes between the parts of another message, and it waits behind messages that wait
+    /// for a decision. A message of a tool to a server also waits for its turn under the rate
+    /// limit. Dropping the future before the message is sent means that it is never sent.
+    pub async fn inject(&self, injection: Injection, by: Injector) -> Result<(), InjectError> {
+        inject::inject(&self.shared, injection, by).await
+    }
+
     /// Changes how TLS is spoken with servers, for the next connections.
     pub fn set_tls(&self, tls: Arc<TlsSettings>) {
         *self
@@ -106,6 +141,12 @@ impl Proxy {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+    }
+
+    /// Hosts whose certificates are not checked in the general way. Show them for as long as the
+    /// listener runs.
+    pub fn relaxed_tls(&self) -> Vec<Relaxed> {
+        self.shared.tls().relaxed()
     }
 
     /// Changes which hosts stay encrypted, for the next connections.
@@ -137,8 +178,8 @@ impl Drop for Proxy {
     }
 }
 
-/// What the connections of one proxy have in common.
-pub(crate) fn share(parts: Parts, mut settings: Settings) -> Arc<Shared> {
+/// What the connections of one proxy have in common. `address` is that of its listener.
+pub(crate) fn share(parts: Parts, mut settings: Settings, address: SocketAddr) -> Arc<Shared> {
     let limits = settings.limits;
     Arc::new(Shared {
         gate: parts.gate,
@@ -149,6 +190,7 @@ pub(crate) fn share(parts: Parts, mut settings: Settings) -> Arc<Shared> {
         pass_through: RwLock::new(std::mem::take(&mut settings.pass_through)),
         stores_outside: AtomicBool::new(settings.stores_outside),
         intercept: Arc::new(Intercept::new(limits.patience)),
+        sockets: Sockets::default(),
         tasks: TaskTracker::new(),
         stop: CancellationToken::new(),
         // Zero stands for "no exchange" in events.
@@ -157,6 +199,7 @@ pub(crate) fn share(parts: Parts, mut settings: Settings) -> Arc<Shared> {
         shares: Shares::new(&limits),
         versions: Mutex::default(),
         settings,
+        address,
     })
 }
 

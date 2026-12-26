@@ -2,6 +2,8 @@
 
 use std::{sync::Arc, time::Duration};
 
+use rawbyte_core::Actor;
+use rawbyte_gate::{Host, ProxyProtocol, Upstream};
 use rawbyte_proxy::{Outcome, Part, Problem};
 use tokio::{sync::Notify, time::sleep};
 
@@ -383,6 +385,8 @@ async fn too_large_requests_are_refused() {
         .change(|settings| {
             settings.limits.request_bytes = 1000;
             settings.limits.head_bytes = 2000;
+            // Larger bodies would be sent while they arrive.
+            settings.limits.upload_bytes = 0;
         })
         .start()
         .await;
@@ -484,4 +488,34 @@ async fn a_strange_answer_never_becomes_the_next_one() {
             );
         }
     }
+}
+
+/// What an upstream proxy does wrong is not the fault of the site, and nothing goes around it.
+#[tokio::test]
+async fn a_failure_of_an_upstream_proxy_is_named() {
+    let site = Server::answering(OK).await;
+    let refusing = Server::answering("HTTP/1.1 407 No\r\n\r\n").await;
+    let world = World::new(&["a.localhost"], &[]).await;
+    let gone = {
+        let server = Server::answering(OK).await;
+        server.port
+    };
+    for (port, problem) in [
+        (refusing.port, Problem::UpstreamSignIn),
+        (gone, Problem::Upstream),
+    ] {
+        let here = Host::parse("127.0.0.1").unwrap();
+        let upstream = Upstream::new(ProxyProtocol::Http, here, port);
+        let control = &world.control;
+        control.set_upstream(&Actor::User, Some(upstream)).unwrap();
+        // In scope and outside, because both take the same way.
+        for host in ["a.localhost", "b.localhost"] {
+            let mut browser = world.browser().await;
+            browser.write(get(host, site.port, "/")).await;
+            let answer = browser.rest_text().await;
+            assert!(answer.contains(problem.next_step()), "{host}: {answer}");
+            assert_eq!(world.notes.problems().last(), Some(&problem));
+        }
+    }
+    assert_eq!(site.log.connections(), 0);
 }

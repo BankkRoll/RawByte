@@ -143,6 +143,22 @@ impl Browser<'_> {
         }
     }
 
+    /// Waits for the next part of a body that is still arriving. False if the client is gone.
+    pub(crate) async fn has_more(&mut self) -> bool {
+        match self {
+            Self::Http1 { wire, .. } => wire.ready().await.is_ok(),
+            Self::Http2(_) => false,
+        }
+    }
+
+    /// The next part of that body.
+    pub(crate) fn part(&mut self, most: u64) -> Vec<u8> {
+        match self {
+            Self::Http1 { wire, .. } => wire.part(most),
+            Self::Http2(_) => Vec::new(),
+        }
+    }
+
     /// Says how the request was sent. If someone changed `HEAD` into another method or the other way
     /// round, the browser finds the end of the answer elsewhere.
     pub(crate) fn answers(&mut self, is_head: bool) {

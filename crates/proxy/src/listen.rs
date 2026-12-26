@@ -29,7 +29,7 @@ pub enum Loopback {
 }
 
 impl Loopback {
-    const fn address(self) -> IpAddr {
+    pub(crate) const fn address(self) -> IpAddr {
         match self {
             Self::V4 => IpAddr::V4(Ipv4Addr::LOCALHOST),
             Self::V6 => IpAddr::V6(Ipv6Addr::LOCALHOST),

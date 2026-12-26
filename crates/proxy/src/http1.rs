@@ -202,6 +202,26 @@ impl RequestHead {
         self.rewritten(target, &proxy_lines)
     }
 
+    /// The same with this value in the first `Host` line.
+    pub(crate) fn for_server_as(&self, target: &str, host: &str) -> Vec<u8> {
+        let is_host = |line: &&Line| {
+            let name = self.raw.get(line.name.clone()).unwrap_or_default();
+            name.eq_ignore_ascii_case(b"host")
+        };
+        let Some(line) = self.lines.iter().find(is_host) else {
+            return self.for_server(target);
+        };
+        let part = |range: Range<usize>| self.raw.get(range).unwrap_or_default();
+        let changed = [
+            part(0..line.value.start),
+            b" ",
+            host.as_bytes(),
+            part(line.value.end..self.raw.len()),
+        ];
+        Self::parse(changed.concat())
+            .map_or_else(|_| self.for_server(target), |head| head.for_server(target))
+    }
+
     /// The head with these headers in place of others with the same name.
     pub(crate) fn with_headers(&self, headers: &[Header]) -> Vec<u8> {
         if headers.is_empty() {

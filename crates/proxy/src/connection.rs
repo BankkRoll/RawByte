@@ -8,23 +8,22 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rawbyte_client::Message;
+use rawbyte_client::{Message, upload_length};
 use rawbyte_gate::{Scheme, Target};
 use tokio::{sync::OwnedSemaphorePermit, time::timeout};
 
 use crate::{
-    Failure, Malformed, Problem,
+    Failure, Malformed, Mode, Problem,
     browser::{After, Browser, page},
     exchange::{Incoming, run},
     http1::{Framing, RequestHead, lists},
-    secure,
+    reverse,
+    secure::{self, Greeting},
     shared::{Lanes, Shared},
     shares::Account,
+    socks,
     wire::{ReadProblem, Stream, Wire},
 };
-
-/// The answer to `CONNECT`.
-pub(crate) const CONNECTED: &[u8] = b"HTTP/1.1 200 Connected\r\n\r\n";
 
 /// When unused connections to servers are closed.
 pub(crate) const RESTING: Duration = Duration::from_secs(30);
@@ -33,8 +32,10 @@ pub(crate) const RESTING: Duration = Duration::from_secs(30);
 pub(crate) enum Where {
     /// Any site, with a full URL.
     Anywhere,
-    /// Only the server that the client named in `CONNECT`.
+    /// Only the server that the client named for its connection.
     Only(Target),
+    /// Only the site that the listener stands for.
+    Reverse(Target),
 }
 
 /// Time for a client to sign in. A browser that opens a connection early opens another one later.
@@ -48,6 +49,12 @@ pub(crate) async fn serve(
 ) {
     let number = shared.number();
     let mut wire = Wire::new(stream);
+    if shared.settings.mode == Mode::Socks5 {
+        return socks5(&shared, number, wire, place).await;
+    }
+    if let Mode::Transparent { tls_port } = shared.settings.mode {
+        return transparent(&shared, number, tls_port, wire).await;
+    }
     if shared.settings.credential.is_some() {
         let head = wire.has_head(shared.settings.limits.head_bytes);
         if timeout(SIGN_IN, head).await != Ok(true) {
@@ -62,8 +69,56 @@ pub(crate) async fn serve(
         }
         // Any other request is refused below, which ends the connection.
     }
-    requests(&shared, number, wire, Where::Anywhere).await;
+    if let Mode::Reverse(target) = &shared.settings.mode {
+        secure::reverse(&shared, number, target.clone(), wire).await;
+    } else {
+        requests(&shared, number, wire, Where::Anywhere).await;
+    }
     drop(place);
+}
+
+async fn socks5(
+    shared: &Arc<Shared>,
+    number: u64,
+    mut wire: Wire,
+    mut place: OwnedSemaphorePermit,
+) {
+    let credential = shared.settings.credential.as_ref();
+    let target = match timeout(SIGN_IN, socks::greet(&mut wire, credential)).await {
+        Err(_) => return,
+        Ok(Err(failure)) => {
+            shared.failed(number, None, &failure).await;
+            return wire.close().await;
+        }
+        Ok(Ok(target)) => target,
+    };
+    if credential.is_some() {
+        let Ok(lasting) = Arc::clone(&shared.connections).acquire_owned().await else {
+            return;
+        };
+        place = lasting;
+    }
+    secure::connect(shared, number, target, Greeting::Socks5, wire).await;
+    drop(place);
+}
+
+async fn transparent(shared: &Arc<Shared>, number: u64, tls_port: u16, mut wire: Wire) {
+    if !matches!(
+        timeout(shared.settings.limits.idle, wire.ready()).await,
+        Ok(Ok(()))
+    ) {
+        return;
+    }
+    let Some(target) = secure::named_by_client(shared, tls_port, &mut wire).await else {
+        // SECURITY: the only other source would be the address that the system redirected, and a
+        // guess could send the connection to a server that nobody asked for.
+        let failure = Failure {
+            problem: Problem::ClientProtocol,
+            evidence: "the connection names no host, so nobody knows where it should go".into(),
+        };
+        return shared.failed(number, None, &failure).await;
+    };
+    secure::connect(shared, number, target, Greeting::Unaware, wire).await;
 }
 
 /// Reads requests one after the other. The next one is read after the answer to the current one is
@@ -80,14 +135,22 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
             Err(ReadProblem::Gone) => return,
             Err(problem) => return refuse(shared, number, wire, &place, problem_of(problem)).await,
         };
-        if matches!(place, Where::Anywhere) {
-            if !is_signed_in(shared, &head) {
-                return refuse(shared, number, wire, &place, Problem::SignIn).await;
-            }
-            if head.method() == b"CONNECT" {
-                // Boxed, because a captured connection comes back here with its requests.
-                return Box::pin(secure::connect(shared, number, &head, wire)).await;
-            }
+        if !matches!(place, Where::Only(_)) && !is_signed_in(shared, &head) {
+            return refuse(shared, number, wire, &place, Problem::SignIn).await;
+        }
+        if matches!(place, Where::Anywhere) && head.method() == b"CONNECT" {
+            let Some(target) = secure::target_of(head.target()) else {
+                let problem = Problem::Malformed(Malformed::RequestLine);
+                return refuse(shared, number, wire, &place, problem).await;
+            };
+            // Boxed, because a captured connection comes back here with its requests.
+            let connection = secure::connect(shared, number, target, Greeting::Http, wire);
+            return Box::pin(connection).await;
+        }
+        if let Where::Reverse(target) = &place
+            && !reverse::is_meant(&head, shared.address, target)
+        {
+            return refuse(shared, number, wire, &place, Problem::ForeignPage).await;
         }
         let (target, path) = match destination(&head, &place) {
             Ok(found) => found,
@@ -95,7 +158,7 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
         };
         // A connection for one server was counted when it was opened.
         let line = match place {
-            Where::Anywhere => shared.shares.line(&target.host).map(Some),
+            Where::Anywhere | Where::Reverse(_) => shared.shares.line(&target.host).map(Some),
             Where::Only(_) => Ok(None),
         };
         let _line = match line {
@@ -103,14 +166,21 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
             Err(problem) => return refuse(shared, number, wire, &place, problem).await,
         };
         let mut account = shared.shares.upload(&target.host, &lanes.share);
-        let body = match read_body(shared, &head, &mut wire, &mut account).await {
-            Ok(body) => body,
+        let mut message = match &place {
+            Where::Reverse(target) => head.for_server_as(&path, &reverse::host_header(target)),
+            _ => head.for_server(&path),
+        };
+        let upload = upload_of(shared, &message);
+        let body = if upload > 0 {
+            invite(&head, &mut wire).await.map(|()| Vec::new())
+        } else {
+            read_body(shared, &head, &mut wire, &mut account).await
+        };
+        match body {
+            Ok(body) => message.extend_from_slice(&body),
             Err(ReadProblem::Gone) => return,
             Err(problem) => return refuse(shared, number, wire, &place, problem_of(problem)).await,
-        };
-        let mut message = head.for_server(&path);
-        message.extend_from_slice(&body);
-        drop(body);
+        }
         let mut browser = Browser::Http1 {
             wire: &mut wire,
             is_head_request: head.method() == b"HEAD",
@@ -123,6 +193,7 @@ pub(crate) async fn requests(shared: &Arc<Shared>, number: u64, mut wire: Wire, 
             method: String::from_utf8_lossy(head.method()).into_owned(),
             path,
             message: Message::Http1(message.into()),
+            upload,
             _memory: account,
         };
         match run(shared, &lanes, incoming, &mut browser).await {
@@ -143,7 +214,10 @@ async fn wait(shared: &Shared, lanes: &Lanes, wire: &mut Wire) -> bool {
     matches!(timeout(rest, wire.ready()).await, Ok(Ok(())))
 }
 
-async fn read_head(shared: &Shared, wire: &mut Wire) -> Result<RequestHead, ReadProblem> {
+pub(crate) async fn read_head(
+    shared: &Shared,
+    wire: &mut Wire,
+) -> Result<RequestHead, ReadProblem> {
     let raw = wire.head(shared.settings.limits.head_bytes).await?;
     RequestHead::parse(raw).map_err(ReadProblem::Malformed)
 }
@@ -163,13 +237,29 @@ async fn read_body(
             return Err(ReadProblem::TooLarge);
         }
     }
+    invite(head, wire).await?;
+    wire.body(head.framing, limit, account).await
+}
+
+/// Asks for the body if the client waits for that.
+async fn invite(head: &RequestHead, wire: &mut Wire) -> Result<(), ReadProblem> {
     if head
         .values("expect")
         .any(|value| lists(value, "100-continue"))
     {
         wire.send(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
     }
-    wire.body(head.framing, limit, account).await
+    Ok(())
+}
+
+/// The length of the body that follows this head, if it is too large for the memory but can be
+/// sent while it arrives. Otherwise zero.
+fn upload_of(shared: &Shared, head: &[u8]) -> u64 {
+    let limits = &shared.settings.limits;
+    let kept = u64::try_from(limits.request_bytes).unwrap_or(u64::MAX);
+    upload_length(head)
+        .filter(|length| *length > kept && *length <= limits.upload_bytes)
+        .unwrap_or(0)
 }
 
 const fn problem_of(problem: ReadProblem) -> Problem {
@@ -184,7 +274,7 @@ const fn problem_of(problem: ReadProblem) -> Problem {
 async fn refuse(shared: &Shared, number: u64, mut wire: Wire, place: &Where, problem: Problem) {
     let target = match place {
         Where::Anywhere => None,
-        Where::Only(target) => Some(target),
+        Where::Only(target) | Where::Reverse(target) => Some(target),
     };
     let failure = Failure::from(problem);
     shared.failed(number, target, &failure).await;
@@ -220,7 +310,7 @@ fn destination(head: &RequestHead, place: &Where) -> Result<(Target, String), Pr
     }
     let is_options = head.method() == b"OPTIONS";
     match place {
-        Where::Only(target) => {
+        Where::Only(target) | Where::Reverse(target) => {
             let is_fine = text.starts_with('/') || (is_options && text == "*");
             is_fine
                 .then(|| (target.clone(), text.to_owned()))

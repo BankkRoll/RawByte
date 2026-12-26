@@ -1,4 +1,5 @@
-//! `CONNECT`: decides between capture and an encrypted tunnel, and speaks TLS with the browser.
+//! A connection to one server: decides between capture and an encrypted tunnel, and speaks TLS with
+//! the browser.
 //!
 //! SECURITY: a valid certificate of ours hides problems of the real one. So before a page of a
 //! captured host is shown, `crates/client` checks the certificate of the server, and a bad one
@@ -12,16 +13,17 @@ use rawbyte_authority::LeafName;
 use rawbyte_gate::{Host, Scheme, Target};
 use rustls::{AlertDescription, server::Acceptor};
 use tokio::time::timeout;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 use crate::{
     Failure, OutsideReason, Problem,
-    connection::{CONNECTED, Where, requests},
+    connection::{Where, read_head, requests},
     direct::tunnel,
-    http1::RequestHead,
     http2,
+    reverse::authority_of,
     route::{Route, lane, route},
     shared::Shared,
+    socks,
     wire::Wire,
 };
 
@@ -30,6 +32,9 @@ use crate::{
 const SILENCE: Duration = Duration::from_secs(3);
 
 const HANDSHAKE: Duration = Duration::from_secs(30);
+
+/// A TLS record that carries handshake messages.
+const HANDSHAKE_RECORD: u8 = 0x16;
 
 /// Most bytes of a first TLS message.
 const MOST_HELLO: usize = 64 * 1024;
@@ -54,8 +59,37 @@ enum Way {
     Stopped,
 }
 
-/// Reads `host:port` without any second reading.
-fn target_of(text: &str) -> Option<Target> {
+/// How a client learns whether its connection was opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Greeting {
+    /// It sent `CONNECT`.
+    Http,
+    /// It sent a SOCKS5 request.
+    Socks5,
+    /// It believes that it speaks with the server itself.
+    Unaware,
+}
+
+impl Greeting {
+    pub(crate) fn opened(self) -> Vec<u8> {
+        match self {
+            Self::Http => b"HTTP/1.1 200 Connected\r\n\r\n".to_vec(),
+            Self::Socks5 => socks::reply(0).to_vec(),
+            Self::Unaware => Vec::new(),
+        }
+    }
+
+    pub(crate) fn refused(self, problem: Problem) -> Vec<u8> {
+        match self {
+            Self::Http => crate::browser::page(problem, false),
+            Self::Socks5 => socks::reply(socks::code_of(problem)).to_vec(),
+            Self::Unaware => Vec::new(),
+        }
+    }
+}
+
+/// Reads `host:port` without any second reading. The scheme is a guess until the client speaks.
+pub(crate) fn target_of(text: &str) -> Option<Target> {
     let (_, port) = text.rsplit_once(':')?;
     let is_plain =
         !text.contains(['/', '?', '#']) && port.bytes().all(|byte| byte.is_ascii_digit());
@@ -63,15 +97,17 @@ fn target_of(text: &str) -> Option<Target> {
     is_plain.then_some(target)
 }
 
-/// Handles `CONNECT` until the connection ends.
-pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHead, mut wire: Wire) {
-    let Some(https) = target_of(head.target()) else {
-        let problem = Problem::Malformed(crate::Malformed::RequestLine);
-        return refuse(shared, number, None, wire, problem).await;
-    };
+/// Handles a connection for one server until it ends.
+pub(crate) async fn connect(
+    shared: &Arc<Shared>,
+    number: u64,
+    https: Target,
+    greeting: Greeting,
+    mut wire: Wire,
+) {
     let _line = match shared.shares.line(&https.host) {
         Ok(line) => line,
-        Err(problem) => return refuse(shared, number, Some(&https), wire, problem).await,
+        Err(problem) => return refuse(shared, number, &https, greeting, wire, problem).await,
     };
     let http = Target {
         scheme: Scheme::Http,
@@ -82,7 +118,7 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     let secure_route = route(&shared.gate, &https, None, kind).await;
     let plain_route = route(&shared.gate, &http, None, kind).await;
     if secure_route == Route::Stopped {
-        return refuse(shared, number, Some(&https), wire, Problem::Stopped).await;
+        return refuse(shared, number, &https, greeting, wire, Problem::Stopped).await;
     }
     let passes = shared.passes_through(&https) || shared.passes_through(&http);
     let reason = if passes {
@@ -94,12 +130,12 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
     };
     if let Some(reason) = reason {
         if !shared.is_person() {
-            return refuse(shared, number, Some(&https), wire, Problem::Outside).await;
+            return refuse(shared, number, &https, greeting, wire, Problem::Outside).await;
         }
-        return tunnel(shared, number, &https, reason, wire, true).await;
+        return tunnel(shared, number, &https, reason, wire, Some(greeting)).await;
     }
 
-    if wire.send(CONNECTED).await.is_err() {
+    if wire.send(&greeting.opened()).await.is_err() {
         return;
     }
     let speaks = match timeout(SILENCE, wire.ready()).await {
@@ -130,7 +166,7 @@ pub(crate) async fn connect(shared: &Arc<Shared>, number: u64, head: &RequestHea
             let failure = Problem::Outside.into();
             shared.failed(number, Some(&https), &failure).await;
         }
-        (Way::Tunnel(reason), _) => tunnel(shared, number, &https, reason, wire, false).await,
+        (Way::Tunnel(reason), _) => tunnel(shared, number, &https, reason, wire, None).await,
         (Way::Capture(target), Speaks::Tls(hello)) => {
             intercept(shared, number, target, &hello, wire).await;
         }
@@ -156,24 +192,74 @@ fn way(route: Route, target: Target) -> Way {
 async fn refuse(
     shared: &Shared,
     number: u64,
-    target: Option<&Target>,
+    target: &Target,
+    greeting: Greeting,
     mut wire: Wire,
     problem: Problem,
 ) {
-    shared.failed(number, target, &problem.into()).await;
-    if wire
-        .send(&crate::browser::page(problem, false))
-        .await
-        .is_ok()
-    {
+    shared.failed(number, Some(target), &problem.into()).await;
+    if wire.send(&greeting.refused(problem)).await.is_ok() {
         wire.close().await;
+    }
+}
+
+/// Finds out where a client wants to go that believes to speak with the server itself.
+pub(crate) async fn named_by_client(
+    shared: &Shared,
+    tls_port: u16,
+    wire: &mut Wire,
+) -> Option<Target> {
+    let limit = shared.settings.limits.head_bytes;
+    match listen(wire, limit).await {
+        Speaks::Tls(hello) => target_of(&format!("{}:{tls_port}", hello.name?)),
+        Speaks::Http => {
+            let ready = timeout(HANDSHAKE, wire.has_head(limit)).await;
+            if ready != Ok(true) {
+                return None;
+            }
+            let head = read_head(shared, &mut Wire::with(wire.pending())).await;
+            let head = head.ok()?;
+            let mut hosts = head.values("host");
+            let (Some(host), None) = (hosts.next(), hosts.next()) else {
+                return None;
+            };
+            // `connect` asks what the client speaks, so the scheme does not matter here.
+            authority_of("http", host).map(|target| Target {
+                scheme: Scheme::Https,
+                ..target
+            })
+        }
+        Speaks::Unknown => None,
+    }
+}
+
+/// Serves a client of a listener that stands for this target, with or without TLS.
+pub(crate) async fn reverse(shared: &Arc<Shared>, number: u64, target: Target, mut wire: Wire) {
+    if !matches!(
+        timeout(shared.settings.limits.idle, wire.ready()).await,
+        Ok(Ok(()))
+    ) {
+        return;
+    }
+    let place = Where::Reverse(target.clone());
+    if wire.pending().first() != Some(&HANDSHAKE_RECORD) {
+        return requests(shared, number, wire, place).await;
+    }
+    let Speaks::Tls(hello) = listen(&mut wire, shared.settings.limits.head_bytes).await else {
+        return;
+    };
+    let name = hello.name.map_or_else(
+        || Ok(LeafName::from(shared.address.ip())),
+        |name| LeafName::parse(&name),
+    );
+    let accepted = accept(shared, number, &target, name.ok(), &[b"http/1.1"], wire).await;
+    if let Some(stream) = accepted {
+        requests(shared, number, Wire::new(Box::new(stream)), place).await;
     }
 }
 
 /// Finds out which protocol the client speaks. Nothing is taken from the connection.
 async fn listen(wire: &mut Wire, most_line: usize) -> Speaks {
-    /// A TLS record that carries handshake messages.
-    const HANDSHAKE_RECORD: u8 = 0x16;
     if wire.pending().first() != Some(&HANDSHAKE_RECORD) {
         let read = async {
             loop {
@@ -278,24 +364,9 @@ async fn intercept(shared: &Arc<Shared>, number: u64, target: Target, hello: &He
     } else {
         &[b"http/1.1"]
     };
-    let config = name
-        .ok()
-        .and_then(|name| shared.authority.server_config(name, protocols).ok());
-    let Some(config) = config else {
-        let failure = Failure {
-            problem: Problem::ClientProtocol,
-            evidence: "no certificate could be made for this host".into(),
-        };
-        return shared.failed(number, Some(&target), &failure).await;
-    };
-    let accepting = TlsAcceptor::from(Arc::new(config)).accept(wire);
-    let stream = match timeout(HANDSHAKE, accepting).await {
-        Ok(Ok(stream)) => stream,
-        Ok(Err(error)) => {
-            let failure = client_failure(&error);
-            return shared.failed(number, Some(&target), &failure).await;
-        }
-        Err(_) => return,
+    let accepted = accept(shared, number, &target, name.ok(), protocols, wire).await;
+    let Some(stream) = accepted else {
+        return;
     };
     let is_http2 = stream.get_ref().1.alpn_protocol() == Some(b"h2");
     if is_http2 {
@@ -303,6 +374,36 @@ async fn intercept(shared: &Arc<Shared>, number: u64, target: Target, hello: &He
     } else {
         let wire = Wire::new(Box::new(stream));
         requests(shared, number, wire, Where::Only(target)).await;
+    }
+}
+
+/// Speaks TLS with a client, with a certificate of ours for this name.
+async fn accept(
+    shared: &Shared,
+    number: u64,
+    target: &Target,
+    name: Option<LeafName>,
+    protocols: &[&[u8]],
+    wire: Wire,
+) -> Option<TlsStream<Wire>> {
+    let config = name.and_then(|name| shared.authority.server_config(name, protocols).ok());
+    let Some(config) = config else {
+        let failure = Failure {
+            problem: Problem::ClientProtocol,
+            evidence: "no certificate could be made for this host".into(),
+        };
+        shared.failed(number, Some(target), &failure).await;
+        return None;
+    };
+    let accepting = TlsAcceptor::from(Arc::new(config)).accept(wire);
+    match timeout(HANDSHAKE, accepting).await {
+        Ok(Ok(stream)) => Some(stream),
+        Ok(Err(error)) => {
+            let failure = client_failure(&error);
+            shared.failed(number, Some(target), &failure).await;
+            None
+        }
+        Err(_) => None,
     }
 }
 

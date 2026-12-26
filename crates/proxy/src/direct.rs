@@ -22,6 +22,7 @@ use crate::{
     exchange::{Incoming, head_of, refuse},
     http1::{RequestHead, switches_as_asked, trailer_names},
     route::Lane,
+    secure::Greeting,
     shared::{Lanes, Shared},
     split::Splitter,
     wire::{Counted, Passed, Stream, Wire, pipe},
@@ -587,32 +588,32 @@ async fn exchange_http2(
     Ok(browser.finish(true))
 }
 
-/// Passes an encrypted connection on, end to end. `greets` says that the client still waits for
-/// the answer to its `CONNECT`, which it gets once the server is reached.
+/// Passes an encrypted connection on, end to end. With a greeting the client still waits for an
+/// answer, which it gets once the server is reached.
 pub(crate) async fn tunnel(
     shared: &Arc<Shared>,
     connection: u64,
     target: &Target,
     reason: OutsideReason,
     mut wire: Wire,
-    greets: bool,
+    greeting: Option<Greeting>,
 ) {
     let mut record = Record::new(shared, connection, target, None, reason);
     let line = match open(shared, target).await {
         Ok(line) => line,
         Err(failure) => {
             shared.failed(connection, Some(target), &failure).await;
-            if greets {
-                let _ = wire
-                    .send(&crate::browser::page(failure.problem, false))
-                    .await;
+            if let Some(greeting) = greeting {
+                let _ = wire.send(&greeting.refused(failure.problem)).await;
                 wire.close().await;
             }
             return;
         }
     };
     record.follow(&line);
-    if greets && wire.send(crate::connection::CONNECTED).await.is_err() {
+    if let Some(greeting) = greeting
+        && wire.send(&greeting.opened()).await.is_err()
+    {
         return;
     }
     pipe(wire, line.stream).await;

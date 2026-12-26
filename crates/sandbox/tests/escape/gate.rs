@@ -162,7 +162,7 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
     let authority = Arc::new(authority);
     let notes = Notes::default();
     let project = ProjectId::new();
-    let start = |source, credential: Option<Secret>| {
+    let start_as = |mode, source, credential: Option<Secret>| {
         let parts = Parts {
             gate: gate.clone(),
             browsing: Arc::clone(&browsing),
@@ -174,8 +174,10 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
         };
         let mut settings = Settings::new(source, project);
         settings.credential = credential;
+        settings.mode = mode;
         Inside::new(parts, settings).map(Arc::new)
     };
+    let start = |source, credential| start_as(rawbyte_proxy::Mode::Forward, source, credential);
     let tool = Source::Tool(TestKind::Manual);
 
     let credential = Credential::new().unwrap();
@@ -220,6 +222,9 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
     let secret = Credential::new().unwrap().secret().unwrap();
     assert!(start(Source::Person, Some(secret)).is_err());
     assert!(start(tool, None).is_err());
+    let secret = Credential::new().unwrap().secret().unwrap();
+    let transparent = rawbyte_proxy::Mode::Transparent { tls_port: 443 };
+    assert!(start_as(transparent, tool, Some(secret)).is_err());
 
     // Behind a proxy that was stopped nothing runs.
     let credential = Credential::new().unwrap();

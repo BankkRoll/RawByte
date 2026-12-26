@@ -102,6 +102,17 @@ impl Wire {
         }
     }
 
+    /// Takes a piece of what has arrived already, with at most this many bytes.
+    pub(crate) fn part(&mut self, most: u64) -> Vec<u8> {
+        let most = usize::try_from(most).unwrap_or(usize::MAX);
+        self.cut(most.min(16 * 1024))
+    }
+
+    /// Removes bytes that were looked at with [`Wire::pending`].
+    pub(crate) fn take(&mut self, count: usize) {
+        self.cut(count);
+    }
+
     pub(crate) fn pending(&self) -> &[u8] {
         &self.pending
     }
