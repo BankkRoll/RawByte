@@ -23,7 +23,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, ExitCode},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use landlock::{
@@ -46,6 +46,8 @@ const PORT: u16 = 8118;
 /// Threads of all processes together, besides one for each process.
 const THREADS: u64 = 256;
 const TICK: Duration = Duration::from_millis(4);
+/// How long a program may stay busy before its start counts as failed.
+const BUSY_PATIENCE: Duration = Duration::from_secs(2);
 /// Room for the folders that the sandbox makes itself.
 const OWN_FILES: u32 = 8;
 
@@ -450,11 +452,17 @@ fn become_program(
     }
     let variables: Vec<(OsString, OsString)> =
         super::super::unix::environment(plan, Path::new("/work"), PORT);
-    let error = Command::new(program)
-        .args(&plan.arguments)
-        .env_clear()
-        .envs(variables)
-        .exec();
+    let mut command = Command::new(program);
+    command.args(&plan.arguments).env_clear().envs(variables);
+    let start = Instant::now();
+    let mut error = command.exec();
+    // A run that starts at the same moment holds the engine's open files until its helper begins.
+    // The copy of this program can be one of them, and many kernels start no file that is open for
+    // writing.
+    while error.kind() == io::ErrorKind::ExecutableFileBusy && start.elapsed() < BUSY_PATIENCE {
+        std::thread::sleep(Duration::from_millis(5));
+        error = command.exec();
+    }
     // `Helper` stands for a file that the kernel cannot start. Everything else is isolation.
     refuse(Part::Helper, "the program could not be started")(error)
 }
