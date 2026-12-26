@@ -1,0 +1,293 @@
+{
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "description": "One check.",
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/FilePath",
+          "description": "Its file, which `files` must list too."
+        },
+        "id": {
+          "$ref": "#/$defs/ToolName",
+          "description": "Its name, such as `WEB-C01`."
+        },
+        "kind": {
+          "$ref": "#/$defs/CheckKind",
+          "description": "How it is written."
+        }
+      },
+      "required": ["id", "kind", "file"],
+      "type": "object"
+    },
+    "CheckKind": {
+      "description": "How a check is written.",
+      "oneOf": [
+        {
+          "const": "template",
+          "description": "A template without code.",
+          "type": "string"
+        },
+        {
+          "const": "flow",
+          "description": "A Flow.",
+          "type": "string"
+        },
+        {
+          "const": "script",
+          "description": "A script.",
+          "type": "string"
+        },
+        {
+          "const": "wasm",
+          "description": "A compiled WebAssembly module.",
+          "type": "string"
+        }
+      ]
+    },
+    "Checksum": {
+      "description": "a checksum has 64 small hexadecimal digits",
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Compatibility": {
+      "additionalProperties": false,
+      "description": "Versions of Rawbyte that a pack fits.",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Version"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The first version that it no longer fits, when that is known."
+        },
+        "from": {
+          "$ref": "#/$defs/Version",
+          "description": "The first version."
+        }
+      },
+      "required": ["from"],
+      "type": "object"
+    },
+    "File": {
+      "additionalProperties": false,
+      "description": "One file of the pack.",
+      "properties": {
+        "blake3": {
+          "$ref": "#/$defs/Checksum",
+          "description": "BLAKE3 of its content, as 64 small hexadecimal digits."
+        },
+        "path": {
+          "$ref": "#/$defs/FilePath",
+          "description": "Where it lies in the pack, with `/` between folders."
+        },
+        "size": {
+          "description": "Its size in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": ["path", "size", "blake3"],
+      "type": "object"
+    },
+    "FilePath": {
+      "description": "a path stays in the pack and works on every system: letters, digits, `-`, `_` and `.`, with `/` between folders",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+      "type": "string"
+    },
+    "Label": {
+      "description": "a text has 1 to 200 bytes in one line, without control characters or space around it",
+      "maxLength": 200,
+      "pattern": "^\\S(.*\\S)?$",
+      "type": "string"
+    },
+    "PackId": {
+      "description": "an ID is `publisher.pack`, with small letters, digits and single hyphens",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$",
+      "type": "string"
+    },
+    "Permission": {
+      "description": "One thing that a pack asks for.\n\nThere is no permission for a file, a socket or the environment, because no pack ever gets one,\nand none for a change of scope or a secret, because only a person may do that.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Read the traffic and results of the project.",
+          "properties": {
+            "kind": {
+              "const": "read_project",
+              "type": "string"
+            }
+          },
+          "required": ["kind"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add findings, tags and notes, which can be undone.",
+          "properties": {
+            "kind": {
+              "const": "change_project",
+              "type": "string"
+            }
+          },
+          "required": ["kind"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Send requests through the gate, in scope only.",
+          "properties": {
+            "kind": {
+              "const": "send",
+              "type": "string"
+            },
+            "risk": {
+              "$ref": "#/$defs/Risk",
+              "description": "The highest risk of its requests."
+            }
+          },
+          "required": ["kind", "risk"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Start one of the listed tools in the sandbox.",
+          "properties": {
+            "kind": {
+              "const": "run_tool",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/$defs/ToolName",
+              "description": "Its name in `tools`."
+            }
+          },
+          "required": ["kind", "tool"],
+          "type": "object"
+        }
+      ]
+    },
+    "Risk": {
+      "description": "How risky a test is to the target. This is not the severity of a weakness.",
+      "oneOf": [
+        {
+          "const": "passive",
+          "description": "Sends nothing new to the target.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "Unlikely to affect the target.",
+          "type": "string"
+        },
+        {
+          "const": "medium",
+          "description": "Follows the active approval mode.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "Always asks.",
+          "type": "string"
+        }
+      ]
+    },
+    "ToolName": {
+      "description": "a name has letters and digits, with single dots, hyphens or underscores between them",
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$",
+      "type": "string"
+    },
+    "Version": {
+      "description": "a version has three numbers, as in `1.4.0`",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a pack is and what it asks for.",
+  "properties": {
+    "checks": {
+      "default": [],
+      "description": "Its checks.",
+      "items": {
+        "$ref": "#/$defs/Check"
+      },
+      "type": "array"
+    },
+    "files": {
+      "default": [],
+      "description": "Every other file of the pack. A file that is not listed does not belong to it.",
+      "items": {
+        "$ref": "#/$defs/File"
+      },
+      "type": "array"
+    },
+    "format": {
+      "const": 1,
+      "description": "Version of this file format. Always 1 for now."
+    },
+    "id": {
+      "$ref": "#/$defs/PackId",
+      "description": "Stable name, as `publisher.pack` in small letters."
+    },
+    "license": {
+      "$ref": "#/$defs/Label",
+      "description": "License as an SPDX expression, such as `MIT OR Apache-2.0`."
+    },
+    "name": {
+      "$ref": "#/$defs/Label",
+      "description": "Name for people."
+    },
+    "permissions": {
+      "default": [],
+      "description": "Everything that it asks for. A pack without permissions only sees what it is started with.",
+      "items": {
+        "$ref": "#/$defs/Permission"
+      },
+      "type": "array"
+    },
+    "publisher": {
+      "$ref": "#/$defs/Label",
+      "description": "Who publishes it. This is a claim until a signature proves it."
+    },
+    "rawbyte": {
+      "$ref": "#/$defs/Compatibility",
+      "description": "Versions of Rawbyte that it fits."
+    },
+    "tools": {
+      "default": [],
+      "description": "Outside programs that it needs. A person installs them.",
+      "items": {
+        "$ref": "#/$defs/ToolName"
+      },
+      "type": "array"
+    },
+    "version": {
+      "$ref": "#/$defs/Version",
+      "description": "Version of the pack."
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "version",
+    "name",
+    "publisher",
+    "license",
+    "rawbyte"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}
