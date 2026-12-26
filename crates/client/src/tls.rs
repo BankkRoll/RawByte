@@ -25,21 +25,24 @@ use std::{
 };
 
 use aws_lc_rs::digest::{SHA256, digest};
-use rawbyte_gate::{GateStream, Host, Requests};
+use rawbyte_gate::{GateStream, Host, Requests, Rule, RuleHasPath, Target};
 use rawbyte_secrets::{AccessLog, AccessReason, Secret};
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore,
     SignatureScheme, SupportedProtocolVersion,
     client::{
-        Resumption,
+        ResolvesClientCert, Resumption,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         verify_server_cert_signed_by_trust_anchor, verify_server_name,
     },
     crypto::{
-        CryptoProvider, aws_lc_rs::default_provider, verify_tls12_signature, verify_tls13_signature,
+        CryptoProvider,
+        aws_lc_rs::{default_provider, sign::any_supported_type},
+        verify_tls12_signature, verify_tls13_signature,
     },
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
     server::ParsedCertificate,
+    sign::CertifiedKey,
     version::{TLS12, TLS13},
 };
 use thiserror::Error;
@@ -49,6 +52,7 @@ use tokio::{
 };
 use tokio_rustls::{TlsConnector, client::TlsStream};
 use tokio_util::sync::CancellationToken;
+use zeroize::Zeroize;
 
 use crate::{ClientError, Step, certificate::CertificateFacts, exchange::later};
 
@@ -85,7 +89,10 @@ pub enum HandshakeProblem {
     /// which cannot be tested.
     #[error("the server and this client have no TLS version or cipher in common")]
     NothingInCommon,
-    /// The server refused with an alert, for example because it wants a client certificate.
+    /// The server asked for a client certificate, got none that it can use, and gave up.
+    #[error("the server asked for a client certificate and got none that it accepts")]
+    CertificateRequired,
+    /// The server refused with an alert.
     #[error("the server refused the handshake")]
     Refused,
     /// The server does not prove that it owns the certificate, which is never acceptable.
@@ -112,13 +119,14 @@ pub enum TlsVersion {
 }
 
 /// A certificate and key that identify the user to a server.
-pub struct ClientCertificate {
-    chain: Vec<CertificateDer<'static>>,
-    key: PrivateKeyDer<'static>,
-}
+///
+/// SECURITY: the key is taken over once and then lives only inside the cryptography library, which
+/// clears it. Nothing here can show or return it.
+pub struct ClientCertificate(Arc<CertifiedKey>);
 
 impl ClientCertificate {
-    /// Reads a PEM certificate chain and a private key in PEM form.
+    /// Reads a PEM certificate chain and a private key in PEM form, and checks that they belong
+    /// together. An encrypted key has to be decrypted first.
     pub fn from_pem(chain: &[u8], key: &Secret, log: &dyn AccessLog) -> Result<Self, TlsError> {
         let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(chain)
             .collect::<Result<_, _>>()
@@ -126,17 +134,16 @@ impl ClientCertificate {
         if chain.is_empty() {
             return Err(TlsError::ClientCertificate);
         }
-        let key = key
+        let mut key = key
             .expose(AccessReason::Send, log, PrivateKeyDer::from_pem_slice)
             .map_err(|_| TlsError::ClientCertificate)?;
-        Ok(Self { chain, key })
-    }
-}
-
-impl Drop for ClientCertificate {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        self.key.zeroize();
+        let signing = any_supported_type(&key);
+        key.zeroize();
+        let certified = CertifiedKey::new(chain, signing.map_err(|_| TlsError::ClientCertificate)?);
+        certified
+            .keys_match()
+            .map_err(|_| TlsError::ClientCertificate)?;
+        Ok(Self(Arc::new(certified)))
     }
 }
 
@@ -174,6 +181,87 @@ impl Trust {
         }
         Ok(Self(Arc::new(store)))
     }
+
+    /// These authorities and further ones in DER form, such as the one of a test environment.
+    pub fn and<'a>(
+        &self,
+        certificates: impl IntoIterator<Item = &'a [u8]>,
+    ) -> Result<Self, TlsError> {
+        let mut store = RootCertStore::clone(&self.0);
+        for certificate in certificates {
+            store
+                .add(CertificateDer::from(certificate.to_vec()))
+                .map_err(|_| TlsError::Trust)?;
+        }
+        Ok(Self(Arc::new(store)))
+    }
+}
+
+/// TLS settings for some hosts. What is not set here comes from the general [`TlsSettings`].
+///
+/// The rule is about the host that the connection goes to. It is written like a scope rule, so
+/// `*.a.test` does not cover `a.test`.
+#[derive(Debug)]
+pub struct HostTls {
+    rule: Rule,
+    trust: Option<Trust>,
+    versions: Vec<TlsVersion>,
+    certificate: Option<Arc<ClientCertificate>>,
+}
+
+impl HostTls {
+    /// Settings for the hosts of this rule, without any difference yet.
+    pub fn new(rule: Rule) -> Result<Self, RuleHasPath> {
+        if rule.has_path() {
+            return Err(RuleHasPath);
+        }
+        Ok(Self {
+            rule,
+            trust: None,
+            versions: Vec::new(),
+            certificate: None,
+        })
+    }
+
+    /// Accepts certificates of these authorities instead of the general ones. Use [`Trust::and`]
+    /// to keep those as well.
+    #[must_use]
+    pub fn with_trust(mut self, trust: Trust) -> Self {
+        self.trust = Some(trust);
+        self
+    }
+
+    /// Offers only these versions.
+    #[must_use]
+    pub fn with_versions(mut self, versions: impl IntoIterator<Item = TlsVersion>) -> Self {
+        self.versions = versions.into_iter().collect();
+        self
+    }
+
+    /// Presents this certificate when one of these servers asks for one.
+    #[must_use]
+    pub fn with_certificate(mut self, certificate: ClientCertificate) -> Self {
+        self.certificate = Some(Arc::new(certificate));
+        self
+    }
+}
+
+/// How the check of server certificates differs from the general one for some hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Relaxation {
+    /// Any certificate is accepted. Whoever controls the network can read and change the traffic.
+    AnyCertificate,
+    /// The hosts have authorities of their own.
+    OwnAuthorities,
+}
+
+/// Hosts whose certificates are checked in another way. Show each of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Relaxed {
+    /// A host, or a rule as written.
+    pub hosts: String,
+    /// What is different.
+    pub how: Relaxation,
 }
 
 /// Collects certificates except those with these fingerprints, and counts the unreadable ones.
@@ -198,6 +286,7 @@ pub struct TlsSettings {
     versions: Vec<TlsVersion>,
     accepted: BTreeSet<String>,
     certificate: Option<Arc<ClientCertificate>>,
+    hosts: Vec<Arc<HostTls>>,
 }
 
 impl TlsSettings {
@@ -208,7 +297,30 @@ impl TlsSettings {
             versions: Vec::new(),
             accepted: BTreeSet::new(),
             certificate: None,
+            hosts: Vec::new(),
         }
+    }
+
+    /// Uses other settings for some hosts. If several rules cover a host, only the first one that
+    /// was added counts, so add the exact ones before the wide ones.
+    #[must_use]
+    pub fn with_host(mut self, host: HostTls) -> Self {
+        self.hosts.push(Arc::new(host));
+        self
+    }
+
+    /// Every host whose certificates are not checked in the general way.
+    pub fn relaxed(&self) -> Vec<Relaxed> {
+        let any = self.accepted.iter().map(|host| Relaxed {
+            hosts: host.clone(),
+            how: Relaxation::AnyCertificate,
+        });
+        let own = self.hosts.iter().filter(|host| host.trust.is_some());
+        let own = own.map(|host| Relaxed {
+            hosts: host.rule.text().to_owned(),
+            how: Relaxation::OwnAuthorities,
+        });
+        any.chain(own).collect()
     }
 
     /// Accepts any certificate from this one host. Every problem is still recorded, and the
@@ -236,16 +348,26 @@ impl TlsSettings {
         self
     }
 
-    /// The same settings without the client certificate, which names the user to a server.
+    /// The same settings without any client certificate, which names the user to a server.
     pub(crate) fn for_another_origin(self: Arc<Self>) -> Arc<Self> {
-        if self.certificate.is_none() {
+        let is_named = |host: &Arc<HostTls>| host.certificate.is_some();
+        if self.certificate.is_none() && !self.hosts.iter().any(is_named) {
             return self;
         }
+        let without = |host: &Arc<HostTls>| {
+            Arc::new(HostTls {
+                rule: host.rule.clone(),
+                trust: host.trust.clone(),
+                versions: host.versions.clone(),
+                certificate: None,
+            })
+        };
         Arc::new(Self {
             trust: self.trust.clone(),
             versions: self.versions.clone(),
             accepted: self.accepted.clone(),
             certificate: None,
+            hosts: self.hosts.iter().map(without).collect(),
         })
     }
 
@@ -259,7 +381,32 @@ impl TlsSettings {
             versions: self.versions.clone(),
             accepted: BTreeSet::new(),
             certificate: self.certificate.clone(),
+            hosts: self.hosts.clone(),
         })
+    }
+
+    /// What counts for a connection to this target whose certificate has to be for `name`.
+    fn choose(&self, target: &Target, name: &Host) -> Chosen<'_> {
+        let host = self.hosts.iter().find(|host| host.rule.covers(target));
+        // SECURITY: the authorities of a host may not vouch for another name.
+        let named = Target {
+            host: name.clone(),
+            ..target.clone()
+        };
+        let own_trust = host
+            .filter(|host| host.rule.covers(&named))
+            .and_then(|host| host.trust.as_ref());
+        Chosen {
+            trust: own_trust.unwrap_or(&self.trust),
+            is_own_trust: own_trust.is_some(),
+            versions: host
+                .map(|host| host.versions.as_slice())
+                .filter(|versions| !versions.is_empty())
+                .unwrap_or(&self.versions),
+            certificate: host
+                .and_then(|host| host.certificate.as_ref())
+                .or(self.certificate.as_ref()),
+        }
     }
 
     /// Speaks TLS on a connection that the gate opened, exactly as [`crate::Client::send`] does.
@@ -289,7 +436,7 @@ impl TlsSettings {
         limit: Duration,
         cancel: &CancellationToken,
     ) -> Result<Secured, Box<HandshakeFailed>> {
-        let host = stream.target().host.clone();
+        let target = stream.target().clone();
         let requests = stream.requests();
         let attempt = tokio::select! {
             biased;
@@ -297,7 +444,7 @@ impl TlsSettings {
                 result: Err(ClientError::Cancelled),
                 certificate: None,
             },
-            attempt = self.secure(stream, &host, sends_name, protocols, limit) => attempt,
+            attempt = self.secure(stream, &target, &target.host, sends_name, protocols, limit) => attempt,
         };
         let certificate = attempt.certificate;
         match attempt.result {
@@ -311,16 +458,18 @@ impl TlsSettings {
         }
     }
 
-    /// The only place where this crate starts TLS.
+    /// The only place where this crate starts TLS. The connection goes to `target`, and the
+    /// certificate has to be for `host`.
     pub(crate) async fn secure<S: AsyncRead + AsyncWrite + Unpin>(
         &self,
         stream: S,
+        target: &Target,
         host: &Host,
         sends_name: bool,
         protocols: &[&[u8]],
         limit: Duration,
     ) -> Attempt<S> {
-        let handshake = match self.prepare(host, sends_name, protocols) {
+        let handshake = match self.prepare(target, host, sends_name, protocols) {
             Ok(handshake) => handshake,
             Err(error) => {
                 return Attempt {
@@ -333,7 +482,10 @@ impl TlsSettings {
         let connecting = connector.connect(handshake.name.clone(), stream);
         let result = match timeout_at(later(Instant::now(), limit), connecting).await {
             Ok(Ok(secured)) => {
-                let details = TlsDetails::of(&secured, sends_name && host.name().is_some());
+                let details = TlsDetails {
+                    client_certificate: handshake.identified.get(),
+                    ..TlsDetails::of(&secured, sends_name && host.name().is_some())
+                };
                 Ok((secured, details))
             }
             Ok(Err(error)) => Err(handshake.problem(&error).into()),
@@ -351,10 +503,12 @@ impl TlsSettings {
     /// the certificate.
     fn prepare(
         &self,
+        target: &Target,
         host: &Host,
         sends_name: bool,
         protocols: &[&[u8]],
     ) -> Result<Handshake, TlsError> {
+        let chosen = self.choose(target, host);
         let name = match (host.name(), host.ip()) {
             (_, Some(address)) => ServerName::IpAddress(address.into()),
             (name, None) => ServerName::try_from(name.unwrap_or_default().to_owned())
@@ -364,27 +518,29 @@ impl TlsSettings {
         let seen = Arc::new(Mutex::new(None));
         let verifier = Recorder {
             provider: Arc::clone(&provider),
-            trust: Arc::clone(&self.trust.0),
+            trust: Arc::clone(&chosen.trust.0),
+            is_own_trust: chosen.is_own_trust,
             accepts_problems: self.accepted.contains(&host.to_string()),
             seen: Arc::clone(&seen),
         };
         let versions: Vec<&'static SupportedProtocolVersion> =
             [(TlsVersion::Tls13, &TLS13), (TlsVersion::Tls12, &TLS12)]
                 .into_iter()
-                .filter(|(version, _)| self.versions.is_empty() || self.versions.contains(version))
+                .filter(|(version, _)| {
+                    chosen.versions.is_empty() || chosen.versions.contains(version)
+                })
                 .map(|(_, version)| version)
                 .collect();
-        let builder = ClientConfig::builder_with_provider(provider)
+        let identified = Arc::new(Identified::default());
+        let mut config = ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&versions)
             .map_err(|_| TlsError::Handshake(HandshakeProblem::NothingInCommon))?
             .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier));
-        let mut config = match &self.certificate {
-            Some(own) => builder
-                .with_client_auth_cert(own.chain.clone(), own.key.clone_key())
-                .map_err(|_| TlsError::ClientCertificate)?,
-            None => builder.with_no_client_auth(),
-        };
+            .with_custom_certificate_verifier(Arc::new(verifier))
+            .with_client_cert_resolver(Arc::new(Presenter {
+                own: chosen.certificate.map(|own| Arc::clone(&own.0)),
+                identified: Arc::clone(&identified),
+            }));
         config.resumption = Resumption::disabled();
         config.enable_sni = sends_name;
         config.alpn_protocols = protocols.iter().map(|name| name.to_vec()).collect();
@@ -392,7 +548,70 @@ impl TlsSettings {
             config: Arc::new(config),
             name,
             seen,
+            identified,
         })
+    }
+}
+
+/// The settings for one connection.
+struct Chosen<'a> {
+    trust: &'a Trust,
+    is_own_trust: bool,
+    versions: &'a [TlsVersion],
+    certificate: Option<&'a Arc<ClientCertificate>>,
+}
+
+/// Whether the user identified with a certificate in a handshake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ClientAuthentication {
+    /// The server did not ask.
+    #[default]
+    NotAsked,
+    /// The server asked, and there is no certificate that it can use.
+    Missing,
+    /// The certificate was presented.
+    Presented,
+}
+
+/// What a handshake found out about the client certificate.
+#[derive(Debug, Default)]
+struct Identified(Mutex<ClientAuthentication>);
+
+impl Identified {
+    fn get(&self) -> ClientAuthentication {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set(&self, value: ClientAuthentication) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = value;
+    }
+}
+
+/// Presents the certificate if there is one, and remembers that the server asked.
+#[derive(Debug)]
+struct Presenter {
+    own: Option<Arc<CertifiedKey>>,
+    identified: Arc<Identified>,
+}
+
+impl ResolvesClientCert for Presenter {
+    fn resolve(
+        &self,
+        _authorities: &[&[u8]],
+        schemes: &[SignatureScheme],
+    ) -> Option<Arc<CertifiedKey>> {
+        let usable = self.own.as_ref();
+        let usable = usable.filter(|own| own.key.choose_scheme(schemes).is_some());
+        self.identified.set(if usable.is_some() {
+            ClientAuthentication::Presented
+        } else {
+            ClientAuthentication::Missing
+        });
+        usable.cloned()
+    }
+
+    fn has_certs(&self) -> bool {
+        self.own.is_some()
     }
 }
 
@@ -438,6 +657,7 @@ struct Handshake {
     config: Arc<ClientConfig>,
     name: ServerName<'static>,
     seen: Arc<Mutex<Option<CertificateReport>>>,
+    identified: Arc<Identified>,
 }
 
 impl Handshake {
@@ -464,6 +684,11 @@ impl Handshake {
             None => HandshakeProblem::Closed,
             Some(rustls::Error::InvalidCertificate(_)) => HandshakeProblem::Signature,
             Some(rustls::Error::PeerIncompatible(_)) => HandshakeProblem::NothingInCommon,
+            Some(rustls::Error::AlertReceived(_))
+                if self.identified.get() == ClientAuthentication::Missing =>
+            {
+                HandshakeProblem::CertificateRequired
+            }
             Some(rustls::Error::AlertReceived(alert)) => match alert {
                 rustls::AlertDescription::ProtocolVersion
                 | rustls::AlertDescription::HandshakeFailure
@@ -513,6 +738,8 @@ pub struct CertificateReport {
     /// Whether the connection went on only because the caller accepts any certificate from this
     /// host. Show this next to the result.
     pub accepted_by_choice: bool,
+    /// Whether it was checked with authorities that count for this host only. Show this too.
+    pub has_own_authorities: bool,
 }
 
 impl CertificateReport {
@@ -528,6 +755,7 @@ impl fmt::Debug for CertificateReport {
             .field("chain", &self.chain.len())
             .field("problems", &self.problems)
             .field("accepted_by_choice", &self.accepted_by_choice)
+            .field("has_own_authorities", &self.has_own_authorities)
             .finish()
     }
 }
@@ -545,6 +773,8 @@ pub struct TlsDetails {
     pub protocol: Option<Vec<u8>>,
     /// Whether the handshake carried the server name.
     pub sent_name: bool,
+    /// Whether the user identified with a certificate.
+    pub client_certificate: ClientAuthentication,
 }
 
 impl TlsDetails {
@@ -562,6 +792,7 @@ impl TlsDetails {
                 .map(|group| format!("{:?}", group.name())),
             protocol: session.alpn_protocol().map(<[u8]>::to_vec),
             sent_name,
+            client_certificate: ClientAuthentication::NotAsked,
         }
     }
 }
@@ -571,6 +802,7 @@ impl TlsDetails {
 struct Recorder {
     provider: Arc<CryptoProvider>,
     trust: Arc<RootCertStore>,
+    is_own_trust: bool,
     accepts_problems: bool,
     seen: Arc<Mutex<Option<CertificateReport>>>,
 }
@@ -666,6 +898,7 @@ impl ServerCertVerifier for Recorder {
                 .collect(),
             problems,
             accepted_by_choice: !is_valid && self.accepts_problems,
+            has_own_authorities: self.is_own_trust,
         };
         *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(report);
         if is_valid || self.accepts_problems {

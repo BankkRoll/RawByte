@@ -51,10 +51,43 @@ pub(crate) fn clear_request(message: &[u8]) -> Option<ClearRequest> {
 /// names directly before the colon, no control characters, no continuation lines, and exactly one
 /// way to find the end of the body, which is also the end of the message.
 pub(super) fn parse(message: &[u8]) -> Option<Clear<'_>> {
+    let Split {
+        clear,
+        length,
+        is_newer,
+        is_tunnel,
+    } = split(message)?;
+    let ends_here = if clear.is_chunked {
+        is_newer && join_strict(clear.body).is_some()
+    } else {
+        clear.body.len() == length.unwrap_or(0)
+    };
+    let has_body = clear.is_chunked || !clear.body.is_empty();
+    (ends_here && !(is_tunnel && has_body)).then_some(clear)
+}
+
+/// Splits the head of a message whose body follows later, and returns the length of that body.
+pub(super) fn parse_head(head: &[u8]) -> Option<(Clear<'_>, usize)> {
+    let split = split(head)?;
+    let length = split.length.filter(|length| *length > 0)?;
+    (split.clear.body.is_empty() && !split.is_tunnel).then_some((split.clear, length))
+}
+
+/// A message whose head has one reading. Whether its body ends right is still open.
+struct Split<'a> {
+    clear: Clear<'a>,
+    /// The length that the head names.
+    length: Option<usize>,
+    /// Whether it is HTTP/1.1, which knows chunks.
+    is_newer: bool,
+    is_tunnel: bool,
+}
+
+fn split(message: &[u8]) -> Option<Split<'_>> {
     let head = memchr::memmem::find(message, b"\r\n\r\n")?;
     let body = message.get(head.checked_add(4)?..)?;
-    let mut split = lines(message.get(..head)?, LineEnd::CrLf);
-    let (_, first) = split.next()?;
+    let mut rows = lines(message.get(..head)?, LineEnd::CrLf);
+    let (_, first) = rows.next()?;
     let mut words = first.split(|&byte| byte == b' ');
     let (method, target, version) = (words.next()?, words.next()?, words.next()?);
     let is_plain = words.next().is_none()
@@ -69,7 +102,7 @@ pub(super) fn parse(message: &[u8]) -> Option<Clear<'_>> {
     let mut fields = Vec::new();
     let mut length = None;
     let mut is_chunked = false;
-    for (_, line) in split {
+    for (_, line) in rows {
         let colon = memchr::memchr(b':', line)?;
         let (name, value) = line.split_at_checked(colon)?;
         let value = value.get(1..)?;
@@ -100,18 +133,14 @@ pub(super) fn parse(message: &[u8]) -> Option<Clear<'_>> {
         }
         fields.push((name, value));
     }
-    let ends_here = if is_chunked {
-        version == b"HTTP/1.1" && join_strict(body).is_some()
-    } else {
-        body.len() == length.unwrap_or(0)
-    };
-    let is_tunnel = ends_with_connect(method);
-    if !ends_here || (is_tunnel && (is_chunked || !body.is_empty())) {
-        return None;
-    }
-    Some(Clear {
-        fields,
-        body,
-        is_chunked,
+    Some(Split {
+        clear: Clear {
+            fields,
+            body,
+            is_chunked,
+        },
+        length,
+        is_newer: version == b"HTTP/1.1",
+        is_tunnel: ends_with_connect(method),
     })
 }

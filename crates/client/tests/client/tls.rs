@@ -6,8 +6,9 @@ use std::sync::{
 };
 
 use rawbyte_client::{
-    CertificateProblem, ClientCertificate, ClientError, Exchange, Failed, FollowEnd,
-    HandshakeProblem, Memory, ServerName, Sink, TlsError, TlsSettings, TlsVersion, Trust,
+    CertificateProblem, ClientAuthentication, ClientCertificate, ClientError, Exchange, Failed,
+    FollowEnd, HandshakeProblem, HostTls, Memory, Relaxation, ServerName, Sink, TlsError,
+    TlsSettings, TlsVersion, Trust,
 };
 use rawbyte_gate::Host;
 use rawbyte_secrets::{AccessLog, AccessReason, Label, Secret};
@@ -341,13 +342,174 @@ async fn a_redirect_never_presents_the_client_certificate_elsewhere() {
     let reads = Reads(AtomicUsize::new(0));
     let client = ClientCertificate::from_pem(pem.as_bytes(), &client_key(&own), &reads).unwrap();
     let mut request = get(&start.url("https", "a.test", "/"));
-    request.options.tls = Some(Arc::new(certificate.trusted().with_certificate(client)));
-    let mut sinks = |_| -> Box<dyn Sink> { Box::new(Memory::new(100_000)) };
-    let followed = world
-        .client
-        .send_following(&request, &world.sender, 5, &mut sinks)
-        .await;
-    assert_eq!(followed.exchanges.len(), 1);
-    assert!(matches!(followed.end, FollowEnd::Failed(_)));
-    assert!(!end.log.contains("GET"));
+    for tls in [
+        certificate.trusted().with_certificate(client),
+        certificate
+            .trusted()
+            .with_host(for_hosts("b.test").with_certificate(identity(&own))),
+    ] {
+        request.options.tls = Some(Arc::new(tls));
+        let mut sinks = |_| -> Box<dyn Sink> { Box::new(Memory::new(100_000)) };
+        let followed = world
+            .client
+            .send_following(&request, &world.sender, 5, &mut sinks)
+            .await;
+        assert_eq!(followed.exchanges.len(), 1);
+        assert!(matches!(followed.end, FollowEnd::Failed(_)));
+        assert!(!end.log.contains("GET"));
+    }
+}
+
+fn identity(own: &Certificate) -> ClientCertificate {
+    let reads = Reads(AtomicUsize::new(0));
+    let pem = own.certificate.pem();
+    ClientCertificate::from_pem(pem.as_bytes(), &client_key(own), &reads).unwrap()
+}
+
+fn for_hosts(rule: &str) -> HostTls {
+    HostTls::new(rule.parse().unwrap()).unwrap()
+}
+
+/// Sends to this name and returns the result with how the user identified.
+async fn identified(
+    server: &Server,
+    host: &str,
+    settings: TlsSettings,
+) -> Result<ClientAuthentication, ClientError> {
+    let world = World::new(&["a.test", "x.a.test", "b.test"], &[]);
+    let mut request = get(&server.url("https", host, "/"));
+    request.options.tls = Some(Arc::new(settings));
+    match world.send(&request).await {
+        Ok((exchange, _)) => Ok(exchange.connection.unwrap().tls.unwrap().client_certificate),
+        Err(failed) => Err(failed.error),
+    }
+}
+
+#[tokio::test]
+async fn a_client_certificate_goes_only_to_its_hosts() {
+    let certificate = Certificate::new(&["a.test", "x.a.test", "b.test"]);
+    let (own, other) = (Certificate::new(&["alex"]), Certificate::new(&["sam"]));
+    let server = Server::run(Some(asking_for(&certificate, &own)), answer_each(OK.into())).await;
+    let port = server.port;
+    for (rule, host, is_presented) in [
+        ("a.test".to_owned(), "a.test", true),
+        ("a.test".to_owned(), "x.a.test", false),
+        ("a.test".to_owned(), "b.test", false),
+        ("*.a.test".to_owned(), "x.a.test", true),
+        ("*.a.test".to_owned(), "a.test", false),
+        (format!("https://a.test:{port}"), "a.test", true),
+        ("https://a.test".to_owned(), "a.test", false),
+    ] {
+        for version in [TlsVersion::Tls12, TlsVersion::Tls13] {
+            let settings = certificate
+                .trusted()
+                .with_versions([version])
+                .with_host(for_hosts(&rule).with_certificate(identity(&own)));
+            let result = identified(&server, host, settings).await;
+            if is_presented {
+                assert_eq!(
+                    result.unwrap(),
+                    ClientAuthentication::Presented,
+                    "{rule} {host}"
+                );
+            } else {
+                let error = result.unwrap_err();
+                // The alert can be lost when the system resets the connection.
+                let expected = TlsError::Handshake(HandshakeProblem::CertificateRequired);
+                let is_named = matches!(&error, ClientError::Tls(e) if *e == expected);
+                let is_lost = matches!(error, ClientError::Connection(_));
+                assert!(is_named || is_lost, "{rule} {host}: {error}");
+                assert!(version == TlsVersion::Tls13 || is_named, "{error}");
+            }
+        }
+    }
+
+    // The first rule that covers a host decides, also with a certificate that is refused.
+    let settings = certificate
+        .trusted()
+        .with_host(for_hosts("a.test").with_certificate(identity(&other)))
+        .with_host(for_hosts("a.test").with_certificate(identity(&own)));
+    identified(&server, "a.test", settings).await.unwrap_err();
+
+    // Nobody is identified to a server that does not ask.
+    let quiet = serve(&certificate).await;
+    let settings = certificate
+        .trusted()
+        .with_host(for_hosts("a.test").with_certificate(identity(&own)));
+    let result = identified(&quiet, "a.test", settings).await.unwrap();
+    assert_eq!(result, ClientAuthentication::NotAsked);
+}
+
+#[tokio::test]
+async fn own_authorities_count_only_for_their_hosts() {
+    let certificate = Certificate::new(&["a.test", "b.test"]);
+    let elsewhere = Certificate::new(&["other.test"]);
+    let server = serve(&certificate).await;
+    let settings = || {
+        let trust = elsewhere.trust();
+        let trust = trust.and([certificate.certificate.der().as_ref()]).unwrap();
+        elsewhere
+            .trusted()
+            .with_host(for_hosts("a.test").with_trust(trust))
+    };
+    let relaxed = settings().relaxed();
+    assert_eq!(relaxed.len(), 1);
+    assert_eq!(relaxed[0].hosts, "a.test");
+    assert_eq!(relaxed[0].how, Relaxation::OwnAuthorities);
+
+    let exchange = send(&server, settings()).await.unwrap();
+    let report = exchange.connection.unwrap().certificate.unwrap();
+    assert!(report.problems.is_empty() && report.has_own_authorities);
+    let refused = identified(&server, "b.test", settings()).await.unwrap_err();
+    assert!(matches!(refused, ClientError::Tls(TlsError::Certificate)));
+
+    // Its authorities do not vouch for another name on a connection to this host.
+    let world = World::new(&["a.test", "b.test"], &[]);
+    let mut request = get(&server.url("https", "a.test", "/"));
+    request.options.tls = Some(Arc::new(settings()));
+    request.options.server_name = ServerName::Other(Host::parse("b.test").unwrap());
+    let failed = world.send(&request).await.unwrap_err();
+    let is_refused = matches!(failed.error, ClientError::Tls(TlsError::Certificate));
+    assert!(is_refused, "{failed}");
+    assert!(certificate.trust().and([&b"nothing"[..]]).is_err());
+}
+
+#[tokio::test]
+async fn versions_can_differ_for_each_host() {
+    let certificate = Certificate::new(&["a.test", "b.test"]);
+    let server = serve(&certificate).await;
+    let world = World::new(&["a.test", "b.test"], &[]);
+    let tls = Arc::new(
+        certificate
+            .trusted()
+            .with_versions([TlsVersion::Tls13])
+            .with_host(for_hosts("a.test").with_versions([TlsVersion::Tls12])),
+    );
+    for (host, expected) in [("a.test", "TLSv1_2"), ("b.test", "TLSv1_3")] {
+        let mut request = get(&server.url("https", host, "/"));
+        request.options.tls = Some(Arc::clone(&tls));
+        let (exchange, _) = world.send(&request).await.unwrap();
+        let version = exchange.connection.unwrap().tls.unwrap().version;
+        assert_eq!(version.as_deref(), Some(expected), "{host}");
+    }
+}
+
+#[test]
+fn settings_for_a_host_are_complete_or_refused() {
+    assert!(HostTls::new("a.test/admin".parse().unwrap()).is_err());
+    let (own, other) = (Certificate::new(&["alex"]), Certificate::new(&["sam"]));
+    let reads = Reads(AtomicUsize::new(0));
+    let pem = own.certificate.pem();
+    let error = ClientCertificate::from_pem(pem.as_bytes(), &client_key(&other), &reads);
+    assert_eq!(error.unwrap_err(), TlsError::ClientCertificate);
+    let host = Host::parse("a.test").unwrap();
+    let settings = own
+        .trusted()
+        .accepting_invalid(&host)
+        .with_host(for_hosts("b.test").with_certificate(identity(&own)));
+    let relaxed = settings.relaxed();
+    assert_eq!(relaxed.len(), 1, "a client certificate relaxes nothing");
+    assert_eq!(relaxed[0].how, Relaxation::AnyCertificate);
+    let text = format!("{settings:?}");
+    assert!(text.contains("ClientCertificate(..)") && !text.contains("PRIVATE"));
 }

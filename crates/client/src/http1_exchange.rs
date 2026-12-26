@@ -1,9 +1,12 @@
 //! One HTTP/1.1 message and every response to it.
 
+use std::task::{Context, Poll};
+
 use crate::{
     ClientError, End, Oddity, Payload, Response, ResponseLimit, ResponseLimits,
     exchange::{Output, Progress, Protocol, Sink, pass_on},
     http1::Parser,
+    upload::Uploading,
 };
 
 /// Bytes written at once. One TLS record holds as much.
@@ -15,6 +18,8 @@ const MOST_SURPLUS: usize = 64 * 1024;
 pub(crate) struct Http1Exchange {
     message: Payload,
     at: usize,
+    /// The body, if it follows the message.
+    upload: Option<Uploading>,
     limits: ResponseLimits,
     /// For each request that a server could see, whether it is a `HEAD`.
     expected: Vec<bool>,
@@ -41,6 +46,7 @@ impl Http1Exchange {
         Self {
             message,
             at: 0,
+            upload: None,
             limits,
             expected,
             parser: Parser::new(limits, is_head),
@@ -50,6 +56,12 @@ impl Http1Exchange {
             is_clear: true,
             has_switched: false,
         }
+    }
+
+    /// Sends this body after the message.
+    pub(crate) fn with_upload(mut self, upload: Uploading) -> Self {
+        self.upload = Some(upload);
+        self
     }
 
     pub(crate) fn into_result(mut self) -> Http1Result {
@@ -110,13 +122,23 @@ impl Protocol for Http1Exchange {
         let rest = self.message.wire_bytes().get(self.at..)?;
         let part = rest.get(..PART.min(rest.len()))?;
         if part.is_empty() {
-            return None;
+            let bytes = std::mem::take(&mut self.upload.as_mut()?.cleared);
+            return (!bytes.is_empty()).then(|| Output {
+                units: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+                bytes,
+            });
         }
         self.at = self.at.saturating_add(part.len());
         Some(Output {
             bytes: part.to_vec(),
             units: u64::try_from(part.len()).unwrap_or(u64::MAX),
         })
+    }
+
+    fn poll_output(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), ClientError>> {
+        self.upload
+            .as_mut()
+            .map_or(Poll::Pending, |upload| upload.poll_more(cx))
     }
 
     fn receive(&mut self, mut bytes: &[u8], sink: &mut dyn Sink) -> Result<(), ClientError> {

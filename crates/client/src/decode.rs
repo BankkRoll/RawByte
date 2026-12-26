@@ -63,8 +63,13 @@ impl std::fmt::Debug for Decoded {
 /// Returns an error if a coding is unknown. Damaged data is not an error: what could be read is
 /// returned.
 pub fn decode(response: &Response, body: &[u8], limit: usize) -> Result<Decoded, DecodeError> {
+    unpack(&codings(response.values("content-encoding")), body, limit)
+}
+
+/// The compression layers that these header values name, in the order in which they were applied.
+pub(crate) fn codings<'a>(values: impl Iterator<Item = &'a [u8]>) -> Vec<Vec<u8>> {
     let mut codings = Vec::new();
-    for value in response.values("content-encoding") {
+    for value in values {
         for coding in value.split(|&byte| byte == b',') {
             let coding = coding.trim_ascii().to_ascii_lowercase();
             if !coding.is_empty() && coding != b"identity" {
@@ -72,6 +77,15 @@ pub fn decode(response: &Response, body: &[u8], limit: usize) -> Result<Decoded,
             }
         }
     }
+    codings
+}
+
+/// Removes the layers, up to `limit` bytes of output.
+pub(crate) fn unpack(
+    codings: &[Vec<u8>],
+    body: &[u8],
+    limit: usize,
+) -> Result<Decoded, DecodeError> {
     if codings.len() > MOST_LAYERS {
         return Err(DecodeError::TooManyLayers);
     }

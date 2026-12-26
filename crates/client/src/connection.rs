@@ -247,6 +247,7 @@ pub(crate) async fn open(
             let attempt = settings
                 .secure(
                     stream,
+                    &key.target,
                     &key.verified_name,
                     sends_name,
                     &[protocol],

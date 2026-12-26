@@ -17,13 +17,16 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    ClientError, ConnectionDetails, Field, Http2Settings, Message, Payload, Response,
-    ResponseLimits, Sent, Sink, Timeouts, Timings, TlsSettings,
+    ClientAuthentication, ClientError, ConnectionDetails, Field, HandshakeProblem, Http2Settings,
+    Message, Payload, Response, ResponseLimits, Sent, Sink, Timeouts, Timings, TlsError,
+    TlsSettings,
     announce::{Asking, Cleared, Way},
     connection::{Connection, Key, Opening, Pool, open},
     exchange::Transfer,
     http1_exchange::Http1Exchange,
     http2,
+    reading::upload_length,
+    upload::{Upload, Uploading},
 };
 
 /// Which name the TLS handshake carries.
@@ -288,7 +291,7 @@ impl Client {
         let mut earlier_attempts = 0;
         loop {
             let result = self
-                .send_once(request, sender, sink, earlier_attempts)
+                .send_once(request, None, sender, sink, earlier_attempts)
                 .await;
             let failed = match result {
                 Ok(exchange) => return Ok(exchange),
@@ -310,9 +313,35 @@ impl Client {
         }
     }
 
+    /// Sends a request whose body arrives while it is sent, so it never has to fit in memory.
+    ///
+    /// The message is only the head, and [`upload_length`](crate::upload_length) says whether it
+    /// can be sent like this. It passes the same checks as with [`Client::send`].
+    ///
+    /// SECURITY: a body in memory is searched for hidden requests before anything is sent, and
+    /// each of them is checked against the scope. That is impossible here. So a body with anything
+    /// that looks like one ends the exchange with [`Unclear::Upload`](crate::Unclear::Upload),
+    /// before the byte that would complete it. The server may have received the part before.
+    ///
+    /// It is never repeated, and has a new connection for itself.
+    ///
+    /// # Errors
+    ///
+    /// As with [`Client::send`]. The message of the exchange holds the head only.
+    pub async fn send_upload(
+        &self,
+        head: &Request,
+        upload: Upload,
+        sender: &Sender,
+        sink: &mut dyn Sink,
+    ) -> Result<Exchange, Box<Failed>> {
+        self.send_once(head, Some(upload), sender, sink, 0).await
+    }
+
     async fn send_once(
         &self,
         request: &Request,
+        upload: Option<Upload>,
         sender: &Sender,
         sink: &mut dyn Sink,
         earlier_attempts: u8,
@@ -336,13 +365,21 @@ impl Client {
         let start = Instant::now();
         let mut is_refused = false;
         let result = self
-            .exchange(request, sender, sink, &mut exchange, start, &mut is_refused)
+            .exchange(
+                request,
+                upload,
+                sender,
+                sink,
+                &mut exchange,
+                start,
+                &mut is_refused,
+            )
             .await;
         exchange.timings.finished = Some(start.elapsed());
         match result {
             Ok(()) => Ok(exchange),
             Err(error) => Err(Box::new(Failed {
-                error: self.explain(error),
+                error: self.explain(error, &exchange),
                 is_unprocessed: is_refused || exchange.sent.is_nothing(),
                 exchange,
             })),
@@ -350,16 +387,31 @@ impl Client {
     }
 
     /// A connection that the gate closed looks like any other broken one, so ask the gate.
-    fn explain(&self, error: ClientError) -> ClientError {
+    fn explain(&self, error: ClientError, exchange: &Exchange) -> ClientError {
         if is_lost(&error) && self.gate.is_stopped() {
             return GateError::Stopped.into();
+        }
+        // With TLS 1.3 a server refuses a missing certificate only after the handshake.
+        let tls = exchange.connection.as_ref().and_then(|c| c.tls.as_ref());
+        let is_missing =
+            tls.is_some_and(|tls| tls.client_certificate == ClientAuthentication::Missing);
+        if is_missing
+            && let ClientError::Connection(source) = &error
+            && is_alert(source)
+        {
+            return TlsError::Handshake(HandshakeProblem::CertificateRequired).into();
         }
         error
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each one is a separate part of the exchange, and only one caller exists"
+    )]
     async fn exchange(
         &self,
         request: &Request,
+        upload: Option<Upload>,
         sender: &Sender,
         sink: &mut dyn Sink,
         exchange: &mut Exchange,
@@ -376,6 +428,7 @@ impl Client {
             kind: sender.kind,
             connection: request.target.clone(),
             server_name: key.server_name.clone(),
+            has_upload: upload.is_some(),
         };
         // Checked before the connection opens, so that a refused message contacts nobody.
         let reading = asking.read(&request.message)?;
@@ -392,12 +445,22 @@ impl Client {
         };
         exchange.connection = Some(connection.details.clone());
         exchange.decision = decision(&cleared, &request.target);
-        exchange.sent.total = size_of(&cleared.message);
+        let upload = upload.map(|upload| {
+            let length = match &cleared.message {
+                Message::Http1(head) => upload_length(head.wire_bytes()),
+                Message::Http2(_) => None,
+            };
+            let length = length.unwrap_or(0);
+            (Uploading::new(upload, length), length)
+        });
+        let follows = upload.as_ref().map_or(0, |(_, length)| *length);
+        exchange.sent.total = size_of(&cleared.message).saturating_add(follows);
         exchange.message = Some(cleared.message.clone());
 
         let result = run(
             &mut connection,
             &cleared,
+            upload.map(|(upload, _)| upload),
             sender,
             options,
             sink,
@@ -428,7 +491,9 @@ impl Client {
         start: Instant,
     ) -> Result<(Connection, Cleared), ClientError> {
         let timeouts = &request.options.timeouts;
+        // An upload cannot be repeated, and the server may just be closing an unused connection.
         while request.options.reuse
+            && !asking.has_upload
             && let Some(connection) = self.pool.take(key).await
         {
             let way = connection.way();
@@ -466,6 +531,14 @@ impl Client {
     }
 }
 
+/// Whether the other side ended the connection with a TLS alert.
+fn is_alert(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+        .is_some_and(|error| matches!(error, rustls::Error::AlertReceived(_)))
+}
+
 /// Whether the connection broke, for whatever reason.
 const fn is_lost(error: &ClientError) -> bool {
     matches!(
@@ -482,6 +555,7 @@ const fn is_lost(error: &ClientError) -> bool {
 async fn run(
     connection: &mut Connection,
     cleared: &Cleared,
+    upload: Option<Uploading>,
     sender: &Sender,
     options: &Options,
     sink: &mut dyn Sink,
@@ -505,6 +579,9 @@ async fn run(
             let expected = cleared.reading.requests.iter();
             let expected = expected.map(|request| request.is_head).collect();
             let mut protocol = Http1Exchange::new(bytes.clone(), expected, options.limits);
+            if let Some(upload) = upload {
+                protocol = protocol.with_upload(upload);
+            }
             let result = transfer.run(&mut protocol, sink).await;
             let received = protocol.into_result();
             exchange.interim = received.interim;

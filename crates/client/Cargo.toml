@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 # Its feature matters too: without the ready assembler output, every Windows user needs NASM.
 aws-lc-rs.workspace = true
+base64.workspace = true
 brotli-decompressor.workspace = true
 flate2.workspace = true
 memchr.workspace = true

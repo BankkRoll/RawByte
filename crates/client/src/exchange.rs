@@ -2,6 +2,7 @@
 
 use std::{
     fmt,
+    future::poll_fn,
     io::{self, ErrorKind},
     pin::Pin,
     sync::{
@@ -251,6 +252,10 @@ pub(crate) fn pass_on(sink: &mut dyn Sink, index: usize, part: Part<'_>) -> io::
 /// One HTTP version, without any input or output of its own.
 pub(crate) trait Protocol: Send {
     fn next_output(&mut self) -> Option<Output>;
+    /// Waits until there is more output, if some of it is still to come from elsewhere.
+    fn poll_output(&mut self, _: &mut Context<'_>) -> Poll<Result<(), ClientError>> {
+        Poll::Pending
+    }
     fn receive(&mut self, bytes: &[u8], sink: &mut dyn Sink) -> Result<(), ClientError>;
     /// The server closed the connection. `is_clean` is false if TLS did not mark the end.
     fn close(&mut self, sink: &mut dyn Sink, is_clean: bool) -> Result<(), ClientError>;
@@ -352,6 +357,13 @@ impl Account<'_> {
         }
     }
 
+    /// Whether nothing follows the part that is being written.
+    fn ends_with(&self, writing: Option<&Writing>) -> bool {
+        writing.is_some_and(|writing| {
+            self.complete.saturating_add(writing.output.units) >= self.sent.total
+        })
+    }
+
     fn finish(&mut self, writing: &Writing) {
         self.complete = self.complete.saturating_add(writing.output.units);
         self.sent.at_least = self.complete;
@@ -420,9 +432,7 @@ impl Transfer<'_> {
             }
             let progress = protocol.progress();
             let is_done = progress == Progress::Done;
-            let is_last_part = writing.as_ref().is_some_and(|writing| {
-                account.complete.saturating_add(writing.output.units) >= account.sent.total
-            });
+            let is_last_part = account.ends_with(writing.as_ref());
             if is_done && !is_last_part {
                 account.update(writing.as_ref());
                 return Ok(());
@@ -437,6 +447,7 @@ impl Transfer<'_> {
             };
             let (step, deadline) = timeouts.earliest(start, last_progress, step, wait);
             let is_writing = writing.is_some();
+            let may_get_more = !is_writing && write_error.is_none();
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => {
@@ -446,6 +457,10 @@ impl Transfer<'_> {
                 () = sleep_until(deadline) => {
                     account.update(writing.as_ref());
                     return after_waiting(progress, step, write_error);
+                }
+                ready = poll_fn(|cx| protocol.poll_output(cx)), if may_get_more => {
+                    ready?;
+                    last_progress = Instant::now();
                 }
                 result = write_on(&mut writer, writing.as_mut()), if is_writing => {
                     account.update(writing.as_ref());

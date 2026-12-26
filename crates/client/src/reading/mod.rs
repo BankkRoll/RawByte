@@ -22,6 +22,7 @@ mod clear;
 mod lines;
 mod names;
 mod target;
+mod upload;
 
 use std::fmt;
 
@@ -37,6 +38,8 @@ use names::{Role, role};
 pub(crate) use clear::{ClearRequest, clear_request};
 pub use names::changes_receiver;
 pub(crate) use target::authority as authority_of;
+pub(crate) use upload::UploadScan;
+pub use upload::upload_length;
 
 /// Most hosts and paths in one message. Beyond this it cannot be judged.
 const MAX_HOSTS: usize = 16;
@@ -114,6 +117,11 @@ pub enum Unclear {
     /// An HTTP/2 pseudo-header that changes how the request is delivered.
     #[error("only the pseudo-headers :method, :scheme, :authority and :path are supported")]
     PseudoHeader,
+    /// A body that is sent while it arrives has a head with more than one reading, or a line that
+    /// a server could take for another request. A smaller body is checked as a whole, which can
+    /// allow this.
+    #[error("this body can only be checked as a whole, and it is sent while it arrives")]
+    Upload,
 }
 
 /// One host or path, and where it was found.
@@ -151,6 +159,21 @@ pub(crate) fn read_http1(
 ) -> Result<Reading, Unclear> {
     let mut scan = Scan::new(connection, server_name)?;
     scan.message(message)?;
+    scan.finish()
+}
+
+/// Reads the head of an HTTP/1.1 message whose body follows later. [`UploadScan`] reads the body.
+pub(crate) fn read_upload(
+    head: &[u8],
+    connection: &Target,
+    server_name: Option<&Host>,
+) -> Result<Reading, Unclear> {
+    let mut scan = Scan::new(connection, server_name)?;
+    let (clear, _) = clear::parse_head(head).ok_or(Unclear::Upload)?;
+    let first = lines(head, LineEnd::CrLf).next();
+    scan.clear(first.map_or(b"", |(_, line)| line), clear.fields)?;
+    // The end of the body is not known here, so the connection carries nothing else afterwards.
+    scan.reading.is_clear = false;
     scan.finish()
 }
 
@@ -329,27 +352,32 @@ impl<'a> Scan<'a> {
                 && (!clear.is_chunked || !has_request_line(body))
                 && !clear.fields.iter().any(is_suspect);
             if hides_nothing {
-                self.first_line(first)?;
                 // SECURITY: a tunnel belongs to its other end, and an unfinished line to the next
                 // message. Neither connection may carry another request.
                 self.reading.is_clear &=
                     !ends_with_connect(first_word(first)) && !could_continue(body);
-                for (name, value) in clear.fields {
-                    let Some(role) = role(name, false) else {
-                        continue;
-                    };
-                    let host = self.header(role, value)?;
-                    if let Some(request) = self.reading.requests.last_mut()
-                        && request.host.is_none()
-                    {
-                        request.host = host;
-                    }
-                }
-                return Ok(());
+                return self.clear(first, clear.fields);
             }
         }
         self.reading.is_clear = false;
         self.unclear(message, first)
+    }
+
+    /// Reads a head with a single reading.
+    fn clear(&mut self, first: &[u8], fields: Vec<(&[u8], &[u8])>) -> Result<(), Unclear> {
+        self.first_line(first)?;
+        for (name, value) in fields {
+            let Some(role) = role(name, false) else {
+                continue;
+            };
+            let host = self.header(role, value)?;
+            if let Some(request) = self.reading.requests.last_mut()
+                && request.host.is_none()
+            {
+                request.host = host;
+            }
+        }
+        Ok(())
     }
 
     /// Reads a header block as a server does that knows only HTTP/1.1: the length bytes in it can

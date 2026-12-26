@@ -15,7 +15,7 @@ use tokio::{
 use crate::{
     ClientError, Field, Http2Request, Message, Payload, Place, Step,
     exchange::later,
-    reading::{Found, Reading, read_http1, read_http2},
+    reading::{Found, Reading, read_http1, read_http2, read_upload},
 };
 
 /// What is known about the way to the server.
@@ -36,12 +36,20 @@ pub(crate) struct Asking {
     pub(crate) kind: TestKind,
     pub(crate) connection: Target,
     pub(crate) server_name: Option<Host>,
+    /// Whether the message is only a head, and its body follows later.
+    pub(crate) has_upload: bool,
 }
 
 impl Asking {
     pub(crate) fn read(&self, message: &Message) -> Result<Reading, ClientError> {
         let name = self.server_name.as_ref();
         Ok(match message {
+            Message::Http1(head) if self.has_upload => {
+                read_upload(head.wire_bytes(), &self.connection, name)?
+            }
+            Message::Http2(_) if self.has_upload => {
+                return Err(ClientError::Settings("an upload needs an HTTP/1.1 head"));
+            }
             Message::Http1(bytes) => read_http1(bytes.wire_bytes(), &self.connection, name)?,
             Message::Http2(request) => read_http2(request, &self.connection, name)?,
         })
@@ -208,6 +216,7 @@ impl Guard {
             kind,
             connection: connection.clone(),
             server_name: is_named.then(|| connection.host.clone()),
+            has_upload: false,
         };
         Ok(Self {
             reading: asking.read(message)?,

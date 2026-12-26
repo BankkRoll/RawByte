@@ -18,3 +18,4 @@ mod scope;
 mod stop;
 mod support;
 mod tls;
+mod uploads;
