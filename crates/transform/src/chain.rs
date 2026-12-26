@@ -483,6 +483,11 @@ impl StepOutput {
         &self.transform
     }
 
+    /// Number of bytes. Unlike the output itself, it is not hidden.
+    pub fn size(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// The output, unless a secret flowed into it.
     pub fn visible(&self) -> Option<&[u8]> {
         self.labels.is_empty().then_some(self.bytes.as_slice())

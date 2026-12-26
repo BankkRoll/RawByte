@@ -101,6 +101,9 @@ pub struct Definition {
     pub lossy: bool,
     /// Why this is only for analyzing existing systems, for outdated algorithms.
     pub legacy: Option<Cow<'static, str>>,
+    /// Whether the result is one reading of several, because the input does not say which one is
+    /// meant.
+    pub is_guess: bool,
 }
 
 impl Definition {
@@ -120,6 +123,7 @@ impl Definition {
             inverse: None,
             lossy: true,
             legacy: None,
+            is_guess: false,
         }
     }
 
@@ -162,6 +166,13 @@ impl Definition {
     #[must_use]
     pub fn legacy(mut self, reason: &'static str) -> Self {
         self.legacy = Some(reason.into());
+        self
+    }
+
+    /// Marks a result that is one reading of several.
+    #[must_use]
+    pub const fn guess(mut self) -> Self {
+        self.is_guess = true;
         self
     }
 

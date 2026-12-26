@@ -511,6 +511,16 @@ impl Gate {
         self.0.limiter.used()
     }
 
+    /// Headers that the program requires in every request. [`Requests::begin`] hands them out for
+    /// sending; this is for showing them before.
+    pub fn required_headers(&self) -> Vec<crate::Header> {
+        let mut headers = Vec::new();
+        for header in self.0.state().scope.headers() {
+            header.apply(&mut headers);
+        }
+        headers
+    }
+
     /// Whether a proxy looks up names itself, which a person accepted. Show it next to the scope.
     pub fn has_reduced_checks(&self) -> bool {
         self.0.state().upstreams.has_reduced_checks()

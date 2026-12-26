@@ -1,8 +1,8 @@
-# Rawbyte project format 1
+# Rawbyte project format 2
 
 A project is one folder. Everything in it can be read with common tools: SQLite 3.43 or later, zstd and BLAKE3.
 
-Format 1 never changes. A new layout gets a new number.
+A published format never changes. A new layout gets a new number. Format 2 added the tables for saved chains and for Replay to those of format 1.
 
 ## The folder
 
@@ -27,7 +27,7 @@ UTF-8 JSON, at most 1 MiB:
 ```json
 {
   "kind": "rawbyte-project",
-  "format": 1,
+  "format": 2,
   "id": "prj_019b56cbd1c07d50a4a1f0b7f3f6a001",
   "name": "Client A",
   "created": 1766664000000,
@@ -187,6 +187,16 @@ The search index. These tables can be rebuilt from the rest at any time.
 
 The index only narrows a search. Every hit must be checked against the exchange or message, and everything in the queue must be checked too.
 
+### `chains` and `chain_versions`
+
+Saved transform chains. Each time a person saves a chain, a row with the next `version` is added, and earlier ones stay. `steps` is a JSON list of `transform`, `params` and `on`. `on` is false for a step that is kept but switched off. A key is never part of it. A trigger refuses every change of a saved version.
+
+### `replay_groups`, `replay_tabs`, `replay_branches` and `replay_versions`
+
+The requests that a person edits and sends again. A row of `replay_tabs` is one request with its place in the list, its name and color, and the `draft`, which is JSON. `method`, `host` and `path` repeat what the list shows. `revision` rises with each saved draft, so that a late one cannot overwrite a newer one. `base` is the version that the draft started from.
+
+A row of `replay_versions` is one send: the `draft` as it was before variables were filled in, and in `result` the exchanges that it led to, as JSON. `number` counts from 1 in each request, and `parent` is the version that was changed to get this one. A second version with the same parent starts a branch. A trigger refuses every change except of the name. An exchange that a cleanup removed can still be named in `result`.
+
 ## Snapshots
 
 `snapshots/<time>.db` is a complete copy of the database at one moment. `<time>.json` beside it holds the `label`, and the `actor` as text in the form that the database uses. Small bodies are part of the copy. Body files are shared with the project, so a file must stay as long as a snapshot refers to it.
@@ -200,4 +210,4 @@ The index only narrows a search. Every hit must be checked against the exchange 
 
 When a step fails, or `migrating` is present on opening, the copy replaces the database, without its old `-wal` and `-shm` files.
 
-`samples/format-1` holds a small project of this format. Every later version must open it without losing anything.
+`samples/format-1` holds a small project of format 1. Every later version must open it without losing anything.

@@ -82,6 +82,36 @@ impl Asking {
         Ok(())
     }
 
+    pub(crate) async fn preview(&self, message: &Message) -> Result<MessagePreview, ClientError> {
+        let reading = self.read(message)?;
+        let mut hosts = Vec::new();
+        for host in &reading.hosts {
+            let mut refusal = None;
+            for path in &reading.paths {
+                match self.ask(&host.value, path, host.place, false).await {
+                    Ok(()) => {}
+                    Err(ClientError::NotAllowed { reason, .. }) => refusal = Some(reason),
+                    Err(error) => refusal = Some(error.to_string()),
+                }
+                if refusal.is_some() {
+                    break;
+                }
+                yield_now().await;
+            }
+            hosts.push(NamedHost {
+                place: host.place,
+                target: host.value.clone(),
+                refusal,
+            });
+        }
+        let (_, added_headers) = add_required(message, &self.gate.required_headers())?;
+        Ok(MessagePreview {
+            hosts,
+            requests: reading.requests.len(),
+            added_headers,
+        })
+    }
+
     /// Asks about one host and path, and names the one that is not allowed.
     async fn ask(
         &self,
@@ -242,6 +272,28 @@ impl Guard {
     pub async fn check(&self) -> Result<(), ClientError> {
         self.asking.check(&self.reading, self.way).await
     }
+}
+
+/// A host that some server could read from a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedHost {
+    /// Where it stands.
+    pub place: Place,
+    /// The host with the scheme and port that count for it.
+    pub target: Target,
+    /// Why it is not allowed with some path of the message, or `None` when it is.
+    pub refusal: Option<String>,
+}
+
+/// What would happen with a message. See [`Client::preview`](crate::Client::preview).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessagePreview {
+    /// Every host, the one of the connection first.
+    pub hosts: Vec<NamedHost>,
+    /// Requests that would be announced and counted, also hidden ones.
+    pub requests: usize,
+    /// Names of headers that would be added because the program requires them.
+    pub added_headers: Vec<Vec<u8>>,
 }
 
 /// Waits for the rate limit, unless that would take longer than the caller allows.

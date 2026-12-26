@@ -41,14 +41,14 @@ fn a_newer_project_is_refused_without_a_change() {
     project.close().unwrap();
     let manifest = folder.join("rawbyte.json");
     let text = fs::read_to_string(&manifest).unwrap();
-    fs::write(&manifest, text.replace("\"format\": 1", "\"format\": 2")).unwrap();
+    fs::write(&manifest, text.replace("\"format\": 2", "\"format\": 3")).unwrap();
     let before = contents(&folder);
     let is_newer = |error| {
         matches!(
             error,
             StoreError::NewerFormat {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             }
         )
     };

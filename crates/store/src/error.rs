@@ -88,6 +88,9 @@ pub enum StoreError {
         /// Why it was removed.
         reason: String,
     },
+    /// Someone else stored a later state first.
+    #[error("someone else changed {0} first")]
+    OutOfDate(&'static str),
     /// The value was already stored, and stored messages never change.
     #[error("{0} is already stored and cannot be replaced")]
     AlreadyStored(&'static str),
@@ -150,6 +153,7 @@ impl From<&StoreError> for CommandError {
             StoreError::InUse
             | StoreError::Busy
             | StoreError::Archived
+            | StoreError::OutOfDate(_)
             | StoreError::AlreadyStored(_) => ErrorCode::Conflict,
             StoreError::InvalidName(_)
             | StoreError::InvalidCursor

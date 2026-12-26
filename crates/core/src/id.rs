@@ -117,6 +117,16 @@ ids! {
     ApprovalId => "apr";
     /// A paired MCP client.
     ClientId => "cli";
+    /// A saved list of transforms with its versions.
+    ChainId => "chn";
+    /// A request that a person works on in Replay.
+    ReplayTabId => "rtb";
+    /// A group of requests in Replay.
+    ReplayGroupId => "rgr";
+    /// One send of a request in Replay.
+    ReplayVersionId => "rvr";
+    /// A line of versions in Replay.
+    ReplayBranchId => "rbr";
 }
 
 /// Accepts only the exact text that `Display` produces, so one object never has two spellings.

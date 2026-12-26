@@ -10,27 +10,42 @@ use super::{USER, add, capture::entry, project, raw, with_large_body};
 use crate::{
     LabelKind, NewStream, NewStreamMessage, Project, Side, StoreError, StreamContent,
     disk::{Disk, SystemDisk, faults::FaultyDisk},
-    schema::Migration,
+    schema::{FORMAT_VERSION, MIGRATIONS, Migration},
 };
 
-const GOOD: &[Migration] = &[Migration {
-    from: 1,
-    sql: "ALTER TABLE exchanges ADD COLUMN note TEXT; UPDATE exchanges SET note = 'moved';",
-}];
+/// The format after the current one, which only these tests know.
+const NEXT: u32 = FORMAT_VERSION + 1;
+
+const GOOD: &[Migration] = &[
+    MIGRATIONS[0],
+    Migration {
+        from: FORMAT_VERSION,
+        sql: "ALTER TABLE exchanges ADD COLUMN note TEXT; UPDATE exchanges SET note = 'moved';",
+    },
+];
 /// The second statement fails after the first one changed data.
-const BROKEN: &[Migration] = &[Migration {
-    from: 1,
-    sql: "ALTER TABLE exchanges ADD COLUMN note TEXT; UPDATE exchanges SET nothing = 1;",
-}];
-const LOSES_REFERENCES: &[Migration] = &[Migration {
-    from: 1,
-    sql: "PRAGMA defer_foreign_keys = ON; UPDATE exchanges SET seq = seq + 1000;",
-}];
+const BROKEN: &[Migration] = &[
+    MIGRATIONS[0],
+    Migration {
+        from: FORMAT_VERSION,
+        sql: "ALTER TABLE exchanges ADD COLUMN note TEXT; UPDATE exchanges SET nothing = 1;",
+    },
+];
+const LOSES_REFERENCES: &[Migration] = &[
+    MIGRATIONS[0],
+    Migration {
+        from: FORMAT_VERSION,
+        sql: "PRAGMA defer_foreign_keys = ON; UPDATE exchanges SET seq = seq + 1000;",
+    },
+];
 /// It ends the transaction, so the change is final before it is checked.
-const ESCAPES: &[Migration] = &[Migration {
-    from: 1,
-    sql: "DELETE FROM labels; COMMIT; BEGIN; PRAGMA user_version = 2; COMMIT; BEGIN; SELECT * FROM missing;",
-}];
+const ESCAPES: &[Migration] = &[
+    MIGRATIONS[0],
+    Migration {
+        from: FORMAT_VERSION,
+        sql: "DELETE FROM labels; COMMIT; BEGIN; PRAGMA user_version = 3; COMMIT; BEGIN; SELECT * FROM missing;",
+    },
+];
 
 const REQUEST: &[u8] = b"POST /a?b=c HTTP/1.1\r\nHost: a\r\nhost: B\r\n\r\nrequest body \x00\xff";
 const RESPONSE: &[u8] =
@@ -70,10 +85,10 @@ fn a_project_moves_to_the_next_format() {
     assert_eq!(backups(&folder), 1);
     drop(project);
 
-    // This version supports only the first format, so it now refuses the project.
+    // This version does not know the next format, so it now refuses the project.
     assert!(matches!(
         Project::open(&folder),
-        Err(StoreError::NewerFormat { found: 2, .. })
+        Err(StoreError::NewerFormat { found: NEXT, .. })
     ));
     drop(open(&folder, GOOD).unwrap());
     assert_eq!(backups(&folder), 1, "a current project is not copied again");
@@ -89,7 +104,13 @@ fn a_failed_migration_leaves_the_project_usable() {
         let (_parent, folder, id) = stored(name);
         let error = open(&folder, migrations).unwrap_err();
         assert!(
-            matches!(error, StoreError::MigrationFailed { from: 1, .. }),
+            matches!(
+                error,
+                StoreError::MigrationFailed {
+                    from: FORMAT_VERSION,
+                    ..
+                }
+            ),
             "{name}: {error}"
         );
         let project = Project::open(&folder).unwrap();
@@ -133,8 +154,13 @@ fn a_crash_between_manifest_and_database_is_continued() {
     let (_parent, folder, id) = stored("Half");
     let manifest = folder.join("rawbyte.json");
     let text = fs::read_to_string(&manifest).unwrap();
-    fs::write(&manifest, text.replace("\"format\": 1", "\"format\": 2")).unwrap();
-    // The manifest reader of this version stops at format 1, as an older engine would.
+    let raised = text.replace(
+        &format!("\"format\": {FORMAT_VERSION}"),
+        &format!("\"format\": {NEXT}"),
+    );
+    assert_ne!(raised, text);
+    fs::write(&manifest, raised).unwrap();
+    // The manifest reader of this version stops at the current format, as an older engine would.
     assert!(matches!(
         Project::open(&folder),
         Err(StoreError::NewerFormat { .. })

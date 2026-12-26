@@ -21,7 +21,8 @@ pub(super) fn transforms() -> Vec<Builtin> {
     vec![
         builtin(
             define("unix_to_iso", "Convert Unix time to ISO 8601 in UTC")
-                .roughly_undone_by("iso_to_unix"),
+                .roughly_undone_by("iso_to_unix")
+                .guess(),
             unix_to_iso,
         ),
         builtin(

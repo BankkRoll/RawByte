@@ -17,7 +17,7 @@ pub(super) fn transforms() -> Vec<Builtin> {
     };
     vec![
         builtin(
-            define("uuid_inspect", "Show the version, variant and time of a UUID"),
+            define("uuid_inspect", "Show the version, variant and time of a UUID").guess(),
             uuid_inspect,
         ),
         builtin(
@@ -31,7 +31,7 @@ pub(super) fn transforms() -> Vec<Builtin> {
             },
         ),
         builtin(
-            define("ulid_inspect", "Show the time and random part of a ULID"),
+            define("ulid_inspect", "Show the time and random part of a ULID").guess(),
             |_, input, output| {
                 let value = read_ulid(input)?;
                 let time = iso(milliseconds(value >> 80))?;
@@ -40,7 +40,7 @@ pub(super) fn transforms() -> Vec<Builtin> {
             },
         ),
         builtin(
-            define("snowflake_inspect", "Show the time and parts of a Snowflake identifier")
+            define("snowflake_inspect", "Show the time and parts of a Snowflake identifier").guess()
                 .optional(
                     "epoch",
                     ParamKind::Integer {
@@ -53,7 +53,7 @@ pub(super) fn transforms() -> Vec<Builtin> {
             snowflake_inspect,
         ),
         builtin(
-            define("objectid_inspect", "Show the time and parts of a MongoDB ObjectId"),
+            define("objectid_inspect", "Show the time and parts of a MongoDB ObjectId").guess(),
             object_id_inspect,
         ),
     ]

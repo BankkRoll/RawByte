@@ -43,6 +43,9 @@ const PAUSE: Duration = Duration::from_millis(250);
 /// Attempts to connect to one running engine.
 const MAX_CONNECTS: usize = 3;
 
+/// How long a stopped call may take to say what it had already done.
+const STOP_LIMIT: Duration = Duration::from_secs(20);
+
 /// How long the engine may take to end after it was asked to.
 const QUIT_LIMIT: Duration = Duration::from_secs(20);
 
@@ -165,7 +168,8 @@ impl Engine {
     }
 
     /// Runs a command. Dropping the future or [`Engine::cancel`] stops it, unless the request
-    /// names an operation.
+    /// names an operation. After a cancel it still returns the engine's answer, which says what had
+    /// already happened, such as how much of a request had left.
     ///
     /// While a call with a ticket waits for a person, [`Notice::Asking`] says for which question.
     pub async fn call(&self, request: Request) -> Result<Box<RawValue>, CommandError> {
@@ -181,12 +185,21 @@ impl Engine {
             stop: Arc::clone(&stop),
         };
         let (asking, mut asked) = watch::channel(None);
-        let call = connection.call(self.number(request), Some(asking));
+        let call = self.number(request);
+        let id = call.id;
+        let call = connection.call(call, Some(asking));
         tokio::pin!(call);
         loop {
             tokio::select! {
+                // The call has to be on its way before the engine can be told to stop it.
+                biased;
                 result = &mut call => return result,
-                () = stop.notified() => return Err(stopped()),
+                () = stop.notified() => {
+                    if !connection.stop(id) {
+                        return Err(stopped());
+                    }
+                    return timeout(STOP_LIMIT, call).await.unwrap_or_else(|_| Err(stopped()));
+                }
                 Ok(()) = asked.changed() => {
                     let approval = *asked.borrow_and_update();
                     if let Some(approval) = approval {
@@ -418,7 +431,7 @@ impl Drop for Registered<'_> {
     }
 }
 
-/// The interface stopped a call. The engine is told, but may have finished at the same moment.
+/// The interface stopped a call and the engine did not say what became of it.
 fn stopped() -> CommandError {
     CommandError {
         code: ErrorCode::Cancelled,

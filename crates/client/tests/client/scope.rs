@@ -1,6 +1,8 @@
 //! No request leaves the scope, whatever the message looks like.
 
-use rawbyte_client::{ClientError, Field, Http2Request, Message, Place, ServerName};
+use rawbyte_client::{
+    ClientError, Exchange, Field, Http2Request, Message, Place, ServerName, Sink,
+};
 use rawbyte_core::actor::Actor;
 use rawbyte_gate::{
     GateError, Host, LimitError, Limits, ProxyProtocol, ReducedChecks, RequiredHeader, TestKind,
@@ -501,4 +503,100 @@ async fn a_proxy_with_reduced_checks_carries_no_second_name() {
         assert!(failed.exchange.sent.is_nothing());
     }
     assert!(!proxy.log.contains("/other"));
+}
+
+#[tokio::test]
+async fn a_preview_says_what_a_send_would_do_and_contacts_nobody() {
+    let server = Server::answering(OK).await;
+    let world = World::new(&["a.test", "c.test"], &["a.test/admin"]);
+    let program = RequiredHeader::new("X-Bug-Bounty", "alex").unwrap();
+    let allowed = scope(&["a.test", "c.test", "127.0.0.1"], &["a.test/admin"]);
+    world
+        .control
+        .set_scope(&Actor::User, allowed.with_headers([program]))
+        .unwrap();
+    let url = server.url("http", "a.test", "/");
+    let hidden = "GET / HTTP/1.1\r\nHost: b.test\r\n\r\n";
+    let messages = [
+        (
+            "GET /admin HTTP/1.1\r\nHost: a.test\r\n\r\n".to_owned(),
+            Some("a.test"),
+            1,
+        ),
+        (
+            format!("GET / HTTP/1.1\r\nHost: a.test\r\n\r\n{hidden}"),
+            Some("b.test"),
+            2,
+        ),
+        ("GET / HTTP/1.1\r\nHost: c.test\r\n\r\n".to_owned(), None, 1),
+    ];
+    for (message, refused, requests) in messages {
+        let request = raw(&url, message.as_str());
+        let preview = world.client.preview(&request, &world.sender).await.unwrap();
+        assert_eq!(preview.requests, requests, "{message}");
+        assert_eq!(preview.added_headers, [b"X-Bug-Bounty"], "{message}");
+        let bad = preview.hosts.iter().find(|host| host.refusal.is_some());
+        let bad = bad.map(|host| host.target.host.to_string());
+        assert_eq!(bad.as_deref(), refused, "{message}");
+        assert_eq!(server.log.connections(), 0);
+        assert_eq!(world.send(&request).await.is_err(), refused.is_some());
+    }
+    assert_eq!(server.log.connections(), 1);
+    let _ = world.gate.stop();
+    let request = raw(&url, "GET / HTTP/1.1\r\nHost: a.test\r\n\r\n");
+    let preview = world.client.preview(&request, &world.sender).await;
+    let hosts = preview.unwrap().hosts;
+    assert!(hosts.iter().all(|host| host.refusal.is_some()));
+}
+
+/// Someone who has to keep a record first.
+struct Keeper {
+    message: Option<Message>,
+    is_full: bool,
+}
+
+impl Sink for Keeper {
+    fn sending(&mut self, exchange: &Exchange) -> std::io::Result<()> {
+        assert!(exchange.sent.is_nothing());
+        self.message.clone_from(&exchange.message);
+        if self.is_full {
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+
+    fn raw(&mut self, _: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn body(&mut self, _: usize, _: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn what_cannot_be_recorded_is_not_sent() {
+    let server = Server::answering(OK).await;
+    let world = World::new(&["a.test"], &[]);
+    let request = get(&server.url("http", "a.test", "/"));
+    for is_full in [true, false] {
+        let mut keeper = Keeper {
+            message: None,
+            is_full,
+        };
+        let result = world
+            .client
+            .send(&request, &world.sender, &mut keeper)
+            .await;
+        assert!(keeper.message.is_some());
+        if is_full {
+            let failed = result.unwrap_err();
+            assert!(matches!(failed.error, ClientError::Sink(_)));
+            assert!(failed.exchange.sent.is_nothing());
+            assert!(!server.log.contains("GET"));
+        } else {
+            assert_eq!(result.unwrap().message, keeper.message);
+            assert!(server.log.contains("GET"));
+        }
+    }
 }

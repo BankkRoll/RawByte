@@ -142,6 +142,10 @@ pub enum Topic {
     Rules,
     /// Running jobs.
     Jobs,
+    /// Saved transform chains.
+    Chains,
+    /// Requests in Replay, their drafts, versions and groups.
+    Replay,
 }
 
 #[cfg(test)]

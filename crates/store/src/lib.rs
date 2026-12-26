@@ -40,6 +40,7 @@
 
 mod activity;
 mod bodies;
+mod chain;
 mod cleanup;
 mod compile;
 mod connection;
@@ -60,6 +61,7 @@ mod migrate;
 mod place;
 mod project;
 mod record;
+mod replay;
 mod schema;
 mod search;
 mod snapshot;
@@ -72,6 +74,7 @@ mod verify;
 
 pub use activity::ActivityEntry;
 pub use bodies::{Bodies, BodyHash, BodyReader, BodyRef, MAX_SMALL_BODY, Removal};
+pub use chain::{ChainSummary, ChainVersion, SavedChain};
 pub use cleanup::{CleanupPreview, CleanupResult, CleanupRule};
 pub use connection::{
     Certificate, ConnectionDetails, MAX_CERTIFICATE_ENTRIES, MAX_CONNECTION_TEXT, MAX_TRAILERS,
@@ -90,6 +93,10 @@ pub use message::{
 };
 pub use project::{Project, Reader};
 pub use record::MAX_SEARCHED_BYTES;
+pub use replay::{
+    NewReplayTab, NewReplayVersion, ReplayBranch, ReplayChange, ReplayDraft, ReplayGroup,
+    ReplayList, ReplayTab, ReplayVersion, StartLine,
+};
 pub use search::{Cancel, Count, Cursor, FoundMessage, MAX_PAGE, MessagePage, Page, SearchOptions};
 pub use snapshot::{Snapshot, SnapshotId};
 pub use stream::{

@@ -46,7 +46,7 @@ mod tls;
 mod upload;
 
 pub use alternative::{Alternative, AlternativeError};
-pub use announce::Guard;
+pub use announce::{Guard, MessagePreview, NamedHost};
 pub use certificate::CertificateFacts;
 pub use client::{
     Announced, Client, Decision, Exchange, Failed, Options, Request, Retry, Sender, ServerName,

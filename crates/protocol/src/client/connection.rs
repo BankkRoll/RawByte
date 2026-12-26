@@ -168,6 +168,13 @@ impl Connection {
             .await
     }
 
+    /// Asks the engine to stop a call that still waits for its answer. Returns whether it was told.
+    pub fn stop(&self, id: u64) -> bool {
+        self.outgoing
+            .try_send(ClientMessage::Cancel(Cancel { id }))
+            .is_ok()
+    }
+
     /// Asks what a call would do.
     pub async fn forecast(&self, call: Call) -> Result<Box<RawValue>, CommandError> {
         self.exchange(call.id, ClientMessage::Forecast(call), None)

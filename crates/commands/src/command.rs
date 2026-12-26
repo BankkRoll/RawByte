@@ -5,7 +5,8 @@ use std::{borrow::Cow, fmt, time::Duration};
 use rawbyte_core::{
     CommandError, PermissionClass, Risk, Untrusted,
     id::{
-        AssetId, EvidenceId, ExchangeId, FindingId, IdentityId, ProjectId, RuleId, RunId, StreamId,
+        AssetId, EvidenceId, ExchangeId, FindingId, IdentityId, ProjectId, ReplayTabId,
+        ReplayVersionId, RuleId, RunId, StreamId,
     },
 };
 use schemars::JsonSchema;
@@ -575,7 +576,17 @@ macro_rules! object_ids {
 }
 
 object_ids!(
-    ProjectId, ExchangeId, StreamId, AssetId, IdentityId, RuleId, RunId, EvidenceId, FindingId
+    ProjectId,
+    ExchangeId,
+    StreamId,
+    AssetId,
+    IdentityId,
+    RuleId,
+    RunId,
+    EvidenceId,
+    FindingId,
+    ReplayTabId,
+    ReplayVersionId
 );
 
 /// What a command did.

@@ -108,6 +108,9 @@ impl Source for Variables {
     }
 }
 
+/// Names that [`Generated`] knows.
+const GENERATED: [&str; 4] = ["random.uuid", "time.unix", "time.unix_ms", "time.iso"];
+
 /// Generated values: `random.uuid`, `time.unix`, `time.unix_ms` and `time.iso`.
 ///
 /// Every use of `random.uuid` gives a new value. The time is fixed when this is created, so all
@@ -122,12 +125,17 @@ impl Generated {
     pub const fn at(now: Timestamp) -> Self {
         Self { now }
     }
-}
 
-impl Source for Generated {
-    fn find(&self, path: &Path) -> Result<Option<Value<'_>>, LookupError> {
+    /// Every name with a value that it could have now.
+    pub fn examples(&self) -> impl Iterator<Item = (&'static str, String)> {
+        GENERATED
+            .into_iter()
+            .filter_map(|name| Some((name, self.text(name).ok()??)))
+    }
+
+    fn text(self, name: &str) -> Result<Option<String>, LookupError> {
         let millis = self.now.as_millis();
-        let text = match path.as_str() {
+        Ok(Some(match name {
             "random.uuid" => Uuid::new_v4().to_string(),
             "time.unix" => millis.div_euclid(1000).to_string(),
             "time.unix_ms" => millis.to_string(),
@@ -138,7 +146,13 @@ impl Source for Generated {
             .and_then(|time| time.format(&Rfc3339).ok())
             .ok_or(LookupError("the current time has no ISO form"))?,
             _ => return Ok(None),
-        };
-        Ok(Some(Value::text(text.into_bytes())))
+        }))
+    }
+}
+
+impl Source for Generated {
+    fn find(&self, path: &Path) -> Result<Option<Value<'_>>, LookupError> {
+        let text = self.text(path.as_str())?;
+        Ok(text.map(|text| Value::text(text.into_bytes())))
     }
 }

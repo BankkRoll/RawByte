@@ -8,6 +8,7 @@ mod folders;
 mod migration;
 mod scale;
 mod search;
+mod tools;
 
 use std::path::Path;
 

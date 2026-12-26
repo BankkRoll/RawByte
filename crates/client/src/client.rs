@@ -20,7 +20,7 @@ use crate::{
     ClientAuthentication, ClientError, ConnectionDetails, Field, HandshakeProblem, Http2Settings,
     Message, Payload, Response, ResponseLimits, Sent, Sink, Timeouts, Timings, TlsError,
     TlsSettings,
-    announce::{Asking, Cleared, Way},
+    announce::{Asking, Cleared, MessagePreview, Way},
     connection::{Connection, Key, Opening, Pool, open},
     exchange::Transfer,
     http1_exchange::Http1Exchange,
@@ -338,6 +338,31 @@ impl Client {
         self.send_once(head, Some(upload), sender, sink, 0).await
     }
 
+    /// Says what [`Client::send`] would do with a message now. It opens no connection, looks up no
+    /// name and counts nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails when nobody can say where the message could go, or when it cannot be sent this way.
+    pub async fn preview(
+        &self,
+        request: &Request,
+        sender: &Sender,
+    ) -> Result<MessagePreview, ClientError> {
+        if size_of(&request.message)
+            > u64::try_from(request.options.most_request_bytes).unwrap_or(u64::MAX)
+        {
+            return Err(ClientError::TooLarge);
+        }
+        let asking = Asking {
+            gate: self.gate.clone(),
+            kind: sender.kind,
+            connection: request.target.clone(),
+            server_name: key(request, sender)?.server_name,
+        };
+        asking.preview(&request.message).await
+    }
+
     async fn send_once(
         &self,
         request: &Request,
@@ -456,6 +481,7 @@ impl Client {
         let follows = upload.as_ref().map_or(0, |(_, length)| *length);
         exchange.sent.total = size_of(&cleared.message).saturating_add(follows);
         exchange.message = Some(cleared.message.clone());
+        sink.sending(exchange).map_err(ClientError::Sink)?;
 
         let result = run(
             &mut connection,

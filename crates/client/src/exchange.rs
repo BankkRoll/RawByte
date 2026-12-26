@@ -20,7 +20,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{ClientError, Response, Step, announce::Cleared};
+use crate::{ClientError, Exchange, Response, Step, announce::Cleared};
 
 /// Receives a response while it arrives, so that a large one never has to fit in memory.
 ///
@@ -30,6 +30,14 @@ use crate::{ClientError, Response, Step, announce::Cleared};
 /// One read from the network can hold a head and a part of its body. All of it goes to
 /// [`Sink::raw`] first. Then come [`Sink::head`] and [`Sink::body`] in the order of the message.
 pub trait Sink: Send {
+    /// The message is allowed and the connection is open, but nothing has left yet. `exchange`
+    /// holds the exact bytes, with the headers that the program requires.
+    ///
+    /// Whoever keeps a record writes it here. An error means that nothing is sent.
+    fn sending(&mut self, _exchange: &Exchange) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Every byte received inside this exchange, exactly as it came out of TLS: heads, chunk
     /// framing, trailers, HTTP/2 frames, and whatever follows.
     fn raw(&mut self, bytes: &[u8]) -> io::Result<()>;

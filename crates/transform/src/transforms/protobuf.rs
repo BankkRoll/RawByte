@@ -26,7 +26,8 @@ pub(super) fn transforms() -> Vec<Builtin> {
                 "protobuf_decode",
                 "Show the fields of a protobuf message as JSON",
             )
-            .roughly_undone_by("protobuf_encode"),
+            .roughly_undone_by("protobuf_encode")
+            .guess(),
             |_, input, output| {
                 let fields = read(input, &mut Meter::new(*output.budget()), 0, Varints::Any)?;
                 write_json(&fields, output)

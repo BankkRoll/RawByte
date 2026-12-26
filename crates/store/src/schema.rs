@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use crate::error::{Result, StoreError};
 
 /// Format that this version writes.
-pub(crate) const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT_VERSION: u32 = 2;
 
 /// One step from a format to the next.
 #[derive(Clone, Copy, Debug)]
@@ -20,7 +20,10 @@ pub(crate) struct Migration {
 }
 
 /// Every step, oldest first.
-pub(crate) const MIGRATIONS: &[Migration] = &[];
+pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
+    from: 1,
+    sql: CHAINS_AND_REPLAY,
+}];
 
 /// Marks the file as a Rawbyte project in SQLite's own header.
 pub(crate) const APPLICATION_ID: i32 = 0x5242_5954;
@@ -228,6 +231,98 @@ CREATE VIRTUAL TABLE stream_search USING fts5 (
     content = '', contentless_delete = 1, detail = none,
     tokenize = 'trigram case_sensitive 1'
 );
+";
+
+/// Format 2 adds saved transform chains and the requests of Replay.
+const CHAINS_AND_REPLAY: &str = "
+CREATE TABLE chains (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE chain_versions (
+    id INTEGER PRIMARY KEY,
+    chain INTEGER NOT NULL REFERENCES chains (seq) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    name TEXT NOT NULL,
+    step_count INTEGER NOT NULL,
+    steps TEXT NOT NULL,
+    UNIQUE (chain, version)
+) STRICT;
+CREATE TRIGGER chain_versions_never_change BEFORE UPDATE ON chain_versions
+BEGIN SELECT RAISE(ABORT, 'saved versions never change'); END;
+
+CREATE TABLE replay_groups (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT
+) STRICT;
+
+CREATE TABLE replay_tabs (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    in_group INTEGER REFERENCES replay_groups (seq) ON DELETE SET NULL,
+    position INTEGER NOT NULL,
+    is_closed INTEGER NOT NULL CHECK (is_closed IN (0, 1)),
+    is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+    name TEXT,
+    color TEXT,
+    ignored TEXT NOT NULL,
+    method TEXT NOT NULL,
+    host TEXT NOT NULL,
+    path TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    base INTEGER REFERENCES replay_versions (seq) ON DELETE SET NULL
+) STRICT;
+CREATE INDEX replay_tabs_position ON replay_tabs (position, seq);
+CREATE INDEX replay_tabs_group ON replay_tabs (in_group) WHERE in_group IS NOT NULL;
+CREATE INDEX replay_tabs_base ON replay_tabs (base) WHERE base IS NOT NULL;
+
+CREATE TABLE replay_branches (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    tab INTEGER NOT NULL REFERENCES replay_tabs (seq) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    UNIQUE (tab, name)
+) STRICT;
+
+CREATE TABLE replay_versions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    tab INTEGER NOT NULL REFERENCES replay_tabs (seq) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    branch INTEGER NOT NULL REFERENCES replay_branches (seq) ON DELETE CASCADE,
+    parent INTEGER REFERENCES replay_versions (seq) ON DELETE CASCADE,
+    name TEXT,
+    draft TEXT NOT NULL,
+    result TEXT NOT NULL,
+    UNIQUE (tab, number)
+) STRICT;
+CREATE INDEX replay_versions_branch ON replay_versions (branch);
+CREATE INDEX replay_versions_parent ON replay_versions (parent) WHERE parent IS NOT NULL;
+CREATE TRIGGER replay_versions_never_change
+BEFORE UPDATE OF id, created, tab, number, branch, parent, draft, result ON replay_versions
+BEGIN SELECT RAISE(ABORT, 'a send never changes'); END;
 ";
 
 /// Creates the layout of the given steps in an empty database.
