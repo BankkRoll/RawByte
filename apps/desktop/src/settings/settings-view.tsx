@@ -66,7 +66,11 @@ export default function SettingsView({
           </div>
           <nav
             aria-label={t("settings.groups")}
-            className="flex min-h-0 gap-0.5 overflow-auto p-2 @min-[640px]/settings:flex-1 @min-[640px]/settings:flex-col"
+            className="flex min-h-0 gap-0.5 overflow-auto p-2 @max-[640px]/settings:no-scrollbar @min-[640px]/settings:flex-1 @min-[640px]/settings:flex-col"
+            onWheel={(event) => {
+              // The row has no visible scrollbar, and most mice have no sideways wheel.
+              event.currentTarget.scrollLeft += event.deltaY
+            }}
           >
             {groups.map((id) => (
               <button

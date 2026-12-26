@@ -57,6 +57,24 @@ const setFault = (page: Page, fault: MemoryRemoval["fault"]) =>
 const requests = (page: Page) =>
   page.evaluate(() => globalThis.rawbyteRemoval?.requests)
 
+test("a narrow window scrolls the groups without a scrollbar", async ({
+  page,
+  open,
+}) => {
+  await open()
+  await openGroup(page, "ai")
+  await page.setViewportSize({ width: 600, height: 800 })
+  const groups = page.getByRole("navigation", { name: en["settings.groups"] })
+  const bar = () =>
+    groups.evaluate((nav: HTMLElement) => nav.offsetHeight - nav.clientHeight)
+  expect(await bar()).toBe(0)
+  await groups.hover()
+  await page.mouse.wheel(0, 2000)
+  await expect(
+    groups.getByRole("button", { name: en["settings.advanced"], exact: true })
+  ).toBeInViewport({ ratio: 1 })
+})
+
 test("changes and removes the name for the AI", async ({ page, open }) => {
   await open()
   await openGroup(page, "ai")
