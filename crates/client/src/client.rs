@@ -359,6 +359,7 @@ impl Client {
             kind: sender.kind,
             connection: request.target.clone(),
             server_name: key(request, sender)?.server_name,
+            has_upload: false,
         };
         asking.preview(&request.message).await
     }

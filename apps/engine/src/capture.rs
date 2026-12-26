@@ -225,11 +225,11 @@ impl View {
 pub(crate) struct Capture {
     running: Mutex<Option<Running>>,
     authority: Mutex<Option<Arc<Authority>>>,
-    trusted: Box<dyn Trusted>,
+    trusted: Arc<dyn Trusted>,
 }
 
 impl Capture {
-    pub(crate) fn new(trusted: Box<dyn Trusted>) -> Self {
+    pub(crate) fn new(trusted: Arc<dyn Trusted>) -> Self {
         Self {
             running: Mutex::new(None),
             authority: Mutex::new(None),

@@ -25,6 +25,7 @@ blake3.workspace = true
 data-encoding.workspace = true
 jiff.workspace = true
 rawbyte-authority.workspace = true
+memchr.workspace = true
 rawbyte-client.workspace = true
 rawbyte-commands.workspace = true
 rawbyte-core = { workspace = true, features = ["schema"] }
@@ -46,6 +47,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 rawbyte-commands = { workspace = true, features = ["contract"] }
@@ -56,7 +58,7 @@ tokio-rustls.workspace = true
 proptest.workspace = true
 regex.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["process", "test-util"] }
 
 [lints]
 workspace = true

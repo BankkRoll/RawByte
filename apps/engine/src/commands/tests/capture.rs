@@ -145,7 +145,7 @@ fn allow_here(world: &World) {
 }
 
 /// Removes the unusable key that the world starts with.
-fn without_key(world: &World) {
+pub(super) fn without_key(world: &World) {
     world
         .keychain
         .remove(&EntryName::new("authority-key").unwrap())

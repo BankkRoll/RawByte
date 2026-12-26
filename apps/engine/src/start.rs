@@ -205,6 +205,7 @@ async fn prepare(start: Start, surroundings: Surroundings) -> Result<Prepared, R
     })?;
     tokio::spawn(installation.verify(Arc::clone(&log)));
     tokio::spawn(Arc::clone(&engine).relay());
+    tokio::spawn(Arc::clone(&engine).clear_old_bytes());
     let server = Server::new(
         start.credential,
         Arc::clone(&engine),

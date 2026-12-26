@@ -1,4 +1,3 @@
-import { outputs } from "./generated/facts.ts"
 import type {
   CommandError,
   Commands,
@@ -6,13 +5,7 @@ import type {
   Notice,
   Reply,
 } from "./generated/types.ts"
-
-/** Compares a value with the schema of this name. Null until the first call has loaded it. */
-let problemOf: typeof import("./checks.ts").problemOf | null = null
-
-async function loadChecks(): Promise<void> {
-  problemOf = (await import("./checks.ts")).problemOf
-}
+import type { Checks } from "./checks.ts"
 
 /** Name of a command. */
 export type CommandName = keyof Commands
@@ -71,12 +64,26 @@ export interface CallOptions {
    */
   readonly signal?: AbortSignal | undefined
   /**
+   * Asks the engine to stop, and still waits for what it answers. Use it when the answer says what
+   * had already happened. When it is aborted before the call started, the promise rejects with its
+   * reason and the engine never hears of the call.
+   */
+  readonly stop?: AbortSignal | undefined
+  /**
    * Hears which question the person has to answer before the call goes on. Read it with
    * `approval.question` and answer it with `approval.answer`, for the same `project`. It is called
    * again when the action changed in between, and the earlier question is then over.
    */
   readonly onAsked?: ((id: ApprovalId) => void) | undefined
 }
+
+/**
+ * Loads what checks an answer, once.
+ *
+ * PERF: it grows with every command, and an app shows its first screen before it calls one.
+ */
+let loading: Promise<Checks> | undefined
+const loadChecks = () => (loading ??= import("./checks.ts"))
 
 /** Shared by every client of the page, so that no two running calls have the same ticket. */
 let lastTicket = 0
@@ -114,25 +121,32 @@ export class Client {
     input: Input<Name>,
     options: CallOptions = {}
   ): Promise<Result<Name>> {
-    if (problemOf === null) await loadChecks()
+    const checks = await loadChecks()
     const request = toRequest(command, input, options)
-    const answer = await this.#send(request, options)
-    const reply = read("Reply", answer) as Result<Name>
-    read(outputs[command], reply.data)
+    const answer = await this.#send(request, options, checks)
+    const reply = checks.read("Reply", answer) as Result<Name>
+    checks.read(checks.outputOf(command), reply.data)
     return reply
   }
 
-  async #send(request: Request, options: CallOptions): Promise<unknown> {
-    const { signal, onAsked } = options
-    if (signal === undefined && onAsked === undefined) {
+  async #send(
+    request: Request,
+    options: CallOptions,
+    { matches, fail }: Checks
+  ): Promise<unknown> {
+    const { signal, stop, onAsked } = options
+    if (!signal && !stop && !onAsked) {
       return this.#bridge.call(request).catch(fail)
     }
     signal?.throwIfAborted()
+    stop?.throwIfAborted()
     lastTicket += 1
     const ticket = lastTicket
-    if (onAsked === undefined) return this.#start(request, ticket, signal)
+    if (onAsked === undefined) {
+      return this.#start(request, ticket, fail, options)
+    }
     // Listening starts first, because the question can come at once.
-    const stop = await this.#bridge
+    const stopListening = await this.#bridge
       .listen((value) => {
         if (!matches("Notice", value)) return
         const notice = value as Notice
@@ -143,22 +157,29 @@ export class Client {
       .catch(fail)
     try {
       signal?.throwIfAborted()
-      return await this.#start(request, ticket, signal)
+      stop?.throwIfAborted()
+      return await this.#start(request, ticket, fail, options)
     } finally {
-      stop()
+      stopListening()
     }
   }
 
   #start(
     request: Request,
     ticket: number,
-    signal?: AbortSignal
+    fail: Checks["fail"],
+    { signal, stop: gentleStop }: CallOptions
   ): Promise<unknown> {
-    const answer = this.#bridge.call({ ...request, ticket }).catch(fail)
+    const cancel = () => this.#bridge.cancel(ticket)
+    gentleStop?.addEventListener("abort", cancel, { once: true })
+    const answer = this.#bridge
+      .call({ ...request, ticket })
+      .finally(() => gentleStop?.removeEventListener("abort", cancel))
+      .catch(fail)
     if (signal === undefined) return answer
     return new Promise((resolve, reject) => {
       const stop = () => {
-        this.#bridge.cancel(ticket)
+        cancel()
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         reject(signal.reason)
       }
@@ -179,8 +200,8 @@ export class Client {
     input: Input<Name>,
     options: CallOptions = {}
   ): Promise<Forecast> {
-    if (problemOf === null) await loadChecks()
     const request = toRequest(command, input, options)
+    const { fail, read } = await loadChecks()
     const answer = await this.#bridge.forecast(request).catch(fail)
     return read("Forecast", answer) as Forecast
   }
@@ -194,7 +215,7 @@ export class Client {
    * @returns A function that ends it.
    */
   async watch(hear: (notice: Notice) => void): Promise<() => void> {
-    if (problemOf === null) await loadChecks()
+    const { matches } = await loadChecks()
     const news = { arrived: false }
     const pass = (value: unknown) => {
       const isKnown = matches("Notice", value)
@@ -220,39 +241,4 @@ function toRequest(
 ): Request {
   const { project = null, operation = null } = options
   return { command, input, project, operation }
-}
-
-/** SECURITY: without the checks nothing matches, so nothing unchecked ever passes. */
-const findProblem = (name: string, value: unknown) =>
-  problemOf === null ? "$" : problemOf(name, value)
-
-const matches = (name: string, value: unknown) =>
-  findProblem(name, value) === undefined
-
-/** Checks a value that the engine sent before it gets its type. */
-function read(name: string, value: unknown): unknown {
-  const problem = findProblem(name, value)
-  if (problem !== undefined) throw unreadable(`${name} at ${problem}`)
-  return value
-}
-
-function fail(reason: unknown): never {
-  if (matches("CommandError", reason)) {
-    throw new EngineError(reason as CommandError)
-  }
-  throw unreadable("CommandError")
-}
-
-/** The command may have run, so repeating it is not called safe. */
-function unreadable(where: string): EngineError {
-  return new EngineError(
-    {
-      code: "internal",
-      reason: "The engine gave an answer that cannot be read.",
-      sent: "unknown",
-      retry: "unsafe",
-      next: "Check the result before you try again.",
-    },
-    { cause: where }
-  )
 }

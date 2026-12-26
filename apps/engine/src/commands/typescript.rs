@@ -263,16 +263,6 @@ impl Files {
             facts.sort_all_objects();
             writeln!(text, "  {}: {facts},", json!(definition.name)).unwrap();
         }
-        text.push_str(
-            "}\n\n/** The schema of each answer. Apart from the facts, because every answer needs it. */\n\
-             // prettier-ignore\n\
-             export const outputs: Readonly<Record<keyof Commands, string>> = {\n",
-        );
-        for command in catalog.registry.all() {
-            let name = command.definition().name;
-            let output = type_name(name, "Output");
-            writeln!(text, "  {}: {},", json!(name), json!(output)).unwrap();
-        }
         text.push_str("}\n");
         text
     }

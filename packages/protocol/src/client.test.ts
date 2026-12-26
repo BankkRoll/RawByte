@@ -107,6 +107,7 @@ describe("stopping a call", () => {
     const [first, second] = [new AbortController(), new AbortController()]
     const stopped = check(client, first.signal)
     void check(client, second.signal).catch(() => undefined)
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2))
     const tickets = call.mock.calls.map(([request]) => request.ticket)
     expect(new Set(tickets).size).toBe(2)
     first.abort(new Error("not needed"))
@@ -121,6 +122,29 @@ describe("stopping a call", () => {
       check(client, AbortSignal.abort(new Error("too late")))
     ).rejects.toThrow("too late")
     expect(call).not.toHaveBeenCalled()
+  })
+
+  it("still waits for the answer after a gentle stop", async () => {
+    let answer: (value: unknown) => void = () => undefined
+    const call = vi.fn<Bridge["call"]>(
+      () => new Promise((resolve) => (answer = resolve))
+    )
+    const cancel = vi.fn<Bridge["cancel"]>()
+    const client = new Client(bridge({ call, cancel }))
+    const controller = new AbortController()
+    const options = { stop: controller.signal }
+    const result = client.call("query.check", { text: "" }, options)
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    controller.abort()
+    expect(cancel.mock.calls).toEqual([[call.mock.calls[0]?.[0].ticket]])
+    answer(reply)
+    expect((await result).data).toEqual(reply.data)
+
+    const late = { stop: AbortSignal.abort(new Error("too late")) }
+    await expect(
+      client.call("query.check", { text: "" }, late)
+    ).rejects.toThrow("too late")
+    expect(call).toHaveBeenCalledTimes(1)
   })
 
   it("cancels nothing after the answer arrived", async () => {

@@ -554,7 +554,7 @@ pub(crate) enum Color {
 }
 
 impl Color {
-    const fn stored(self) -> Option<&'static str> {
+    pub(super) const fn stored(self) -> Option<&'static str> {
         match self {
             Self::None => None,
             Self::Red => Some("red"),

@@ -58,7 +58,7 @@ impl Folder {
     }
 
     pub(crate) fn current(&self) -> io::Result<Option<Vec<u8>>> {
-        read(&self.path.join(CURRENT))
+        current(&self.path)
     }
 
     pub(crate) fn unfinished(&self) -> io::Result<Option<Vec<u8>>> {
@@ -92,6 +92,11 @@ impl Folder {
     pub(crate) fn remove_current(&self) -> io::Result<()> {
         remove(&self.path.join(CURRENT))
     }
+}
+
+/// The current certificate, read without the lock. It is only ever replaced in one step.
+pub(crate) fn current(folder: &Path) -> io::Result<Option<Vec<u8>>> {
+    read(&folder.join(CURRENT))
 }
 
 /// Reads a file, or its start if it is far too large, which then fails as a certificate.

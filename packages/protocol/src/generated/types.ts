@@ -61,6 +61,16 @@ export type Answered =
   /** Nobody answered in time, or the action changed or was withdrawn in between. */
   | "expired"
 
+/** A correction that applies to this message. */
+export interface AppliedFix {
+  /** What stands there now. */
+  after: string
+  /** What stood there, or null when it was missing. */
+  before: string | null
+  /** Which one. */
+  id: FixName
+}
+
 /** Value of a parameter. */
 export type Argument =
   /** A whole number. */
@@ -86,6 +96,14 @@ export interface Author {
   name: string | null
 }
 
+/** A line of versions. */
+export interface BranchOutput {
+  /** Identifier. */
+  id: `rbr_${string}`
+  /** Name. */
+  name: string
+}
+
 /** Exact bytes in a form that JSON can carry. */
 export interface Bytes {
   /** How to read `text`. */
@@ -104,6 +122,28 @@ export interface CaptureSettings {
   records_outside: boolean
 }
 
+/** A saved chain with its latest version. */
+export interface ChainOutput {
+  /** Identifier. */
+  id: `chn_${string}`
+  /** Name. */
+  name: string
+  /** When that version was saved. */
+  saved_at: Timestamp
+  /** Number of steps in it. */
+  steps: number
+  /** The latest version. */
+  version: number
+}
+
+/** One difference from the version before. */
+export interface Change {
+  /** Name of the header. */
+  name: string | null
+  /** What differs. */
+  part: ChangedPart
+}
+
 /** One value before and after. */
 export interface ChangeLine {
   /** The value afterwards. Missing when it is removed. */
@@ -115,6 +155,20 @@ export interface ChangeLine {
   /** What the new value opens. */
   opens: TextPart[] | null
 }
+
+/** A part that differs from the version before. */
+export type ChangedPart =
+  | "method"
+  | "path"
+  | "header"
+  | "body"
+  | "protocol"
+  /** Nothing came before. */
+  | "first"
+  /** The connection goes somewhere else, or its TLS name differs. */
+  | "target"
+  /** Another connection setting. */
+  | "connection"
 
 /** How a check ended. */
 export type CheckOutcome = "passed" | "blocked" | "not_checked"
@@ -130,6 +184,20 @@ export type CheckStep =
   | "limits"
   | "lookup"
   | "address"
+
+/** What would be sent now. */
+export interface CheckedDraft {
+  /** Names of headers that the program requires and that are added. */
+  added_headers: string[]
+  /** What the gate says. */
+  decision: DecisionOutput
+  /** Corrections that apply. */
+  fixes: AppliedFix[]
+  /** The message, or null when a variable has no value. */
+  message: FinalMessage | null
+  /** Variables in the message. */
+  variables: UsedVariable[]
+}
 
 /** The answer. */
 export type ChoiceInput =
@@ -207,6 +275,22 @@ export type DataKind =
   /** Every project in the projects folder, with those that were deleted. */
   | "projects"
 
+/** What the gate says about the destination and every host in the message. */
+export interface DecisionOutput {
+  /** Host and port of the connection. */
+  destination: string
+  /** Whether a proxy looks up the name, so that no address can be checked. */
+  has_reduced_checks: boolean
+  /** Other hosts in the message. */
+  hosts: NamedOutput[]
+  /** The reason or rule behind the answer. */
+  reason: string
+  /** Requests that would count against the budget, also hidden ones. */
+  requests: number
+  /** The answer. */
+  verdict: SendVerdict
+}
+
 /** One action in plain language. Secrets are replaced by their labels. */
 export interface Description {
   /** What to notice first. */
@@ -241,6 +325,16 @@ export interface Description {
   undo_note: string | null
 }
 
+/** Where the connection goes, whatever the message names. */
+export interface Destination {
+  /** Name or address as it was typed. It can be empty or wrong while a person still types. */
+  host: string
+  /** Port. */
+  port: number
+  /** Scheme. */
+  scheme: DraftScheme
+}
+
 /** Details that somebody else could have chosen. */
 export interface DetailsText {
   /** Device that sent the request. */
@@ -269,6 +363,33 @@ export interface DetailsText {
   trailers: FieldOutput[]
 }
 
+/** Everything that decides what is sent. */
+export interface Draft {
+  /** Which corrections are applied. */
+  fixes: FixSwitches
+  /** Sends exactly the message: no correction and no variable. */
+  is_raw: boolean
+  /** The request. */
+  message: Bytes
+  /** How it is written on the connection. */
+  protocol: HttpVersion
+  /** What happens with redirects. */
+  redirects: Redirects
+  /** Whether an open connection may be used, and this one is left open. */
+  reuses_connection: boolean
+  /** The name in the TLS handshake. */
+  server_name: HandshakeName
+  /** Where the connection goes. */
+  target: Destination
+}
+
+/** Scheme of a connection. */
+export type DraftScheme =
+  /** Without TLS. */
+  | "http"
+  /** With TLS. */
+  | "https"
+
 /** How bytes are written as text. */
 export type Encoding =
   /** The text is the exact content. */
@@ -278,6 +399,15 @@ export type Encoding =
 
 /** How an action ended. */
 export type Ended = "ok" | "error" | "refused"
+
+/** How a send ended. */
+export type Ending =
+  /** A complete answer came. */
+  | "answered"
+  /** Something went wrong. */
+  | "failed"
+  /** Somebody cancelled it. */
+  | "cancelled"
 
 /** One entry. */
 export interface EntryOutput {
@@ -395,12 +525,35 @@ export interface FieldOutput {
   value: string
 }
 
+/** The message as it would be sent. */
+export interface FinalMessage {
+  /** Its bytes. */
+  bytes: Bytes
+  /** Places that were filled in or corrected. */
+  marks: Mark[]
+}
+
+/** One correction. */
+export type FixName = "line_ends" | "head_end" | "host" | "content_length"
+
 /** A correction. */
 export interface FixOutput {
   /** What to replace. */
   range: Range
   /** The new text. */
   text: string
+}
+
+/** Which corrections are applied. */
+export interface FixSwitches {
+  /** The length of the body is added or corrected. */
+  content_length: boolean
+  /** An empty line is added when none ends the head. */
+  head_end: boolean
+  /** A host is added when the message names none. */
+  host: boolean
+  /** A lone LF in the head becomes CRLF. */
+  line_ends: boolean
 }
 
 /** A row of a search. */
@@ -437,6 +590,42 @@ export interface FoundRow {
   traffic: Untrusted<RowText>
 }
 
+/** The order in which the requests of a group are sent. */
+export type GroupOrder =
+  /** One after the other. */
+  | "sequence"
+  /** All at once, each on its own connection. */
+  | "parallel"
+  /** One after the other over one connection. */
+  | "one_connection"
+
+/** Requests that belong together. */
+export interface GroupOutput {
+  /** Color mark. */
+  color: string | null
+  /** Identifier. */
+  id: `rgr_${string}`
+  /** Name. */
+  name: string
+}
+
+/** The name in the TLS handshake. */
+export type HandshakeName =
+  /** The host of the connection. */
+  | {
+      kind: "target"
+    }
+  /** None at all. */
+  | {
+      kind: "none"
+    }
+  /** Another one. */
+  | {
+      kind: "name"
+      /** The name. */
+      name: string
+    }
+
 /** A header that the program requires. */
 export interface HeaderSettings {
   /** Name. */
@@ -470,6 +659,22 @@ export type Holder =
       name: string
     }
 
+/** One request of a send. There are several when redirects are followed. */
+export interface Hop {
+  /** Why this redirect was not followed. */
+  blocked: string | null
+  /** Time from the first byte sent to the end of the answer. */
+  duration_ms: number | null
+  /** The stored request and answer, or null when nothing left. */
+  exchange: `exc_${string}` | null
+  /** Size of its body as received, without chunk framing. */
+  size: number | null
+  /** Status of the answer. */
+  status: number | null
+  /** Address. */
+  url: string
+}
+
 /** Testing hours in one time zone. */
 export interface HourSettings {
   /** Periods in which testing is allowed. */
@@ -477,6 +682,13 @@ export interface HourSettings {
   /** Time zone name, such as `Europe/Berlin`. */
   zone: string
 }
+
+/** The way a request is written on the connection. */
+export type HttpVersion =
+  /** The message holds the bytes of the connection. */
+  | "http1"
+  /** The message has a line `name: value` for each field, an empty line, and the body. */
+  | "http2"
 
 /** Formats that can be imported. */
 export type ImportFormat =
@@ -492,6 +704,18 @@ export type ImportFormat =
   | "open_api"
   /** One raw HTTP/1 request. */
   | "raw"
+
+/** What one request of a group would do. */
+export interface ItemCheck {
+  /** What the gate says. */
+  decision: DecisionOutput
+  /** Variables without a value. */
+  missing: string[]
+  /** Requests of this item without redirects. */
+  requests: number
+  /** The request. */
+  tab: `rtb_${string}`
+}
 
 /** What kind of item waits. */
 export type ItemKind =
@@ -522,6 +746,16 @@ export interface ItemOutput {
   size: number
   /** Text that the traffic controls. */
   traffic: Untrusted<ItemText>
+}
+
+/** The result of one request of a group. */
+export interface ItemResult {
+  /** Why it was not sent. */
+  refused: string | null
+  /** The request. */
+  tab: `rtb_${string}`
+  /** Its new version, or null when it was not sent. */
+  version: ReplayVersionOutput | null
 }
 
 /** Where a waiting item goes. */
@@ -569,6 +803,16 @@ export type JobPhase =
   /** Done. */
   | "finished"
 
+/** A key for one step. */
+export interface KeyInput {
+  /** Name of the key parameter. */
+  name: string
+  /** Step, counted from zero. */
+  step: number
+  /** The key as text. The transform says how it is written. */
+  value: string
+}
+
 /** Kind of test. */
 export type Kind =
   /** Single requests chosen one by one. */
@@ -585,6 +829,24 @@ export type Kind =
   | "port_scan"
   /** Traffic meant to measure or exhaust capacity. */
   | "load"
+
+/** A variable that can be put into a message. */
+export interface KnownVariable {
+  /** An example. Each send gets a new value. */
+  example: string
+  /** Name between the braces. */
+  name: string
+}
+
+/** How many bytes left. */
+export interface Left {
+  /** Bytes that certainly left. */
+  at_least: number
+  /** Bytes that may have left. It is higher when an encrypted record was cut. */
+  at_most: number
+  /** Bytes of the whole request. */
+  total: number
+}
 
 /** One kind of thing that is not part of a message. */
 export interface LeftOut {
@@ -675,6 +937,23 @@ export interface ListedRule {
   words: string
 }
 
+/** A place in the message that a person did not type. */
+export interface Mark {
+  /** Where it comes from. */
+  kind: MarkKind
+  /** Number of bytes. */
+  length: number
+  /** First byte. */
+  offset: number
+}
+
+/** Why a place in the message was not typed by a person. */
+export type MarkKind =
+  /** The value of a variable. */
+  | "value"
+  /** A correction. */
+  | "fix"
+
 /** One message without its body. */
 export interface MessageOutput {
   /** Stored size of the body. */
@@ -693,6 +972,18 @@ export interface MessageText {
   content: Bytes
   /** Kind, such as `text` or `binary`. A changed message is there twice, `text replaced` and then `text edited`. */
   kind: string
+}
+
+/** A host that some server could read from the message. */
+export interface NamedOutput {
+  /** Whether the scope allows it with every path of the message. */
+  is_allowed: boolean
+  /** The host. */
+  name: string
+  /** Where it stands. */
+  place: string
+  /** Why not. */
+  reason: string | null
 }
 
 /** The rules that "allow all of this kind" can give. */
@@ -745,6 +1036,25 @@ export interface OpenedProject {
   name: string
 }
 
+/** Where a new request comes from. */
+export type Origin =
+  /** An empty one. */
+  | {
+      kind: "blank"
+    }
+  /** Stored traffic. Its braces stay plain text. */
+  | {
+      /** The exchange. */
+      id: `exc_${string}`
+      kind: "exchange"
+    }
+  /** A copy of another request, placed after it. */
+  | {
+      /** The request. */
+      id: `rtb_${string}`
+      kind: "tab"
+    }
+
 /** Expected decision for a call. */
 export type Outlook =
   /** It would run. */
@@ -776,6 +1086,8 @@ export interface OutsideOutput {
 
 /** One parameter. */
 export interface ParamOutput {
+  /** What is used when none is given. */
+  default: Argument | null
   /** `text`, `integer`, `switch`, `choice` or `key`. */
   kind: string
   /** Largest value of an integer. */
@@ -925,6 +1237,52 @@ export interface RedirectOutput {
   url: string | null
 }
 
+/** What happens with redirects. */
+export interface Redirects {
+  /** Whether they are followed. */
+  follow: boolean
+  /** Most of them, at most 20. */
+  most: number
+}
+
+/** What can be sent. */
+export interface ReplayLimits {
+  /** Most requests of one group send. */
+  group: number
+  /** Largest message in bytes. */
+  message: number
+  /** Orders of a group. */
+  orders: GroupOrder[]
+  /** Protocols. */
+  protocols: HttpVersion[]
+  /** Most redirects that can be followed. */
+  redirects: number
+}
+
+/** One send with its result. */
+export interface ReplayVersionOutput {
+  /** When it was stored. */
+  at: Timestamp
+  /** Line of versions that it belongs to. */
+  branch: `rbr_${string}`
+  /** Identifier. */
+  id: `rvr_${string}`
+  /** Name that a person gave. */
+  name: string | null
+  /** Place in the order of sending within the request, counted from one. */
+  number: number
+  /** How it ended. */
+  outcome: Ending
+  /** Version that it follows. */
+  parent: `rvr_${string}` | null
+  /** What went wrong. */
+  reason: string | null
+  /** How much of the request left. */
+  sent: Left
+  /** What differs from the version before, and every request with its answer. */
+  traffic: Untrusted<VersionTraffic>
+}
+
 /** Whether running the same command again is safe. */
 export type RetrySafety =
   /** Repeating it has no extra effect. */
@@ -1013,6 +1371,16 @@ export interface RowText {
   title: string | null
 }
 
+/** What a run starts with. Exactly one form must be given. */
+export interface RunSource {
+  /** Any bytes as Base64. */
+  base64?: string | null
+  /** An input from `transform.hold`. */
+  held?: number | null
+  /** Plain text. */
+  text?: string | null
+}
+
 /** Something that a program could try to reach. */
 export type SandboxArea =
   /** Files of the person. */
@@ -1048,6 +1416,16 @@ export interface SandboxProblem {
   reason: string
 }
 
+/** One step of a saved chain. A key is never part of it. */
+export interface SavedStep {
+  /** Whether the step runs. A step that is off is kept but skipped. */
+  on: boolean
+  /** Parameters by name. */
+  params: Record<string, Argument>
+  /** Name of the transform. */
+  transform: string
+}
+
 /** What may be tested. An empty scope allows nothing. */
 export interface ScopeSettings {
   /** Kinds of test that the program bans. */
@@ -1063,6 +1441,12 @@ export interface ScopeSettings {
   /** Rules for targets that may be tested, such as `*.example.com` or `https://app.example/api`. */
   include: string[]
 }
+
+/** Whether the request may be sent. */
+export type SendVerdict =
+  | "blocked"
+  /** Nothing refuses it now. The address of a name is only checked when it is really sent. */
+  | "allowed"
 
 /** Whether anything reached a target before the failure. */
 export type SentState =
@@ -1131,6 +1515,16 @@ export interface SortInput {
   descending?: boolean
   /** What decides the order. */
   field: SortField
+}
+
+/** Start of a request. */
+export interface StartOutput {
+  /** Host of the connection. */
+  host: string
+  /** Method. */
+  method: string
+  /** Path with the query. */
+  path: string
 }
 
 /** Whether the engine can be used. */
@@ -1222,6 +1616,24 @@ export interface SwitchSettings {
   responses: boolean
 }
 
+/** One request in the list. */
+export interface TabOutput {
+  /** Color mark. */
+  color: string | null
+  /** Group that it belongs to. */
+  group: `rgr_${string}` | null
+  /** Identifier. */
+  id: `rtb_${string}`
+  /** What a comparison leaves out. */
+  ignored: string[]
+  /** Name that a person gave. */
+  name: string | null
+  /** Start of the stored draft. It can come from captured traffic. */
+  start: Untrusted<StartOutput>
+  /** Number of its versions. It grows when somebody sends it. */
+  versions: number
+}
+
 /** A piece of a value. Show it as plain text and never as markup. */
 export type TextPart =
   /** Text without hidden characters. */
@@ -1295,6 +1707,10 @@ export type Topic =
   | "rules"
   /** Running jobs. */
   | "jobs"
+  /** Saved transform chains. */
+  | "chains"
+  /** Requests in Replay, their drafts, versions and groups. */
+  | "replay"
 
 /** How many exchanges match. */
 export interface Total {
@@ -1314,6 +1730,8 @@ export interface TransformOutput {
   group: string
   /** Transform that undoes this one. */
   inverse: string | null
+  /** Whether the result is one reading of several. */
+  is_guess: boolean
   /** Why it is only for analyzing existing systems. */
   legacy: string | null
   /** Whether the exact input can be lost. */
@@ -1367,6 +1785,42 @@ export interface Unusable {
   next: string | null
   /** Why. */
   reason: string
+}
+
+/** A variable in the message. */
+export interface UsedVariable {
+  /** Where the value comes from, or why there is none. */
+  source: string
+  /** Whether it can be used. */
+  state: VariableState
+  /** The text between the braces. */
+  text: string
+}
+
+/** Whether a variable can be used. */
+export type VariableState =
+  | "ready"
+  /** It has no value. */
+  | "missing"
+  /** It is not written correctly, or its value cannot be transformed. */
+  | "broken"
+
+/** One version. */
+export interface VersionOutput {
+  /** When it was saved. */
+  saved_at: Timestamp
+  /** Number of steps in it. */
+  steps: number
+  /** Number, counted from one. */
+  version: number
+}
+
+/** The parts of a version that captured traffic or a target can influence. */
+export interface VersionTraffic {
+  /** Parts that differ from the version before. */
+  changes: Change[]
+  /** Requests in order. The last one that was sent holds the answer. */
+  hops: Hop[]
 }
 
 /** Where a confirmation stands. */
@@ -1587,6 +2041,67 @@ export interface CaptureStopOutput {
   proxy: ProxyOutput | null
   /** What applies to this project, also at the next start. Null when it cannot be read. */
   settings: CaptureSettings | null
+}
+
+/** Names one version. */
+export interface ChainGetInput {
+  /** The chain. */
+  id: `chn_${string}`
+  /** The version. */
+  version: number
+}
+
+/** One version with its steps. */
+export interface ChainGetOutput {
+  /** The chain. */
+  id: `chn_${string}`
+  /** Name that was given with this version. */
+  name: string
+  /** Steps in order. A transform may be missing in this release. */
+  steps: SavedStep[]
+  /** The version. */
+  version: number
+}
+
+/** Input of a command that needs none. */
+export type ChainListInput = Record<string, never>
+
+/** Every saved chain. */
+export interface ChainListOutput {
+  /** Chains, the one that was saved last first. */
+  chains: ChainOutput[]
+}
+
+/** Input of a save. */
+export interface ChainSaveInput {
+  /** The latest version when the change began. Left out for a new chain. */
+  after?: number | null
+  /** The chain that gets another version. Left out for a new chain. */
+  id?: `chn_${string}` | null
+  /** Name, 1 to 100 characters. */
+  name: string
+  /** Steps in order. */
+  steps: SavedStep[]
+}
+
+/** What was saved. */
+export interface ChainSaveOutput {
+  /** The chain. */
+  id: `chn_${string}`
+  /** The new version. */
+  version: number
+}
+
+/** Names a chain. */
+export interface ChainVersionsInput {
+  /** The chain. */
+  id: `chn_${string}`
+}
+
+/** Versions of a chain. */
+export interface ChainVersionsOutput {
+  /** Versions, the latest first. */
+  versions: VersionOutput[]
 }
 
 /** Input of a command that needs none. */
@@ -2115,6 +2630,334 @@ export interface QueryCompleteOutput {
   suggestions: CompletionOutput[]
 }
 
+/** A name for a branch. */
+export interface ReplayBranchNameInput {
+  /** The branch. */
+  id: `rbr_${string}`
+  /** Name of 1 to 100 characters. No other branch of the request may have it. */
+  name: string
+}
+
+/** One branch. */
+export interface ReplayBranchNameOutput {
+  /** The branch. */
+  branch: BranchOutput
+}
+
+/** Input of a check. */
+export interface ReplayCheckInput {
+  /** The draft. */
+  draft: Draft
+}
+
+/** Result of a check. */
+export interface ReplayCheckOutput {
+  /** What would be sent. The request can come from captured traffic. */
+  check: Untrusted<CheckedDraft>
+}
+
+/** Names a request. */
+export interface ReplayDraftGetInput {
+  /** The request. */
+  id: `rtb_${string}`
+}
+
+/** A stored draft. */
+export interface ReplayDraftGetOutput {
+  /** The version that it continues. */
+  base: `rvr_${string}` | null
+  /** The draft. It can come from captured traffic. */
+  draft: Untrusted<Draft>
+  /** Grows with every change. A save names the one that it follows. */
+  revision: number
+}
+
+/** Input of a save. */
+export interface ReplayDraftSaveInput {
+  /** The revision that it follows. */
+  after: number
+  /** The version that it continues. */
+  base?: `rvr_${string}` | null
+  /** The draft. */
+  draft: Draft
+  /** The request. */
+  tab: `rtb_${string}`
+}
+
+/** What was saved. */
+export interface ReplayDraftSaveOutput {
+  /** The new revision. */
+  revision: number
+  /** The request with its new start. */
+  tab: TabOutput
+}
+
+/** Changes of a group. What is left out stays. */
+export interface ReplayGroupChangeInput {
+  /** New color. */
+  color?: Color | null
+  /** The group. */
+  id: `rgr_${string}`
+  /** New name, 1 to 100 characters. */
+  name?: string | null
+}
+
+/** One group. */
+export interface ReplayGroupChangeOutput {
+  /** The group. */
+  group: GroupOutput
+}
+
+/** Which stored drafts to send, and how. */
+export interface ReplayGroupCheckInput {
+  /** How they follow each other. */
+  order: GroupOrder
+  /** Requests in order, at most 100. */
+  tabs: `rtb_${string}`[]
+}
+
+/** What a group send would do. */
+export interface ReplayGroupCheckOutput {
+  /** One entry for each request, in order. */
+  items: Untrusted<ItemCheck[]>
+  /** Requests when every redirect that may be followed is followed. */
+  most_requests: number
+  /** Requests without redirects. */
+  requests: number
+}
+
+/** A new group. */
+export interface ReplayGroupCreateInput {
+  /** Color. */
+  color?: Color | null
+  /** Name, 1 to 100 characters. */
+  name: string
+}
+
+/** One group. */
+export interface ReplayGroupCreateOutput {
+  /** The group. */
+  group: GroupOutput
+}
+
+/** Names a group. */
+export interface ReplayGroupRemoveInput {
+  /** The group. */
+  id: `rgr_${string}`
+}
+
+/** Every open request. */
+export interface ReplayGroupRemoveOutput {
+  /** The request that was open last. */
+  active: `rtb_${string}` | null
+  /** Groups in the order in which they were made. */
+  groups: GroupOutput[]
+  /** What can be sent. */
+  limits: ReplayLimits
+  /** Requests in order. */
+  tabs: TabOutput[]
+}
+
+/** Which stored drafts to send, and how. */
+export interface ReplayGroupSendInput {
+  /** How they follow each other. */
+  order: GroupOrder
+  /** Requests in order, at most 100. */
+  tabs: `rtb_${string}`[]
+}
+
+/** Results of a group send. */
+export interface ReplayGroupSendOutput {
+  /** One entry for each request, in the order of the plan. */
+  results: ItemResult[]
+}
+
+/** Input of a command that needs none. */
+export type ReplayListInput = Record<string, never>
+
+/** Every open request. */
+export interface ReplayListOutput {
+  /** The request that was open last. */
+  active: `rtb_${string}` | null
+  /** Groups in the order in which they were made. */
+  groups: GroupOutput[]
+  /** What can be sent. */
+  limits: ReplayLimits
+  /** Requests in order. */
+  tabs: TabOutput[]
+}
+
+/** Input of a send. */
+export interface ReplaySendInput {
+  /** What to send. */
+  draft: Draft
+  /** The version that it follows. When that one has a successor, a new branch begins. */
+  parent?: `rvr_${string}` | null
+  /** The request that gets a new version. */
+  tab: `rtb_${string}`
+}
+
+/** What became of a send. */
+export interface ReplaySendOutput {
+  /** Its branch. */
+  branch: BranchOutput
+  /** The new version. */
+  version: ReplayVersionOutput
+}
+
+/** The request that is open. */
+export interface ReplayTabActivateInput {
+  /** The request, or null for none. */
+  id?: `rtb_${string}` | null
+}
+
+/** The request that is open now. */
+export interface ReplayTabActivateOutput {
+  /** The request, or null for none. */
+  active: `rtb_${string}` | null
+}
+
+/** Changes of a request in the list. What is left out stays. */
+export interface ReplayTabChangeInput {
+  /** New color. */
+  color?: Color | null
+  /** The request. */
+  id: `rtb_${string}`
+  /** Fields that a comparison leaves out, at most 200. */
+  ignored?: string[] | null
+  /** New name of 1 to 100 characters. An empty one takes the name away. */
+  name?: string | null
+}
+
+/** One request. */
+export interface ReplayTabChangeOutput {
+  /** The request. */
+  tab: TabOutput
+}
+
+/** Names a request. */
+export interface ReplayTabCloseInput {
+  /** The request. */
+  id: `rtb_${string}`
+}
+
+/** Every open request. */
+export interface ReplayTabCloseOutput {
+  /** The request that was open last. */
+  active: `rtb_${string}` | null
+  /** Groups in the order in which they were made. */
+  groups: GroupOutput[]
+  /** What can be sent. */
+  limits: ReplayLimits
+  /** Requests in order. */
+  tabs: TabOutput[]
+}
+
+/** Input of a new request. */
+export interface ReplayTabCreateInput {
+  /** Group that it belongs to. */
+  group?: `rgr_${string}` | null
+  /** Where it comes from. */
+  origin: Origin
+}
+
+/** One request. */
+export interface ReplayTabCreateOutput {
+  /** The request. */
+  tab: TabOutput
+}
+
+/** A new place for a request. */
+export interface ReplayTabMoveInput {
+  /** The request that it stands before, or null for the end. */
+  before?: `rtb_${string}` | null
+  /** Its group from now on, or null for none. */
+  group?: `rgr_${string}` | null
+  /** The request. */
+  id: `rtb_${string}`
+}
+
+/** Every open request. */
+export interface ReplayTabMoveOutput {
+  /** The request that was open last. */
+  active: `rtb_${string}` | null
+  /** Groups in the order in which they were made. */
+  groups: GroupOutput[]
+  /** What can be sent. */
+  limits: ReplayLimits
+  /** Requests in order. */
+  tabs: TabOutput[]
+}
+
+/** Names a request. */
+export interface ReplayTabReopenInput {
+  /** The request. */
+  id: `rtb_${string}`
+}
+
+/** Every open request. */
+export interface ReplayTabReopenOutput {
+  /** The request that was open last. */
+  active: `rtb_${string}` | null
+  /** Groups in the order in which they were made. */
+  groups: GroupOutput[]
+  /** What can be sent. */
+  limits: ReplayLimits
+  /** Requests in order. */
+  tabs: TabOutput[]
+}
+
+/** Input of a command that needs none. */
+export type ReplayVariablesInput = Record<string, never>
+
+/** Every variable. */
+export interface ReplayVariablesOutput {
+  /** Variables. All of them are generated for each send. */
+  variables: KnownVariable[]
+}
+
+/** Names a version. */
+export interface ReplayVersionGetInput {
+  /** The version. */
+  id: `rvr_${string}`
+}
+
+/** What was written for a version. */
+export interface ReplayVersionGetOutput {
+  /** The draft, with its variables as variables. */
+  draft: Untrusted<Draft>
+}
+
+/** A name for a version. */
+export interface ReplayVersionNameInput {
+  /** The version. */
+  id: `rvr_${string}`
+  /** Name of 1 to 100 characters, or null for none. */
+  name?: string | null
+}
+
+/** One version. */
+export interface ReplayVersionNameOutput {
+  /** The version. */
+  version: ReplayVersionOutput
+}
+
+/** Input of a list of versions. */
+export interface ReplayVersionsInput {
+  /** Where the last page ended. */
+  cursor?: string | null
+  /** The request. */
+  tab: `rtb_${string}`
+}
+
+/** One page of versions. */
+export interface ReplayVersionsOutput {
+  /** Every branch of the request. */
+  branches: BranchOutput[]
+  /** Versions in the order of sending. */
+  versions: ReplayVersionOutput[]
+}
+
 /** Input of a command that needs none. */
 export type RuleEndAllAllowedInput = Record<string, never>
 
@@ -2427,19 +3270,65 @@ export interface TrafficStopOutput {
   stopped: boolean
 }
 
+/** One piece of an input. */
+export interface TransformHoldInput {
+  /** Size of all pieces before this one. */
+  at: number
+  /** What the first piece returned. Left out for the first piece. */
+  held?: number | null
+  /** The piece, at most 1 MiB. */
+  piece: Content
+}
+
+/** An input that is held for ten minutes after its last use. */
+export interface TransformHoldOutput {
+  /** Name of the input for `transform.run`. */
+  held: number
+  /** Size of all pieces together. */
+  size: number
+}
+
 /** Input of a command that needs none. */
 export type TransformListInput = Record<string, never>
 
 /** Every transform. */
 export interface TransformListOutput {
+  /** Whether `transform.run` accepts keys from a person. */
+  keys: boolean
+  /** Largest input of a run in bytes. */
+  max_input: number
+  /** Most steps of a run. */
+  max_steps: number
   /** Transforms in order of name. */
   transforms: TransformOutput[]
+}
+
+/** Input of a read. */
+export interface TransformReadInput {
+  /** Number of bytes, at most 1 MiB. */
+  length: number
+  /** First byte. */
+  offset: number
+  /** Name of the run. */
+  run: number
+  /** Step, counted from zero. */
+  step: number
+}
+
+/** A range of an output. */
+export interface TransformReadOutput {
+  /** The range. It is shorter than asked for at the end of the output. */
+  output: Untrusted<Bytes>
+  /** Size of the whole output. */
+  size: number
 }
 
 /** Input of a run. */
 export interface TransformRunInput {
   /** What to start with. */
-  input: Content
+  input: RunSource
+  /** Keys for this run. Only a person can give them, and they are never stored. */
+  keys?: KeyInput[]
   /** Steps in order. Each works on the output of the one before. */
   steps: StepInput[]
 }
@@ -2448,6 +3337,8 @@ export interface TransformRunInput {
 export interface TransformRunOutput {
   /** The step that failed. Later ones did not run. */
   failure: Failure | null
+  /** Name of the run for `transform.read`. Missing when its outputs are too large to be held. */
+  run: number | null
   /** Output of each step that finished. */
   steps: StepOutput[]
 }
@@ -2552,6 +3443,10 @@ export interface Commands {
   "capture.start": { input: CaptureStartInput; output: CaptureStartOutput }
   "capture.status": { input: CaptureStatusInput; output: CaptureStatusOutput }
   "capture.stop": { input: CaptureStopInput; output: CaptureStopOutput }
+  "chain.get": { input: ChainGetInput; output: ChainGetOutput }
+  "chain.list": { input: ChainListInput; output: ChainListOutput }
+  "chain.save": { input: ChainSaveInput; output: ChainSaveOutput }
+  "chain.versions": { input: ChainVersionsInput; output: ChainVersionsOutput }
   "data.find": { input: DataFindInput; output: DataFindOutput }
   "data.remove": { input: DataRemoveInput; output: DataRemoveOutput }
   "engine.quit": { input: EngineQuitInput; output: EngineQuitOutput }
@@ -2610,6 +3505,78 @@ export interface Commands {
   }
   "query.check": { input: QueryCheckInput; output: QueryCheckOutput }
   "query.complete": { input: QueryCompleteInput; output: QueryCompleteOutput }
+  "replay.branch_name": {
+    input: ReplayBranchNameInput
+    output: ReplayBranchNameOutput
+  }
+  "replay.check": { input: ReplayCheckInput; output: ReplayCheckOutput }
+  "replay.draft_get": {
+    input: ReplayDraftGetInput
+    output: ReplayDraftGetOutput
+  }
+  "replay.draft_save": {
+    input: ReplayDraftSaveInput
+    output: ReplayDraftSaveOutput
+  }
+  "replay.group_change": {
+    input: ReplayGroupChangeInput
+    output: ReplayGroupChangeOutput
+  }
+  "replay.group_check": {
+    input: ReplayGroupCheckInput
+    output: ReplayGroupCheckOutput
+  }
+  "replay.group_create": {
+    input: ReplayGroupCreateInput
+    output: ReplayGroupCreateOutput
+  }
+  "replay.group_remove": {
+    input: ReplayGroupRemoveInput
+    output: ReplayGroupRemoveOutput
+  }
+  "replay.group_send": {
+    input: ReplayGroupSendInput
+    output: ReplayGroupSendOutput
+  }
+  "replay.list": { input: ReplayListInput; output: ReplayListOutput }
+  "replay.send": { input: ReplaySendInput; output: ReplaySendOutput }
+  "replay.tab_activate": {
+    input: ReplayTabActivateInput
+    output: ReplayTabActivateOutput
+  }
+  "replay.tab_change": {
+    input: ReplayTabChangeInput
+    output: ReplayTabChangeOutput
+  }
+  "replay.tab_close": {
+    input: ReplayTabCloseInput
+    output: ReplayTabCloseOutput
+  }
+  "replay.tab_create": {
+    input: ReplayTabCreateInput
+    output: ReplayTabCreateOutput
+  }
+  "replay.tab_move": { input: ReplayTabMoveInput; output: ReplayTabMoveOutput }
+  "replay.tab_reopen": {
+    input: ReplayTabReopenInput
+    output: ReplayTabReopenOutput
+  }
+  "replay.variables": {
+    input: ReplayVariablesInput
+    output: ReplayVariablesOutput
+  }
+  "replay.version_get": {
+    input: ReplayVersionGetInput
+    output: ReplayVersionGetOutput
+  }
+  "replay.version_name": {
+    input: ReplayVersionNameInput
+    output: ReplayVersionNameOutput
+  }
+  "replay.versions": {
+    input: ReplayVersionsInput
+    output: ReplayVersionsOutput
+  }
   "rule.end_all_allowed": {
     input: RuleEndAllAllowedInput
     output: RuleEndAllAllowedOutput
@@ -2651,7 +3618,9 @@ export interface Commands {
   "traffic.resume": { input: TrafficResumeInput; output: TrafficResumeOutput }
   "traffic.search": { input: TrafficSearchInput; output: TrafficSearchOutput }
   "traffic.stop": { input: TrafficStopInput; output: TrafficStopOutput }
+  "transform.hold": { input: TransformHoldInput; output: TransformHoldOutput }
   "transform.list": { input: TransformListInput; output: TransformListOutput }
+  "transform.read": { input: TransformReadInput; output: TransformReadOutput }
   "transform.run": { input: TransformRunInput; output: TransformRunOutput }
   "transform.suggest": {
     input: TransformSuggestInput

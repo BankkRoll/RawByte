@@ -21,8 +21,11 @@ use tokio::{runtime::Handle, task::block_in_place};
 
 mod capture;
 mod data;
+mod decoder;
 mod import;
 mod inspect;
+mod replay;
+mod server;
 
 use super::{Place, catalog, catalog_of, prelude::NoInput};
 use crate::{
@@ -272,6 +275,13 @@ fn state_of(engine: &Arc<Engine>) -> Value {
         }))
         .unwrap()
     });
+    let chains = open.as_ref().map(|open| {
+        let found = wait(open.storage.read(rawbyte_store::Reader::chains)).unwrap();
+        let known = found
+            .into_iter()
+            .map(|chain| json!([chain.id, chain.name, chain.latest.version]));
+        known.collect::<Vec<_>>()
+    });
     let settings = open
         .as_ref()
         .map(|open| serde_json::to_value(engine.settings.load(open.id()).unwrap()).unwrap());
@@ -285,6 +295,7 @@ fn state_of(engine: &Arc<Engine>) -> Value {
         "secrets": engine.keychain.names().unwrap().len(),
         "deleted": list(true),
         "marks": marks,
+        "chains": chains,
         "to_import": engine.current().map(|open| open.to_import.lock().unwrap().len()),
         "settings": settings,
         "capture": engine.current().map(|open| capture::state_of(engine, open.id())),
@@ -660,6 +671,21 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
         .await
         .unwrap();
 
+    let author = Actor::User;
+    let chain = engine
+        .current()
+        .unwrap()
+        .storage
+        .write(move |project, _| project.save_chain(None, None, "Old", "[]", 0, &author))
+        .await
+        .unwrap()
+        .0;
+
+    let server = Arc::new(server::Server::start().await);
+    replay::allow(&world, &["127.0.0.1"]);
+    let old = replay::Old::make(&world, &server).await;
+    let draft = replay::draft(&server, "GET /new HTTP/1.1\r\n\r\n");
+
     let held = if is_here(Place::Project) {
         Some(Arc::new(std::sync::Mutex::new(
             capture::Held::new(&world).await,
@@ -677,9 +703,14 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
     let observe = {
         let world = Arc::clone(&world);
         move || {
-            let world = Arc::clone(&world);
             let _ = &held;
-            block_in_place(move || state_of(&world.engine))
+            let (world, server) = (Arc::clone(&world), Arc::clone(&server));
+            block_in_place(move || {
+                let mut state = state_of(&world.engine);
+                state["replay"] = replay::state(&world);
+                state["received"] = json!(server.received());
+                state
+            })
         }
     };
     let case = |command, input| Case::new(command, input, observe.clone());
@@ -839,7 +870,77 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
             "transform.run",
             json!({ "input": content, "steps": [{ "transform": "base64_decode" }] }),
         ),
+        case("transform.hold", json!({ "at": 0, "piece": content })),
+        case(
+            "transform.read",
+            json!({ "run": 1, "step": 0, "offset": 0, "length": 2 }),
+        )
+        .after(
+            "transform.run",
+            json!({ "input": content, "steps": [{ "transform": "hex_encode" }] }),
+        ),
         case("transform.suggest", json!({ "input": content })),
+        case("chain.list", json!({})),
+        case("chain.versions", json!({ "id": chain })),
+        case("chain.get", json!({ "id": chain, "version": 1 })),
+        case(
+            "chain.save",
+            json!({ "name": "New", "steps": [{ "transform": "url", "params": {}, "on": true }] }),
+        ),
+        case("replay.list", json!({})),
+        case(
+            "replay.tab_create",
+            json!({ "origin": { "kind": "exchange", "id": exchange }, "group": old.group }),
+        ),
+        case(
+            "replay.tab_change",
+            json!({ "id": old.tab, "name": "Named" }),
+        ),
+        case(
+            "replay.tab_move",
+            json!({ "id": old.tab, "group": old.group, "before": null }),
+        ),
+        case("replay.tab_close", json!({ "id": old.tab })),
+        case("replay.tab_reopen", json!({ "id": old.closed })),
+        case("replay.tab_activate", json!({ "id": old.tab })),
+        case(
+            "replay.group_create",
+            json!({ "name": "Second", "color": "red" }),
+        ),
+        case(
+            "replay.group_change",
+            json!({ "id": old.group, "name": "Other" }),
+        ),
+        case("replay.group_remove", json!({ "id": old.group })),
+        case("replay.draft_get", json!({ "id": old.tab })),
+        case(
+            "replay.draft_save",
+            json!({ "tab": old.tab, "draft": draft, "base": null, "after": old.revision }),
+        ),
+        case("replay.check", json!({ "draft": draft })),
+        case("replay.variables", json!({})),
+        case("replay.versions", json!({ "tab": old.tab })),
+        case("replay.version_get", json!({ "id": old.version })),
+        case(
+            "replay.version_name",
+            json!({ "id": old.version, "name": "Named" }),
+        ),
+        case(
+            "replay.branch_name",
+            json!({ "id": old.branch, "name": "Named" }),
+        ),
+        case(
+            "replay.send",
+            json!({ "tab": old.tab, "draft": draft, "parent": old.version }),
+        ),
+        case(
+            "replay.group_check",
+            json!({ "tabs": [old.tab], "order": "sequence" }),
+        ),
+        case(
+            "replay.group_send",
+            json!({ "tabs": [old.tab], "order": "sequence" }),
+        ),
     ];
     // The installation is where a call without a project runs.
     let (project, cases) = if is_here(Place::Installation) {

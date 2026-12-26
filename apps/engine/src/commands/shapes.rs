@@ -1,15 +1,15 @@
 //! Output shapes that several commands share.
 
 use data_encoding::BASE64;
-use rawbyte_core::{Timestamp, Untrusted, id::ExchangeId};
+use rawbyte_core::{CommandError, ErrorCode, Timestamp, Untrusted, id::ExchangeId};
 use rawbyte_store::{Exchange, RecordedActor};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::record::RecordState;
 
 /// How bytes are written as text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Encoding {
     /// The text is the exact content.
@@ -19,12 +19,25 @@ pub(crate) enum Encoding {
 }
 
 /// Exact bytes in a form that JSON can carry.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Bytes {
     /// How to read `text`.
     encoding: Encoding,
     /// The content.
     text: String,
+}
+
+impl Bytes {
+    /// The bytes themselves.
+    pub(crate) fn decode(&self) -> Result<Vec<u8>, CommandError> {
+        match self.encoding {
+            Encoding::Text => Ok(self.text.clone().into_bytes()),
+            Encoding::Base64 => BASE64.decode(self.text.as_bytes()).map_err(|_| {
+                CommandError::before_send(ErrorCode::InvalidInput, "The content is not Base64.")
+            }),
+        }
+    }
 }
 
 impl From<&[u8]> for Bytes {

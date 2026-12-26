@@ -27,7 +27,7 @@ use crate::{
     Fingerprint, IssueError, KeyStore, LeafName, OpenError,
     cache::Cache,
     certificate::{AuthorityCertificate, Leaf},
-    folder::Folder,
+    folder::{self, Folder},
     key::PrivateKey,
 };
 
@@ -72,6 +72,14 @@ impl Authority {
         log: &dyn AccessLog,
     ) -> Result<Self, OpenError> {
         Self::open_at(folder, keys, log, Timestamp::now(), PATIENCE)
+    }
+
+    /// The fingerprint of the certificate in this folder. It asks no keychain, so nobody has to
+    /// unlock one for it.
+    ///
+    /// SECURITY: use it to leave this authority out of those that a server may use.
+    pub fn fingerprint_in(folder: &Path) -> std::io::Result<Option<Fingerprint>> {
+        Ok(folder::current(folder)?.map(|der| Fingerprint::of(&der)))
     }
 
     /// Opens the authority of this install like [`Authority::open_or_create`], but creates

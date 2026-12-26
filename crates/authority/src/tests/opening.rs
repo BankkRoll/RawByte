@@ -65,6 +65,7 @@ fn looking_creates_nothing_and_finds_the_same_authority() {
     let folder = install.path().join("authority");
     let open = || Authority::open(&folder, &install.keys, &Quiet);
     assert!(open().unwrap().is_none());
+    assert!(Authority::fingerprint_in(&folder).unwrap().is_none());
     assert!(!folder.exists());
     install.keys.keychain.fail_with(Some(KeychainError::Locked));
     assert!(matches!(open(), Err(OpenError::KeyStore(_))));
@@ -72,6 +73,10 @@ fn looking_creates_nothing_and_finds_the_same_authority() {
     let created = Authority::open_or_create(&folder, &install.keys, &Quiet).unwrap();
     let found = open().unwrap().unwrap();
     assert_eq!(found.fingerprint(), created.fingerprint());
+    install.keys.keychain.fail_with(Some(KeychainError::Locked));
+    let known = Authority::fingerprint_in(&folder).unwrap();
+    assert_eq!(known, Some(created.fingerprint()));
+    install.keys.keychain.fail_with(None);
     // The key alone is no first use either.
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(matches!(open(), Err(OpenError::CertificateMissing)));

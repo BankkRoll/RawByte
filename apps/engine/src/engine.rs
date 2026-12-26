@@ -28,9 +28,11 @@ use crate::{
     capture::{Capture, CaptureFolder, Trusted},
     controls::Controls,
     isolated::Isolated,
+    kept::Kept,
     leftovers::Places,
     log::Log,
     record::{OpenProject, Slot},
+    replay::send::Replay,
     settings::{Confirmed, SettingsFolder},
     storage::StorageError,
 };
@@ -95,6 +97,8 @@ pub(crate) struct Engine {
     pub(crate) log: Arc<Log>,
     pub(crate) keychain: Arc<dyn Keychain>,
     pub(crate) isolated: Isolated,
+    pub(crate) kept: Kept,
+    pub(crate) replay: Replay,
     /// Held by every step that opens, closes, moves or renames a project or changes its scope, so
     /// two of them never overlap.
     pub(crate) changing: tokio::sync::Mutex<()>,
@@ -145,6 +149,12 @@ impl Engine {
         let shared = Shared::default();
         // Nobody can answer before the app has connected.
         shared.set_attended(false);
+        let trusted: Arc<dyn Trusted> = trusted.into();
+        let replay = Replay::new(
+            controls.gate(),
+            folders.leftovers().authority,
+            Arc::clone(&trusted),
+        );
         Self {
             controls,
             shared,
@@ -158,6 +168,8 @@ impl Engine {
             log,
             keychain,
             isolated,
+            kept: Kept::default(),
+            replay,
             changing: tokio::sync::Mutex::new(()),
             quit: CancellationToken::new(),
             events: broadcast::channel(EVENTS).0,
@@ -190,6 +202,10 @@ impl Engine {
                 self.keep_rules().await;
             }
         }
+    }
+
+    pub(crate) async fn clear_old_bytes(self: Arc<Self>) {
+        self.kept.expire().await;
     }
 
     async fn keep_rules(self: &Arc<Self>) {
@@ -407,6 +423,8 @@ impl Engine {
             self.log.write("the allowed rules were not kept", &error);
         }
         self.shared.history.close_project(id);
+        self.kept.close_project(id);
+        self.replay.client().close_idle();
         self.set_current(None);
         open.storage
             .close()

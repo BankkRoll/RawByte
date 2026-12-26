@@ -11,6 +11,7 @@
 mod activity;
 mod approval;
 mod capture;
+mod chain;
 mod data;
 mod engine;
 mod import;
@@ -19,9 +20,10 @@ mod intercept;
 mod job;
 mod project;
 mod query;
+mod replay;
 mod sandbox;
 mod scope;
-mod shapes;
+pub(crate) mod shapes;
 mod stream;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -108,7 +110,9 @@ fn catalog_of(
     is_wanted: fn(Place) -> bool,
 ) -> Result<Catalog, RegistryError> {
     use Place::{Either, Installation, Project};
-    use Topic::{Approvals, Capture, Engine as Status, Jobs, Projects, Rules, Scope, Traffic};
+    use Topic::{
+        Approvals, Capture, Chains, Engine as Status, Jobs, Projects, Rules, Scope, Traffic,
+    };
 
     use crate::engine::Step;
 
@@ -176,25 +180,7 @@ fn catalog_of(
     list.add(import::Add(with()), Project, &[])?;
     list.add(import::Run(with()), Project, &[Traffic])?;
 
-    list.add(capture::Status(with()), Project, &[])?;
-    list.add(capture::Start(with()), Project, &[Capture])?;
-    list.add(capture::Stop(with()), Project, &[Capture, Traffic])?;
-    list.add(capture::Set(with()), Project, &[Capture])?;
-    list.add(capture::ShowAuthority(with()), Either, &[])?;
-    list.add(capture::ReplaceAuthority(with()), Either, &[Capture])?;
-    list.add(intercept::Set(with()), Project, &[Capture])?;
-    list.add(intercept::List(with()), Project, &[])?;
-    list.add(intercept::Get(with()), Project, &[])?;
-    for drops in [false, true] {
-        let command = intercept::Release {
-            engine: with(),
-            drops,
-        };
-        list.add(command, Project, &[Capture])?;
-    }
-    list.add(intercept::Edit(with()), Project, &[Capture])?;
-    list.add(intercept::Answer(with()), Project, &[Capture])?;
-    list.add(intercept::Propose(with()), Project, &[Capture])?;
+    add_capture(&mut list, engine)?;
 
     list.add(activity::Search(with()), Either, &[])?;
     list.add(approval::List(with()), Either, &[])?;
@@ -216,9 +202,80 @@ fn catalog_of(
     list.add(query::Check, Either, &[])?;
     list.add(query::Complete, Either, &[])?;
     list.add(transform::List::default(), Either, &[])?;
-    list.add(transform::Run::default(), Either, &[])?;
+    list.add(transform::Hold(with()), Either, &[])?;
+    list.add(transform::Run::new(with()), Either, &[])?;
+    list.add(transform::Read(with()), Either, &[])?;
     list.add(transform::Suggest, Either, &[])?;
+    list.add(chain::List(with()), Project, &[])?;
+    list.add(chain::Versions(with()), Project, &[])?;
+    list.add(chain::Get(with()), Project, &[])?;
+    list.add(chain::Save::new(with()), Project, &[Chains])?;
+    add_replay(&mut list, engine)?;
     Ok(list.catalog)
+}
+
+/// The proxy, and what waits in it for a decision.
+fn add_capture(list: &mut Builder, engine: &Arc<Engine>) -> Result<(), RegistryError> {
+    use Place::{Either, Project};
+    use Topic::{Capture, Traffic};
+
+    let with = || Arc::clone(engine);
+    list.add(capture::Status(with()), Project, &[])?;
+    list.add(capture::Start(with()), Project, &[Capture])?;
+    list.add(capture::Stop(with()), Project, &[Capture, Traffic])?;
+    list.add(capture::Set(with()), Project, &[Capture])?;
+    list.add(capture::ShowAuthority(with()), Either, &[])?;
+    list.add(capture::ReplaceAuthority(with()), Either, &[Capture])?;
+    list.add(intercept::Set(with()), Project, &[Capture])?;
+    list.add(intercept::List(with()), Project, &[])?;
+    list.add(intercept::Get(with()), Project, &[])?;
+    for drops in [false, true] {
+        let command = intercept::Release {
+            engine: with(),
+            drops,
+        };
+        list.add(command, Project, &[Capture])?;
+    }
+    list.add(intercept::Edit(with()), Project, &[Capture])?;
+    list.add(intercept::Answer(with()), Project, &[Capture])?;
+    list.add(intercept::Propose(with()), Project, &[Capture])?;
+    Ok(())
+}
+
+fn add_replay(list: &mut Builder, engine: &Arc<Engine>) -> Result<(), RegistryError> {
+    use Place::{Either, Project};
+    use Topic::{Replay, Traffic};
+
+    let with = || Arc::clone(engine);
+    list.add(replay::tabs::List(with()), Project, &[])?;
+    list.add(replay::tabs::Create(with()), Project, &[Replay])?;
+    list.add(replay::tabs::Change(with()), Project, &[Replay])?;
+    list.add(replay::tabs::Move(with()), Project, &[Replay])?;
+    for reopens in [false, true] {
+        let command = replay::tabs::Close {
+            engine: with(),
+            reopens,
+        };
+        list.add(command, Project, &[Replay])?;
+    }
+    // Every window opens its own request, so the others need not read the list again.
+    list.add(replay::tabs::Activate(with()), Project, &[])?;
+    list.add(replay::tabs::CreateGroup(with()), Project, &[Replay])?;
+    list.add(replay::tabs::ChangeGroup(with()), Project, &[Replay])?;
+    list.add(replay::tabs::RemoveGroup(with()), Project, &[Replay])?;
+    list.add(replay::drafts::Get(with()), Project, &[])?;
+    list.add(replay::drafts::Save(with()), Project, &[Replay])?;
+    list.add(replay::drafts::Check(with()), Project, &[])?;
+    list.add(replay::drafts::Variables, Either, &[])?;
+    list.add(replay::versions::List(with()), Project, &[])?;
+    list.add(replay::versions::Get(with()), Project, &[])?;
+    list.add(replay::versions::Name(with()), Project, &[Replay])?;
+    list.add(replay::versions::NameBranch(with()), Project, &[Replay])?;
+    let sending = &[Replay, Traffic];
+    list.add(replay::sending::Send(with()), Project, sending)?;
+    list.add(replay::sending::CheckGroup(with()), Project, &[])?;
+    list.add(replay::sending::SendGroup(with()), Project, sending)?;
+    Ok(())
 }
 
 /// Imports that every command needs.

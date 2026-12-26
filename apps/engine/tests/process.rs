@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod capture;
+#[cfg(test)]
 mod isolated;
 #[cfg(test)]
 mod support;
@@ -1364,22 +1365,25 @@ async fn the_interface_can_stop_a_call_by_its_ticket() {
     let home = Home::new();
     let (engine, _notices) = supervise(&Handle::current(), &home);
     ready(&engine).await;
-    let wait = |ticket| {
+    let run = |command: &str, ticket| {
         let engine = engine.clone();
         let request = Request {
-            command: "engine.status".into(),
+            command: command.into(),
             input: RawValue::from_string("{}".into()).unwrap(),
             project: None,
             operation: None,
-            ticket: Some(ticket),
+            ticket,
         };
         async move { engine.call(request).await }
     };
+    // It waits for a person, so it ends only when it is stopped.
+    let wait = |ticket| run("traffic.resume", ticket);
+    run("traffic.stop", None).await.unwrap();
     // Nothing runs with this ticket, so nothing happens, also not to a later call.
     engine.cancel(7);
-    wait(7).await.unwrap();
-    let mut first = std::pin::pin!(wait(8));
-    let mut second = std::pin::pin!(wait(8));
+    run("engine.status", Some(7)).await.unwrap();
+    let mut first = std::pin::pin!(wait(Some(8)));
+    let mut second = std::pin::pin!(wait(Some(8)));
     // Both are registered on their first poll. The later one owns the ticket.
     std::future::poll_fn(|context| {
         assert!(first.as_mut().poll(context).is_pending());
@@ -1390,8 +1394,10 @@ async fn the_interface_can_stop_a_call_by_its_ticket() {
     engine.cancel(8);
     let error = second.await.unwrap_err();
     assert_eq!(error.code, ErrorCode::Cancelled);
-    first.await.unwrap();
-    wait(8).await.unwrap();
+    engine.cancel(8);
+    let still_waits = timeout(Duration::from_millis(300), &mut first).await;
+    assert!(still_waits.is_err(), "a ticket that is gone stopped a call");
+    run("engine.status", Some(8)).await.unwrap();
     engine.quit().await.unwrap();
 }
 
