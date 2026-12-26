@@ -32,6 +32,18 @@ const ALLOWED: &[(&str, &str)] = &[
         "the proxy listens here, on 127.0.0.1 or ::1 and on nothing else",
     ),
     (
+        "crates/sandbox/src/helper/check.rs",
+        "before a tool runs, it tries to leave the sandbox and has to be refused",
+    ),
+    (
+        "crates/sandbox/src/helper/forward.rs",
+        "listens on the loopback of the sandbox and passes everything to the engine",
+    ),
+    (
+        "crates/sandbox/tests/probe/network.rs",
+        "the escape tests try each way out with it, and it is never shipped",
+    ),
+    (
         "labs/support/src/listen.rs",
         "the labs listen here, on loopback unless a flag with a warning allows more",
     ),

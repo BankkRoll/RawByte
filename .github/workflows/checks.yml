@@ -121,6 +121,14 @@ jobs:
           app: "true"
           cache-key: app-${{ matrix.system }}
 
+      # Ubuntu 24.04 and later refuse user namespaces to programs without an AppArmor profile, and
+      # the sandbox starts nothing without them.
+      - name: Allow user namespaces for the sandbox tests
+        if: runner.os == 'Linux'
+        run: |
+          setting=kernel.apparmor_restrict_unprivileged_userns
+          if sysctl "$setting" > /dev/null 2>&1; then sudo sysctl -w "$setting=0"; fi
+
       - name: Test
         run: cargo xtask test rust
 

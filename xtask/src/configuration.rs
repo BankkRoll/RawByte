@@ -18,6 +18,8 @@ use crate::{
 const CLIPPY: &str = "clippy.toml";
 const CARGO: &str = ".cargo/config.toml";
 const ROOT: &str = "Cargo.toml";
+/// The only crate that may use unsafe code: no safe library offers the isolation of the systems.
+const UNSAFE_REVIEWED: &str = "crates/sandbox/Cargo.toml";
 
 /// Bans that must stay in `clippy.toml`.
 const BANNED_TYPES: &[&str] = &[
@@ -39,9 +41,10 @@ pub(crate) fn check() -> Result<(), Failure> {
     let mut problems = find_extra_files(&files);
     problems.extend(check_clippy(&read(CLIPPY)?));
     problems.extend(check_cargo_configuration(&read(CARGO)?));
-    problems.extend(check_workspace(&read(ROOT)?));
+    let root = read(ROOT)?;
+    problems.extend(check_workspace(&root));
     for name in files.iter().filter(|name| is_named(name, ROOT)) {
-        problems.extend(check_manifest(name, &read(name)?));
+        problems.extend(check_manifest(name, &read(name)?, &root));
     }
     let known: BTreeSet<&str> = files.iter().map(String::as_str).collect();
     problems.extend(check_members(&metadata()?, &known));
@@ -160,12 +163,33 @@ fn check_workspace(manifest: &Table) -> Vec<String> {
     problems
 }
 
-fn check_manifest(name: &str, manifest: &Table) -> Vec<String> {
+/// The shared lints with what a crate needs that calls the operating system directly.
+fn lints_for_unsafe(root: &Table) -> Option<Table> {
+    let mut lints = root.get("workspace")?.get("lints")?.as_table()?.clone();
+    for (group, lint) in [
+        ("rust", "unsafe_code"),
+        ("rust", "unsafe_op_in_unsafe_fn"),
+        ("clippy", "undocumented_unsafe_blocks"),
+    ] {
+        let group = lints.get_mut(group)?.as_table_mut()?;
+        group.insert(lint.to_owned(), Value::String("deny".to_owned()));
+    }
+    Some(lints)
+}
+
+fn check_manifest(name: &str, manifest: &Table, root: &Table) -> Vec<String> {
     let shared: Table = [("workspace".to_owned(), Value::Boolean(true))]
         .into_iter()
         .collect();
     let mut problems = Vec::new();
-    if manifest.contains_key("package")
+    if name == UNSAFE_REVIEWED {
+        let lints = manifest.get("lints").and_then(Value::as_table);
+        if lints.is_none() || lints != lints_for_unsafe(root).as_ref() {
+            problems.push(format!(
+                "{name} must repeat the shared lints, with only its three rules for unsafe code"
+            ));
+        }
+    } else if manifest.contains_key("package")
         && manifest.get("lints").and_then(Value::as_table) != Some(&shared)
     {
         problems.push(format!(
@@ -218,12 +242,16 @@ mod tests {
     use toml::Table;
 
     use super::{
-        check_cargo_configuration, check_clippy, check_manifest, check_members, check_workspace,
-        find_extra_files,
+        UNSAFE_REVIEWED, check_cargo_configuration, check_clippy, check_manifest, check_members,
+        check_workspace, find_extra_files,
     };
 
     fn parse(text: &str) -> Table {
         text.parse().expect("valid TOML")
+    }
+
+    fn root() -> Table {
+        parse(include_str!("../../Cargo.toml"))
     }
 
     #[test]
@@ -301,17 +329,34 @@ mod tests {
         let file = "crates/store/Cargo.toml";
         let package = "[package]\nname = \"x\"\n";
         let ok = format!("{package}[lints]\nworkspace = true\n");
-        assert!(check_manifest(file, &parse(&ok)).is_empty());
+        assert!(check_manifest(file, &parse(&ok), &root()).is_empty());
         for lints in [
             "",
             "[lints]\nworkspace = false",
             "[lints.clippy]\ndisallowed_types = \"allow\"",
         ] {
             let manifest = parse(&format!("{package}{lints}\n"));
-            assert_eq!(check_manifest(file, &manifest).len(), 1, "{lints}");
+            assert_eq!(check_manifest(file, &manifest, &root()).len(), 1, "{lints}");
         }
         let second = parse(&format!("{ok}[workspace]\n"));
-        assert_eq!(check_manifest(file, &second).len(), 1);
+        assert_eq!(check_manifest(file, &second, &root()).len(), 1);
+    }
+
+    #[test]
+    fn only_the_reviewed_crate_may_use_unsafe_code() {
+        let real = include_str!("../../crates/sandbox/Cargo.toml");
+        let check = |name, text: &str| check_manifest(name, &parse(text), &root()).len();
+        assert_eq!(check(UNSAFE_REVIEWED, real), 0);
+        assert_eq!(check("crates/store/Cargo.toml", real), 1);
+        for (from, to) in [
+            ("unsafe_code = \"deny\"", "unsafe_code = \"allow\""),
+            ("undocumented_unsafe_blocks = \"deny\"", ""),
+            ("disallowed_types = \"deny\"", ""),
+            ("unwrap_used = \"deny\"", "unwrap_used = \"warn\""),
+        ] {
+            assert!(real.contains(from), "{from}");
+            assert_eq!(check(UNSAFE_REVIEWED, &real.replace(from, to)), 1, "{to}");
+        }
     }
 
     #[test]

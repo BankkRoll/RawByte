@@ -66,6 +66,11 @@ const LAYERS: &[Layer] = &[
             "rawbyte-authority",
         ],
     },
+    // It must not know the gate: a run gets one way out from its caller, and nothing else.
+    Layer {
+        name: "rawbyte-sandbox",
+        may_use: &["rawbyte-secrets"],
+    },
     Layer {
         name: "rawbyte-protocol",
         may_use: &["rawbyte-core"],

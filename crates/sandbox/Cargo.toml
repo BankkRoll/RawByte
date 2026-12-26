@@ -1,0 +1,112 @@
+[package]
+name = "rawbyte-sandbox"
+description = "Runs one outside program without network, files or rights of its own, or does not run it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+autotests = false
+
+[[bin]]
+name = "rawbyte-sandbox-helper"
+path = "src/bin/helper.rs"
+test = false
+
+# Only for the escape tests, which start it inside and outside the sandbox. It is never shipped.
+[[bin]]
+name = "rawbyte-sandbox-probe"
+path = "tests/probe/main.rs"
+test = false
+
+[[test]]
+name = "escape"
+path = "tests/escape/main.rs"
+
+[dependencies]
+getrandom.workspace = true
+rawbyte-secrets.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_Dns",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Isolation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_Memory",
+  "Win32_System_Registry",
+  "Win32_System_Services",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+seccompiler.workspace = true
+
+[dev-dependencies]
+data-encoding.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+# The proxy contains C code. Without it, the tests can be built for Linux on any computer.
+[target.'cfg(not(target_env = "musl"))'.dev-dependencies]
+rawbyte-authority.workspace = true
+rawbyte-client.workspace = true
+rawbyte-core.workspace = true
+rawbyte-gate.workspace = true
+rawbyte-lab-support = { path = "../../labs/support" }
+rawbyte-proxy = { path = "../proxy" }
+tokio-util = { workspace = true, features = ["rt"] }
+
+# The shared table, except for `unsafe_code`: the interfaces of the operating systems need it.
+# Every module that uses it says so at its top, and each block states why it is sound.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+await_holding_lock = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+arithmetic_side_effects = "warn"
+assert_is_empty = "allow"
+missing_errors_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+undocumented_unsafe_blocks = "deny"
