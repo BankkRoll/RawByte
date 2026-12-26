@@ -1,8 +1,11 @@
+> [!WARNING]
+> **Rawbyte is in development and not ready for use.** Many of the features described here are not built yet, and there is no release to download. Expect things to change or break.
+
 # Rawbyte
 
 A free, open-source desktop workbench for authorized security testing. You and an AI agent work on the same traffic, with the same tools, inside the same scope. Nothing becomes a finding until it is reproduced.
 
-[Download](https://github.com/BankkRoll/RawByte/releases/latest) | [Documentation](https://bankkroll.github.io/RawByte/docs/) | [Website](https://bankkroll.github.io/RawByte/)
+[Download](https://github.com/BankkRoll/RawByte/releases) | [Documentation](https://bankkroll.github.io/RawByte/docs/) | [Website](https://bankkroll.github.io/RawByte/)
 
 ## Use it only with permission
 
