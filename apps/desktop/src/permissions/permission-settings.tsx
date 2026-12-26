@@ -9,12 +9,14 @@ import {
 } from "@rawbyte/ui/components/select"
 import { UntrustedText } from "@rawbyte/ui/components/untrusted-text"
 
+import { useAgent } from "@/agent/agent-context"
 import { reasonOf } from "@/agent/chat-context"
 import { fullTime, moment } from "@/agent/format"
 import { type Loaded, useLoaded } from "@/agent/use-loaded"
 import { useNow } from "@/agent/use-now"
 import { a } from "@/messages/agent"
 import { p, type PermissionTextKey } from "@/messages/permissions"
+import { useProjects } from "@/projects/projects-context"
 import { SettingRow } from "@/settings/setting-row"
 import { MODES, NEW_STATE, type WelcomeState } from "@/welcome/state"
 import { webviewStore } from "@/welcome/store"
@@ -26,6 +28,8 @@ import type { PermissionsSource } from "./source"
 /** What may happen without a question, what always asks, and how to take a permission away. */
 export function PermissionSettings() {
   const source = React.use(PermissionsContext)
+  const projects = useProjects()?.state
+  const hasNoProject = projects?.phase === "ready" && projects.open === null
   return (
     <>
       <StandardMode />
@@ -33,8 +37,12 @@ export function PermissionSettings() {
       {source ? (
         <EnginePermissions source={source} />
       ) : (
-        <Group title={p("needsEngine.title")}>
-          <p className="text-muted-foreground">{p("needsEngine.text")}</p>
+        <Group
+          title={p(hasNoProject ? "needsProject.title" : "needsEngine.title")}
+        >
+          <p className="text-muted-foreground">
+            {p(hasNoProject ? "needsProject.text" : "needsEngine.text")}
+          </p>
         </Group>
       )}
     </>
@@ -46,6 +54,8 @@ const STANDARD = NEW_STATE.answers.mode
 function StandardMode() {
   const [mode, setMode] = React.useState(() => webviewStore.load().answers.mode)
   const [hasFailed, setHasFailed] = React.useState(false)
+  // Only a new conversation reads it, and nothing provides conversations yet.
+  const isUsed = useAgent() !== null
   const save = async (next: WelcomeState["answers"]["mode"]) => {
     try {
       const state = webviewStore.load()
@@ -90,6 +100,11 @@ function StandardMode() {
           <span role="status" className="text-xs/5 text-destructive">
             {hasFailed && p("standard.failed")}
           </span>
+          {!isUsed && (
+            <span className="text-xs/5 text-warning">
+              {p("standard.unused")}
+            </span>
+          )}
         </>
       )}
     </SettingRow>

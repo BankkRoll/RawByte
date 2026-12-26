@@ -31,11 +31,19 @@ import {
   createMemoryPermissions,
   type MemoryPermissions,
 } from "./permissions/memory-permissions"
+import { createMemoryReplay, type MemoryReplay } from "./replay/memory-replay"
+import { LabProjects } from "./projects/lab-projects"
+import {
+  createMemoryProjects,
+  type MemoryProjects,
+} from "./projects/memory-projects"
 import { createMemorySource, type MemorySource } from "./traffic/memory-source"
 
 declare global {
   /** Lets the browser suite add traffic while it runs. */
   var rawbyteLab: MemorySource | undefined
+  /** Lets the browser suite see what Replay stored and sent, and act as another window. */
+  var rawbyteReplay: MemoryReplay | undefined
   /** Lets the browser suite act as the engine behind the agent. */
   var rawbyteChat: MemoryChat | undefined
   /** Lets the browser suite see what the Decoder asks for. */
@@ -44,6 +52,8 @@ declare global {
   var rawbyteRemoval: MemoryRemoval | undefined
   /** Lets the browser suite see which permissions the settings end. */
   var rawbytePermissions: MemoryPermissions | undefined
+  /** Lets the browser suite see and disturb what happens to projects. */
+  var rawbyteProjects: MemoryProjects | undefined
   /** Things that the browser suite can let the agent ask. */
   var rawbyteSamples: typeof SAMPLES | undefined
 }
@@ -60,6 +70,9 @@ const SAMPLES = {
   coverage: COVERAGE,
 }
 
+/** Rows of every project but the first. */
+const OTHER_ROWS = 3
+
 /** Reads a number such as `rows=1000` from the address. */
 function numberIn(name: string, fallback: number): number {
   const found = new RegExp(`\\b${name}=(\\d+)`).exec(window.location.hash)
@@ -69,8 +82,10 @@ function numberIn(name: string, fallback: number): number {
 /**
  * The whole app with made-up traffic, at `#lab`. `#lab?rows=500&total=0` sets the number of rows and
  * makes the source unable to count them. `keys=0` gives a Decoder that takes no keys, as the engine
- * does. `chat=hostile` opens another conversation, `chat=none` has no model, and `messages=9`
+ * does. `versions=10000` sets the number of versions of the first request in Replay, and
+ * `conversations=0` cannot send conversations, as the engine does. `chat=hostile` opens another conversation, `chat=none` has no model, and `messages=9`
  * sets the length of the long one. `ask=1` adds a button for each sample question.
+ * `open=0` starts without an open project, and `projects=0` without any.
  */
 export default function LabApp() {
   const [source] = React.useState(() =>
@@ -79,6 +94,19 @@ export default function LabApp() {
       hasTotal: numberIn("total", 1) === 1,
     })
   )
+  const [{ replay, traffic }] = React.useState(() =>
+    createMemoryReplay({
+      traffic: source,
+      versions: numberIn("versions", 0),
+      ...(numberIn("conversations", 1) === 0 && { conversations: [] }),
+    })
+  )
+  React.useEffect(() => {
+    globalThis.rawbyteReplay = replay
+    return () => {
+      globalThis.rawbyteReplay = undefined
+    }
+  }, [replay])
   const [chat] = React.useState(() => {
     const first = /\bchat=(\w+)/.exec(window.location.hash)?.[1] ?? "run"
     return first === "none"
@@ -94,6 +122,21 @@ export default function LabApp() {
       globalThis.rawbyteDecoder = undefined
     }
   }, [decoder])
+  const [projects] = React.useState(() =>
+    createMemoryProjects({
+      isEmpty: numberIn("projects", 1) === 0,
+      isOpen: numberIn("open", 1) === 1,
+    })
+  )
+  React.useEffect(() => {
+    globalThis.rawbyteProjects = projects
+    return () => {
+      globalThis.rawbyteProjects = undefined
+    }
+  }, [projects])
+  const [other] = React.useState(() =>
+    createMemoryReplay({ traffic: createMemorySource({ count: OTHER_ROWS }) })
+  )
   const [permissions] = React.useState(createMemoryPermissions)
   React.useEffect(() => {
     globalThis.rawbytePermissions = permissions
@@ -122,7 +165,16 @@ export default function LabApp() {
       globalThis.rawbyteLab = undefined
     }
   }, [source])
-  const app = <App traffic={source} chat={chat} decoder={decoder} />
+  const app = (
+    <LabProjects
+      projects={projects}
+      first={{ traffic, replay }}
+      other={other}
+      none={{ traffic: null, replay: null }}
+    >
+      {(sources) => <App {...sources} chat={chat} decoder={decoder} />}
+    </LabProjects>
+  )
   return (
     <PermissionsContext value={permissions}>
       <RemovalContext value={removal}>

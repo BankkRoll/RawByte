@@ -11,13 +11,22 @@ import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 import { useActions } from "@/actions/action-context"
 import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
+import { useReplay } from "@/replay/replay-context"
+import { useProjects } from "@/projects/projects-context"
 import { LoadingState } from "@/states/screen-states"
 import { useTraffic } from "@/traffic/traffic-context"
 
 import { areaTitle } from "./areas"
 import { LAYOUTS, type PaneArea, type ViewId } from "./layouts"
 import { PaneTree } from "./pane-tree"
-import { DecoderScreen, TrafficScreen, usePreloadedScreens } from "./screens"
+import {
+  DecoderScreen,
+  NoProject,
+  ProjectHome,
+  ReplayScreen,
+  TrafficScreen,
+  usePreloadedScreens,
+} from "./screens"
 import { Toolbar } from "./toolbar"
 
 /**
@@ -40,6 +49,14 @@ export function AreaView({
   const panelId = React.useId()
   const traffic = useTraffic()
   const decoder = useDecoder()
+  const projects = useProjects()
+  // While the lists are read for the first time, nobody knows whether a project is open.
+  const hasNoProject =
+    projects !== null &&
+    projects.state.lists !== null &&
+    projects.state.open === null &&
+    (current.id === "history" || current.id === "replay")
+  const replay = useReplay()
   usePreloadedScreens()
   const hasTraffic = traffic !== null && current.id === "history"
 
@@ -70,7 +87,7 @@ export function AreaView({
         )}
         <Toolbar key={current.id} actions={current.actions} name={name} />
       </div>
-      {current.hasQueryBar && !hasTraffic && <QueryBar />}
+      {current.hasQueryBar && !hasTraffic && !hasNoProject && <QueryBar />}
       <div
         id={panelId}
         role={views.length > 1 ? "tabpanel" : undefined}
@@ -80,12 +97,23 @@ export function AreaView({
         <React.Suspense fallback={<LoadingState name={name} />}>
           {hasTraffic ? (
             <TrafficScreen traffic={traffic} />
+          ) : traffic !== null && replay !== null && current.id === "replay" ? (
+            <ReplayScreen
+              store={replay}
+              traffic={traffic}
+              layout={current.layout}
+              name={t("view.replay")}
+            />
           ) : decoder !== null && current.id === "decoder" ? (
             <DecoderScreen
               store={decoder}
               layout={current.layout}
               name={t("view.decoder")}
             />
+          ) : projects !== null && current.id === "project" ? (
+            <ProjectHome layout={current.layout} name={t("view.project")} />
+          ) : hasNoProject ? (
+            <NoProject />
           ) : (
             <PaneTree
               key={current.id}

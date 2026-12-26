@@ -6,6 +6,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@rawbyte/ui/components/dropdown-menu"
+import { flushSync } from "react-dom"
 
 import { type ActionId, actionTitle } from "@/actions/actions"
 import { CommandButton } from "@/actions/command-button"
@@ -18,6 +19,7 @@ const GAP = 4
 /** Actions that stop or send. They stay in the toolbar however narrow it gets. */
 const PINNED: ReadonlySet<ActionId> = new Set<ActionId>([
   "replay.send",
+  "replay.cancel",
   "fuzz.stop",
   "scanner.stop",
 ])
@@ -60,7 +62,9 @@ export function Toolbar({
         (child) => child.getBoundingClientRect().width
       )
       const more = widths.pop() ?? 0
-      setCount(fitCount(widths, bar.clientWidth, GAP, more, pinned))
+      const next = fitCount(widths, bar.clientWidth, GAP, more, pinned)
+      // Drawn in the same frame, or buttons are cut off for a moment while the window shrinks.
+      flushSync(() => setCount(next))
     })
     observer.observe(bar)
     observer.observe(ruler)

@@ -6,6 +6,8 @@ const permissionText = {
   "standard.text":
     "What the agent may do in a new conversation. Each conversation can have another mode.",
   "standard.failed": "The mode was not saved. Try again.",
+  "standard.unused":
+    "Not used yet: your choice is saved, but the agent has no conversations that follow it.",
 
   "always.title": "Always asks",
   "always.text":
@@ -50,6 +52,9 @@ const permissionText = {
   "needsEngine.title": "The engine is not connected",
   "needsEngine.text":
     "Active rules, connected tools and the latest answers appear when it is.",
+  "needsProject.title": "No project is open",
+  "needsProject.text":
+    "Rules and answers belong to a project. Open one to see them.",
   loading: "Loading",
   loadFailed: "This could not be read. {reason}",
   tryAgain: "Try again",

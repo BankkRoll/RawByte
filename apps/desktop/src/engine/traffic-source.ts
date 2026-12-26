@@ -8,7 +8,6 @@
  *   connection and lost events.
  */
 import type {
-  Client,
   CommandName,
   Input,
   Notice,
@@ -25,6 +24,8 @@ import type {
   TlsDetails,
   TrafficSource,
 } from "@/traffic/source"
+
+import type { Caller } from "./project-client"
 
 /** Limits of one `traffic.headers` call. */
 const MAX_HEADER_ROWS = 500
@@ -50,7 +51,7 @@ const NO_BYTES: Part = {
  * const source = createTrafficSource(new Client(desktopBridge), project)
  */
 export function createTrafficSource(
-  client: Client,
+  client: Caller,
   project: ProjectId
 ): TrafficSource {
   const call = <Name extends CommandName>(

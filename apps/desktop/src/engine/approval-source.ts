@@ -1,7 +1,6 @@
 /** Questions to the person, read from the engine and answered there. */
 import {
   type ApprovalId,
-  type Client,
   EngineError,
   type ProjectId,
   type TextPart,
@@ -13,6 +12,8 @@ import {
   type Part,
 } from "@/approval/source"
 
+import type { Caller } from "./project-client"
+
 /**
  * Reads and answers questions.
  *
@@ -23,7 +24,7 @@ import {
  * await client.call("scope.set", scope, { project, onAsked: (id) => show(id, approvals) })
  */
 export function createApprovalSource(
-  client: Client,
+  client: Caller,
   project?: ProjectId
 ): ApprovalSource {
   const options = project === undefined ? {} : { project }

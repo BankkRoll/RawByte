@@ -16,6 +16,8 @@ import type {
   ExchangeDetails,
   ExchangeId,
   FindMatch,
+  FindRequest,
+  FindResult,
   RecordedActionId,
   SearchRequest,
   SortField,
@@ -109,6 +111,49 @@ const numberOf = (id: ExchangeId) => parseInt(id.slice(4), 32)
 async function turn(signal?: AbortSignal): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0))
   signal?.throwIfAborted()
+}
+
+/** Writes bytes the way the engine sends them. */
+export function encode(bytes: Uint8Array) {
+  let binary = ""
+  for (let at = 0; at < bytes.length; at += 32_768) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 32_768))
+  }
+  return { encoding: "base64" as const, text: btoa(binary) }
+}
+
+/** Finds a pattern in a message, in pieces so that others can run in between. */
+export async function findIn(
+  head: Uint8Array,
+  body: LabBody,
+  { pattern, is_regex, match_case, limit }: FindRequest,
+  signal: AbortSignal
+): Promise<FindResult> {
+  const flags = match_case ? "g" : "gi"
+  const plain = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const expression = new RegExp(is_regex ? pattern : plain, flags)
+  const found: FindMatch[] = []
+  // Pieces overlap, so that a match across an edge is found.
+  const overlap = 256
+  for (let at = 0; at < head.length + body.size; at += PIECE) {
+    if (at % (PIECE * 16) === 0) await turn(signal)
+    const inHead = head.subarray(at, at + PIECE + overlap)
+    const from = Math.max(0, at - head.length)
+    const inBody = body.read(
+      from,
+      Math.max(0, at + PIECE + overlap - head.length - from)
+    )
+    const text =
+      new TextDecoder("latin1").decode(inHead) +
+      new TextDecoder("latin1").decode(inBody)
+    for (const match of text.matchAll(expression)) {
+      if (match.index >= PIECE) break
+      if (match[0] === "") continue
+      if (found.length >= limit) return { matches: found, more: true }
+      found.push({ offset: at + match.index, length: match[0].length })
+    }
+  }
+  return { matches: found, more: false }
 }
 
 /**
@@ -336,14 +381,6 @@ export function createMemorySource({
     return bodyOf(new Uint8Array(await new Response(packed).arrayBuffer()))
   }
 
-  const encode = (bytes: Uint8Array) => {
-    let binary = ""
-    for (let at = 0; at < bytes.length; at += 32_768) {
-      binary += String.fromCharCode(...bytes.subarray(at, at + 32_768))
-    }
-    return { encoding: "base64" as const, text: btoa(binary) }
-  }
-
   const record = (changes: readonly { number: number; to: Marks }[]) => {
     const action: RecordedActionId = `act_${clock}`
     const from = changes.map(({ number }) => ({ number, to: marksOf(number) }))
@@ -474,39 +511,13 @@ export function createMemorySource({
         })
       })
     },
-    find: async (
-      { id, side, decoded, pattern, is_regex, match_case, limit },
-      signal
-    ) => {
+    find: async (request, signal) => {
       await turn(signal)
+      const { id, side, decoded } = request
       const number = numberOf(id)
       const head = headsOf(number)[side] ?? bytesOf("")
       const body = await storedBody(number, side, decoded)
-      const flags = match_case ? "g" : "gi"
-      const plain = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      const expression = new RegExp(is_regex ? pattern : plain, flags)
-      const found: FindMatch[] = []
-      // Pieces overlap, so that a match across an edge is found.
-      const overlap = 256
-      for (let at = 0; at < head.length + body.size; at += PIECE) {
-        if (at % (PIECE * 16) === 0) await turn(signal)
-        const inHead = head.subarray(at, at + PIECE + overlap)
-        const from = Math.max(0, at - head.length)
-        const inBody = body.read(
-          from,
-          Math.max(0, at + PIECE + overlap - head.length - from)
-        )
-        const text =
-          new TextDecoder("latin1").decode(inHead) +
-          new TextDecoder("latin1").decode(inBody)
-        for (const match of text.matchAll(expression)) {
-          if (match.index >= PIECE) break
-          if (match[0] === "") continue
-          if (found.length >= limit) return { matches: found, more: true }
-          found.push({ offset: at + match.index, length: match[0].length })
-        }
-      }
-      return { matches: found, more: false }
+      return findIn(head, body, request, signal)
     },
     annotate: async (input) => {
       await turn()

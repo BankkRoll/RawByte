@@ -1196,7 +1196,9 @@ async fn an_unusable_project_is_listed_and_a_twin_is_refused() {
     let list = call(&executor, world.library(), "project.list", json!({}))
         .await
         .unwrap();
-    assert_eq!(list["data"]["unusable"][0]["folder"], "broken");
+    let unusable = &list["data"]["unusable"][0];
+    assert_eq!(unusable["folder"], "broken");
+    assert!(unusable["next"].is_string(), "{unusable}");
     let archive = call(
         &executor,
         world.library(),

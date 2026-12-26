@@ -94,10 +94,16 @@ export const test = base.extend<Fixtures>({
  * scroll, other fonts, controls that the window cuts off, and content above the start of a scroll area.
  */
 export async function measure(page: Page): Promise<string[]> {
+  const expected = page.viewportSize()?.width
+  if (expected !== undefined) {
+    await page.waitForFunction((width) => innerWidth === width, expected)
+  }
   return page.evaluate(async () => {
-    // A resize reaches the components only with the next frame.
+    // Size observers run after the callbacks of a frame, so only a task after it sees what is drawn.
     for (let frame = 0; frame < 2; frame += 1) {
-      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve))
+      )
     }
     const found = new Set<string>()
     const nameOf = (element: Element) =>

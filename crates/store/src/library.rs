@@ -80,13 +80,23 @@ pub fn list(parent: &Path) -> Result<Vec<FoundProject>> {
         {
             continue;
         }
-        match inspect(&folder) {
-            Err(StoreError::NotAProject(_)) => {}
-            info => found.push(FoundProject { folder, info }),
+        let info = inspect(&folder);
+        // A project whose description is damaged must not vanish without a word.
+        if matches!(info, Err(StoreError::NotAProject(_))) && !has_manifest(&folder)? {
+            continue;
         }
+        found.push(FoundProject { folder, info });
     }
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     Ok(found)
+}
+
+fn has_manifest(folder: &Path) -> Result<bool> {
+    let manifest = Layout::existing(folder)?.manifest();
+    let kind = SystemDisk
+        .kind(&manifest)
+        .map_err(StoreError::io("inspect", &manifest))?;
+    Ok(kind.is_some())
 }
 
 /// Finds the deleted projects that belong to a folder.

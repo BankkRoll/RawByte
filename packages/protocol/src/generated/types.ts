@@ -1110,6 +1110,8 @@ export type Unit =
 export interface Unusable {
   /** Name of the folder. */
   folder: string
+  /** What the person can do. */
+  next: string | null
   /** Why. */
   reason: string
 }

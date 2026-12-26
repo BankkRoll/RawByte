@@ -145,9 +145,12 @@ export const LAYOUTS: Readonly<
       id: "replay",
       actions: [
         "replay.send",
+        "replay.cancel",
         "replay.new",
         "replay.compare",
+        "replay.restore",
         "replay.groupSend",
+        "replay.duplicate",
         "message.saveEvidence",
       ],
       layout: row(
@@ -418,6 +421,7 @@ export const LAYOUTS: Readonly<
       actions: [
         "project.new",
         "project.open",
+        "project.close",
         "project.import",
         "project.backUp",
       ],

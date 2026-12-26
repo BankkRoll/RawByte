@@ -1,14 +1,14 @@
 //! Lets a test outside Rust use a real engine, over lines of JSON.
 //!
 //! ```text
-//! bridge <engine program> <empty folder> <number of exchanges>
+//! bridge <engine program> <folder> <number of exchanges> [<projects folder>]
 //! ```
 //!
-//! It creates a project with made-up exchanges, starts the engine the way the app does and writes
-//! `{"project": ...}`. Then every line of standard input is `{"id": 1, "do": "call", "with": ...}`,
+//! It creates a project with made-up exchanges, or none when the number is 0, starts the engine the
+//! way the app does and writes `{"project": ...}`. Then every line of standard input is `{"id": 1, "do": "call", "with": ...}`,
 //! where `do` is `call`, `forecast`, `state` or `cancel`. Every line of standard output is an
 //! answer, `{"id": 1, "ok": ...}` or `{"id": 1, "error": ...}`, or a notice, `{"notice": ...}`.
-//! The engine quits when the input ends.
+//! The engine quits when the input ends. Without a projects folder it is inside the first folder.
 
 use std::{
     env,
@@ -46,10 +46,16 @@ async fn main() -> Result<(), Failure> {
         return Err("name the engine, a folder and a number".into());
     };
     let folder = PathBuf::from(folder);
-    let projects = folder.join("projects");
+    let projects = arguments
+        .next()
+        .map_or_else(|| folder.join("projects"), PathBuf::from);
     std::fs::create_dir_all(&projects)?;
     let count: u32 = count.to_str().unwrap_or_default().parse()?;
-    let project = fill(&projects, count)?;
+    let project = if count == 0 {
+        None
+    } else {
+        Some(fill(&projects, count)?)
+    };
 
     let (say, mut said) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {

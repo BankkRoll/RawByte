@@ -1,38 +1,12 @@
 /** A value of 10 MB must not stop the window. */
-import type { Page } from "@playwright/test"
-
 import { en } from "../src/messages/en.ts"
 import { expect, test } from "./app-page.ts"
 import { add, command, d, input, openDecoder, output } from "./decoder-page.ts"
+import { longestPause } from "./pause.ts"
 
 const SIZE = 10_000_000
 /** Longest time without a frame, in milliseconds. The other tests run at the same time. */
 const LONGEST_PAUSE = 400
-
-/** Measures the longest time between two frames while something happens. */
-async function longestPause(page: Page, work: () => Promise<void>) {
-  await page.evaluate(() => {
-    const state = { last: performance.now(), longest: 0, isOver: false }
-    Object.assign(globalThis, { pauses: state })
-    const next = () => {
-      const now = performance.now()
-      state.longest = Math.max(state.longest, now - state.last)
-      state.last = now
-      if (!state.isOver) requestAnimationFrame(next)
-    }
-    requestAnimationFrame(next)
-  })
-  await work()
-  return page.evaluate(() => {
-    const state = (
-      globalThis as unknown as {
-        pauses: { longest: number; isOver: boolean }
-      }
-    ).pauses
-    state.isOver = true
-    return Math.round(state.longest)
-  })
-}
 
 test("10 MB of input keep the window usable", async ({ page, open }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

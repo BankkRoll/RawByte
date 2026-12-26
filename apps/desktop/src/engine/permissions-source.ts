@@ -1,7 +1,9 @@
 /** Standing permissions and the latest answers of one project, read from the engine. */
-import type { Client, Commands, Notice, ProjectId } from "@rawbyte/protocol"
+import type { Commands, Notice, ProjectId } from "@rawbyte/protocol"
 
 import type { PermissionsSource } from "@/permissions/source"
+
+import type { Caller } from "./project-client"
 
 /** Answers that the page shows. */
 const MAX_ANSWERS = 50
@@ -10,7 +12,7 @@ type Rule = Commands["rule.list_allowed"]["output"]["rules"][number]
 
 /** Connects the Permissions page to the engine. The engine knows no outside clients yet. */
 export function createPermissionsSource(
-  client: Client,
+  client: Caller,
   project: ProjectId
 ): PermissionsSource {
   return {

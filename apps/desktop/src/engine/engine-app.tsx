@@ -1,0 +1,59 @@
+import * as React from "react"
+import type { Client } from "@rawbyte/protocol"
+
+import { App } from "@/app"
+import { engineDecoder } from "@/decoder/engine-source"
+import { PermissionsContext } from "@/permissions/permissions-context"
+import { ProjectsProvider, useProjects } from "@/projects/projects-context"
+import { RemovalContext } from "@/removal/removal-context"
+
+import { createPermissionsSource } from "./permissions-source"
+import { ProjectClient } from "./project-client"
+import { createProjectsSource } from "./projects-source"
+import { createQuestionsSource } from "./questions-source"
+import { createRemovalSource } from "./removal-source"
+import { createTrafficSource } from "./traffic-source"
+
+type AppProps = Pick<React.ComponentProps<typeof App>, "startIn">
+
+/** The app with everything that the engine provides. */
+export function EngineApp({ client, ...props }: { client: Client } & AppProps) {
+  const [sources] = React.useState(() => ({
+    projects: createProjectsSource(client),
+    removal: createRemovalSource(client),
+  }))
+  return (
+    <RemovalContext value={sources.removal}>
+      <ProjectsProvider source={sources.projects}>
+        <OpenProjectApp client={client} {...props} />
+      </ProjectsProvider>
+    </RemovalContext>
+  )
+}
+
+/** Gives the screens the data of the open project, and nothing while none is open. */
+function OpenProjectApp({ client, ...props }: { client: Client } & AppProps) {
+  const projects = useProjects()
+  const store = projects?.store
+  const id = projects?.state.open?.id
+  const decoder = React.useMemo(() => engineDecoder(client), [client])
+  const sources = React.useMemo(() => {
+    if (!store || id === undefined) return null
+    const caller = new ProjectClient(client, store, id)
+    return {
+      traffic: createTrafficSource(caller, id),
+      permissions: createPermissionsSource(caller, id),
+      questions: createQuestionsSource(caller, id),
+    }
+  }, [client, store, id])
+  return (
+    <PermissionsContext value={sources?.permissions ?? null}>
+      <App
+        traffic={sources?.traffic ?? null}
+        questions={sources?.questions ?? null}
+        decoder={decoder}
+        {...props}
+      />
+    </PermissionsContext>
+  )
+}

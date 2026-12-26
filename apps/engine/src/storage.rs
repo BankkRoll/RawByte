@@ -42,9 +42,43 @@ impl From<&StorageError> for CommandError {
             StorageError::Closed => {
                 Self::before_send(ErrorCode::Conflict, "The project was closed.")
             }
-            StorageError::Store(error) => error.into(),
+            StorageError::Store(error) => explain(error),
         }
     }
+}
+
+/// Turns a storage failure into a reply that also says what a person can do about it.
+pub(crate) fn explain(error: &StoreError) -> CommandError {
+    let reply = CommandError::from(error);
+    match next_step(error) {
+        Some(next) => reply.with_next(next),
+        None => reply,
+    }
+}
+
+fn next_step(error: &StoreError) -> Option<&'static str> {
+    if error.is_storage_full() {
+        return Some("Free some space on the disk and try again.");
+    }
+    Some(match error {
+        StoreError::InUse => "Close the other Rawbyte that uses it, and then try again.",
+        StoreError::Busy => "Wait a moment and try again.",
+        StoreError::Archived => "Unarchive the project first.",
+        StoreError::NewerFormat { .. } => "Update Rawbyte. The project was not changed.",
+        StoreError::InvalidName(_) => "Choose another name.",
+        StoreError::ReadOnly(_) => "Allow Rawbyte to write to the projects folder.",
+        StoreError::UnsafeLink(_) => "Put the real file or folder in the place of the link.",
+        StoreError::Io { .. } => {
+            "Check that the disk is connected and that Rawbyte may use the projects folder."
+        }
+        StoreError::Database(_)
+        | StoreError::Damaged(_)
+        | StoreError::NotAProject(_)
+        | StoreError::MigrationFailed { .. } => {
+            "Keep its folder, and use a copy or a backup of the project if there is one."
+        }
+        _ => return None,
+    })
 }
 
 type Opened = Result<(ProjectId, Vec<Reader>), StoreError>;

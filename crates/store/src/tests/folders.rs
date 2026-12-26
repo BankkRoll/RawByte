@@ -112,6 +112,21 @@ fn an_archived_project_must_be_unarchived_first() {
 }
 
 #[test]
+fn a_project_with_a_damaged_description_stays_in_the_list() {
+    let (parent, project) = project();
+    let folder = project.folder().to_owned();
+    drop(project);
+    fs::create_dir(parent.path().join("Holiday pictures")).unwrap();
+    for text in ["", "{}", "{\"kind\": \"something else\", \"format\": 1}"] {
+        fs::write(folder.join("rawbyte.json"), text).unwrap();
+        let listed = library::list(parent.path()).unwrap();
+        assert_eq!(listed.len(), 1, "{text}");
+        assert!(listed[0].folder.ends_with("Test"));
+        assert!(matches!(listed[0].info, Err(StoreError::NotAProject(_))));
+    }
+}
+
+#[test]
 fn a_deleted_project_can_be_brought_back() {
     let (parent, mut project) = project();
     let folder = project.folder().to_owned();

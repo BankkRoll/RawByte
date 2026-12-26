@@ -173,3 +173,17 @@ export function removalApproval(
     refuse: "Do not delete",
   })
 }
+
+/** Asks whether a deleted project may go for good. */
+export function eraseApproval(number: number, name: string): ApprovalSample {
+  return sampleOf(`apr_erase_${number}`, "Remove a project from the disk", {
+    heading: "Rawbyte asks: do you want this?",
+    is_high_risk: true,
+    changes: [
+      { label: "Project", before: text(name), after: null, opens: null },
+    ],
+    notes: ["This cannot be undone."],
+    allow: "Delete",
+    refuse: "Do not delete",
+  })
+}

@@ -219,6 +219,11 @@ const decoderText = {
   "compare.next": "Next difference",
   "compare.toFirst": "First difference",
   "compare.offset": "Offset",
+  "compare.structureIgnored":
+    "Everything that differs in the structure is ignored here.",
+  "compare.actions": "Actions",
+  "compare.ignore": "Ignore",
+  "compare.ignorePlace": "Ignore {path}",
   "compare.structureSame":
     "Both have the same names and values. Spacing, order of names and spelling of text can differ.",
   "compare.structureNone":

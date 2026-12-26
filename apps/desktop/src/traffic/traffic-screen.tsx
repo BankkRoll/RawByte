@@ -32,6 +32,7 @@ import type { ActionId } from "@/actions/actions"
 import { CommandMenuItem } from "@/actions/command-menu-item"
 import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
+import { useReplay } from "@/replay/replay-context"
 import { ErrorState, NoMatchState } from "@/states/screen-states"
 
 import { useAskAgent } from "./ask-agent"
@@ -62,6 +63,7 @@ import type { ListState } from "./traffic-list"
 type OpenDialog = MarkKind | "columns" | "export" | "compare"
 
 const MENU: readonly (readonly ActionId[])[] = [
+  ["traffic.toReplay"],
   ["traffic.tag", "traffic.color", "traffic.comment", "message.saveEvidence"],
   [
     "traffic.copyUrl",
@@ -101,6 +103,7 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
 
   const { selectedBytes } = traffic
   const decoder = useDecoder()
+  const replay = useReplay()
   const hasBytes = React.useSyncExternalStore(
     selectedBytes.subscribe,
     selectedBytes.isSet
@@ -130,6 +133,17 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
   const showNewest = () => {
     void list.showNew()
     tableRef.current?.scrollTo(0)
+  }
+
+  const sendToReplay = async () => {
+    try {
+      await replay?.createFrom(rows.map(({ id }) => id))
+      run("go.replay")
+    } catch (error) {
+      toast.error(t("traffic.toReplayFailed"), {
+        description: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   const askAgent = useAskAgent(traffic, rows, lastActive)
@@ -165,7 +179,10 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
     "traffic.copyCurlPowerShell": curl("powershell"),
     "traffic.saveView": missing,
     "traffic.group": missing,
-    "traffic.toReplay": missing,
+    "traffic.toReplay": {
+      run: () => void sendToReplay(),
+      reason: replay ? noRows : t("unavailable.engine"),
+    },
     "traffic.toFuzz": missing,
     "message.toDecoder": {
       run: () => {

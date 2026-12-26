@@ -97,6 +97,7 @@ test("closing the app while work runs asks in the window", async ({
   await open()
   const stay = page.getByRole("button", { name: q("quit.stay") })
   const quit = page.getByRole("button", { name: q("quit.quit"), exact: true })
+  await expect(status(page)).toHaveText(en["engine.connecting"])
   await expect(stay).toBeHidden()
 
   await leave(page, 2)

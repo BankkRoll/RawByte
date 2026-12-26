@@ -3,6 +3,7 @@ import { Button } from "@rawbyte/ui/components/button"
 import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 import { UntrustedText } from "@rawbyte/ui/components/untrusted-text"
 import { useVirtualRows } from "@rawbyte/ui/hooks/use-virtual-rows"
+import { inert } from "@rawbyte/ui/lib/untrusted-text"
 import { cn } from "cn"
 
 import { d } from "@/messages/decoder"
@@ -55,6 +56,12 @@ export type ComparedValue = {
   ) => Promise<{ bytes: Uint8Array; hasMore: boolean }>
 }
 
+/** Places of a structure that a comparison leaves out, such as `/time`. */
+export type Ignoring = {
+  paths: ReadonlySet<string>
+  onIgnore: (path: string) => void
+}
+
 type Pair = readonly [Uint8Array, Uint8Array]
 
 type Result =
@@ -92,15 +99,18 @@ async function compare(
  * Compares two values as text, as bytes or by their structure.
  *
  * @param props.id Names the two values. Another name reads them again.
+ * @param props.ignoring Places of the structure that are left out, and the way to leave out more.
  */
 export function ValueComparison({
   id,
   first,
   second,
+  ignoring,
 }: {
   id: string
   first: ComparedValue
   second: ComparedValue
+  ignoring?: Ignoring | undefined
 }) {
   const panelId = React.useId()
   const [view, setView] = React.useState<View>("lines")
@@ -178,6 +188,7 @@ export function ValueComparison({
             result={result.value}
             pair={values.pair}
             names={names}
+            ignoring={ignoring}
           />
         ) : (
           <LoadingState name={d("compare.loading")} />
@@ -191,16 +202,18 @@ function Comparison({
   result,
   pair,
   names,
+  ignoring,
 }: {
   result: Result
   pair: Pair
   names: readonly [string, string]
+  ignoring: Ignoring | undefined
 }) {
   if (result.view === "lines") return <LineView {...result} />
   if (result.view === "bytes") {
     return <ByteView {...result} pair={pair} names={names} />
   }
-  return <StructureView {...result} names={names} />
+  return <StructureView {...result} names={names} ignoring={ignoring} />
 }
 
 // -----------------------------------------------------------------------------
@@ -538,9 +551,11 @@ function HexCell({
 function StructureView({
   comparison,
   names,
+  ignoring,
 }: {
   comparison: StructureComparison | null
   names: readonly [string, string]
+  ignoring: Ignoring | undefined
 }) {
   if (comparison === null) {
     return (
@@ -563,11 +578,18 @@ function StructureView({
       />
     )
   }
-  const { differences, hasMore } = comparison
+  const { hasMore } = comparison
+  const differences = comparison.differences.filter(
+    ({ path }) => !ignoring?.paths.has(path)
+  )
   if (differences.length === 0) {
     return (
       <p role="status" className="p-2">
-        {d("compare.structureSame")}
+        {d(
+          comparison.differences.length === 0
+            ? "compare.structureSame"
+            : "compare.structureIgnored"
+        )}
       </p>
     )
   }
@@ -586,6 +608,11 @@ function StructureView({
                 {name}
               </th>
             ))}
+            {ignoring && (
+              <th className="w-24">
+                <span className="sr-only">{d("compare.actions")}</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -612,6 +639,20 @@ function StructureView({
                   )}
                 </td>
               ))}
+              {ignoring && (
+                <td className="px-1 text-right">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label={d("compare.ignorePlace", {
+                      path: inert(path, 100),
+                    })}
+                    onClick={() => ignoring.onIgnore(path)}
+                  >
+                    {d("compare.ignore")}
+                  </Button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

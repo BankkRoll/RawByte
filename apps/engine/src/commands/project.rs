@@ -8,7 +8,10 @@ use rawbyte_core::{Timestamp, id::ProjectId};
 use rawbyte_store::{Project, library::FoundProject};
 
 use super::{prelude::*, shapes::RecordCheck};
-use crate::engine::{Step, blocking, conflict, to_the_end};
+use crate::{
+    engine::{Step, blocking, conflict, to_the_end},
+    storage::explain,
+};
 
 /// Input of a command about one project.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -88,6 +91,8 @@ pub(crate) struct Unusable {
     folder: String,
     /// Why.
     reason: String,
+    /// What the person can do.
+    next: Option<String>,
 }
 
 pub(crate) struct List(pub(crate) Arc<Engine>);
@@ -130,12 +135,16 @@ impl Command for List {
                     created: info.created,
                     archived: info.archived,
                 }),
-                Err(error) => output.unusable.push(Unusable {
-                    folder: folder
-                        .file_name()
-                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-                    reason: CommandError::from(&error).reason.into_owned(),
-                }),
+                Err(error) => {
+                    let CommandError { reason, next, .. } = explain(&error);
+                    output.unusable.push(Unusable {
+                        folder: folder
+                            .file_name()
+                            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                        reason: reason.into_owned(),
+                        next: next.map(Into::into),
+                    });
+                }
             }
         }
         output

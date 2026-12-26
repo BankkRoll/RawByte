@@ -86,7 +86,7 @@ export const definitions: Readonly<Record<string, Schema>> = {
   "TransformOutput": {"properties":{"accepts":{"type":"string"},"aliases":{"items":{"type":"string"},"type":"array"},"group":{"type":"string"},"inverse":{"type":["string","null"]},"legacy":{"type":["string","null"]},"lossy":{"type":"boolean"},"name":{"type":"string"},"params":{"items":{"$ref":"ParamOutput"},"type":"array"},"summary":{"type":"string"}},"required":["name","aliases","group","summary","accepts","params","inverse","lossy","legacy"],"type":"object"},
   "Unfinished": {"properties":{"running":{"minimum":0,"type":"integer"}},"required":["running"],"type":"object"},
   "Unit": {"oneOf":[{"const":"requests","type":"string"},{"const":"actions","type":"string"}]},
-  "Unusable": {"properties":{"folder":{"type":"string"},"reason":{"type":"string"}},"required":["folder","reason"],"type":"object"},
+  "Unusable": {"properties":{"folder":{"type":"string"},"next":{"type":["string","null"]},"reason":{"type":"string"}},"required":["folder","reason","next"],"type":"object"},
   "WaitState": {"oneOf":[{"const":"waiting","type":"string"},{"const":"allowed","type":"string"},{"const":"refused","type":"string"},{"const":"ended","type":"string"}]},
   "Weekday": {"enum":["monday","tuesday","wednesday","thursday","friday","saturday","sunday"],"type":"string"},
   "WindowSettings": {"additionalProperties":false,"properties":{"day":{"$ref":"Weekday"},"from":{"type":"string"},"to":{"type":"string"}},"required":["day","from","to"],"type":"object"},

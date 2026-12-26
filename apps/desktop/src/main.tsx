@@ -3,12 +3,18 @@ import { createRoot } from "react-dom/client"
 import "@rawbyte/ui/globals.css"
 
 import { App } from "@/app"
-import { engineDecoder } from "@/decoder/engine-source"
 import { engine } from "@/engine/client"
-import { createRemovalSource } from "@/engine/removal-source"
-import { RemovalContext } from "@/removal/removal-context"
 import { AppearanceProvider } from "@/settings/appearance-context"
 import { WelcomeGate } from "@/welcome/welcome-gate"
+
+/** The app with an engine. The browser preview has none. */
+const EngineApp = engine && lazyEngineApp()
+
+function lazyEngineApp() {
+  // Loading starts at once, so that it is there when the first start is over or already was.
+  const loading = import("@/engine/engine-app")
+  return React.lazy(async () => ({ default: (await loading).EngineApp }))
+}
 
 /** Shows every component and state. Release builds do not contain it. */
 const Gallery =
@@ -22,25 +28,22 @@ const LabApp =
     ? null
     : React.lazy(() => import("@/gallery/lab-app"))
 
-const decoder = engine && engineDecoder(engine)
-const removal = engine && createRemovalSource(engine)
-
 /** Picks what the address asks for. */
 function Root() {
   const { hash } = window.location
   if (Gallery && hash.startsWith("#gallery")) return <Gallery />
   if (LabApp && hash.startsWith("#lab")) return <LabApp />
   return (
-    <RemovalContext value={removal}>
-      <WelcomeGate>
-        {(destination) => (
-          <App
-            decoder={decoder}
-            startIn={destination === "ai_settings" ? "ai" : undefined}
-          />
-        )}
-      </WelcomeGate>
-    </RemovalContext>
+    <WelcomeGate>
+      {(destination) => {
+        const startIn = destination === "ai_settings" ? "ai" : undefined
+        return engine && EngineApp ? (
+          <EngineApp client={engine} startIn={startIn} />
+        ) : (
+          <App startIn={startIn} />
+        )
+      }}
+    </WelcomeGate>
   )
 }
 

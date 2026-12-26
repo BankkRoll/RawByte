@@ -92,6 +92,7 @@ const DEFINITIONS = [
   { id: "project.new", group: "project", ...engine },
   { id: "project.open", group: "project", ...engine },
   { id: "project.import", group: "project", ...engine },
+  { id: "project.close", group: "project", ...engine },
   { id: "project.search", group: "project", keys: "Mod+Shift+F", ...engine },
   { id: "project.backUp", group: "project", ...engine },
   {
@@ -196,7 +197,10 @@ const DEFINITIONS = [
   { id: "message.saveEvidence", group: "message", keys: "Mod+E", ...engine },
 
   { id: "replay.send", group: "replay", keys: "Mod+Enter", ...engine },
+  { id: "replay.cancel", group: "replay", ...engine },
   { id: "replay.new", group: "replay", ...engine },
+  { id: "replay.duplicate", group: "replay", ...engine },
+  { id: "replay.restore", group: "replay", ...engine },
   { id: "replay.compare", group: "replay", ...engine },
   { id: "replay.groupSend", group: "replay", ...engine },
 
