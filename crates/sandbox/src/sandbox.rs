@@ -8,14 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::task::spawn_blocking;
+use tokio::{task::spawn_blocking, time::sleep};
 
 use crate::{
     Credential, Isolation, Limits, Outcome, Part, PathError, Program, StartError, StopReason, Task,
     folder::{Budget, Mode, Root, RunFolder},
-    helper::check::{self, Listener},
+    helper::{
+        self,
+        check::{self, Listener},
+    },
     path::{Names, open_inside, open_program},
-    run::{self, FREE_SPACE_FLOOR, Prepared, Run, Stop},
+    run::{self, FREE_SPACE_FLOOR, Guard, Prepared, Run, Stop},
     system,
     task::{Place, Places},
 };
@@ -42,11 +45,19 @@ struct Inner {
     root: Root,
     helper: PathBuf,
     proofs: tokio::sync::Mutex<Proofs>,
-    running: Mutex<Vec<Weak<Stop>>>,
+    running: Mutex<Running>,
+}
+
+#[derive(Debug, Default)]
+struct Running {
+    /// Every run from the first step of its start on.
+    stops: Vec<Weak<Stop>>,
+    closed: Option<StopReason>,
 }
 
 #[derive(Debug, Default)]
 struct Proofs {
+    helper: bool,
     without_exit: bool,
     with_exit: Option<Instant>,
 }
@@ -79,28 +90,61 @@ impl Sandbox {
     /// Dropping the future or the returned [`Run`] ends the program.
     pub async fn start(&self, task: Task) -> Result<Run, StartError> {
         task.check()?;
+        let guard = self.admit()?;
         if let Some(way) = &task.way {
             way.check().await?;
         }
         self.prove(task.way.is_some()).await?;
-        self.start_unproven(task).await
+        self.start_unproven(task, guard).await
     }
 
-    /// Ends every run that is active now. New ones can still start.
+    /// Ends every run that is active or starting now. New ones can still start.
     pub fn stop_all(&self, reason: StopReason) {
-        for stop in self.running().iter().filter_map(Weak::upgrade) {
-            stop.set(reason);
-        }
+        self.running().stop(reason);
     }
 
-    fn running(&self) -> MutexGuard<'_, Vec<Weak<Stop>>> {
+    /// Ends every run, refuses new ones for good, and waits until no process and no file of a run
+    /// is left. Says whether that happened within `patience`.
+    ///
+    /// A [`Finished`](crate::Finished) that someone still holds keeps its files.
+    pub async fn close(&self, patience: Duration) -> bool {
+        const TICK: Duration = Duration::from_millis(10);
+        {
+            let mut running = self.running();
+            running.closed.get_or_insert(StopReason::Shutdown);
+            running.stop(StopReason::Shutdown);
+        }
+        let since = Instant::now();
+        while self.0.root.is_in_use() {
+            if since.elapsed() >= patience {
+                return false;
+            }
+            sleep(TICK).await;
+        }
+        true
+    }
+
+    /// Makes a new run known before it starts, so that a stop can reach it at any time.
+    fn admit(&self) -> Result<Guard, StartError> {
+        let mut running = self.running();
+        if let Some(reason) = running.closed {
+            return Err(StartError::Stopped(reason));
+        }
+        let stop = Arc::default();
+        running.stops.retain(|stop| stop.strong_count() > 0);
+        running.stops.push(Arc::downgrade(&stop));
+        Ok(Guard(stop))
+    }
+
+    fn running(&self) -> MutexGuard<'_, Running> {
         self.0
             .running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn start_unproven(&self, task: Task) -> Result<Run, StartError> {
+    async fn start_unproven(&self, task: Task, guard: Guard) -> Result<Run, StartError> {
+        guard.0.check()?;
         let inner = Arc::clone(&self.0);
         let way = task.way.clone();
         let limits = task.limits;
@@ -114,17 +158,17 @@ impl Sandbox {
                 Some(way.serve(endpoint, limits.connections))
             }
         };
-        let run = run::start(prepared, serving).await?;
-        let mut running = self.running();
-        running.retain(|stop| stop.strong_count() > 0);
-        running.push(run.stop_handle());
-        drop(running);
-        Ok(run)
+        run::start(prepared, serving, guard).await
     }
 
     /// Lets the helper try to reach a listener outside, and refuses if it can.
     async fn prove(&self, with_exit: bool) -> Result<(), StartError> {
         let mut proofs = self.0.proofs.lock().await;
+        if !proofs.helper {
+            let helper = self.0.helper.clone();
+            blocking(move || helper::verify(&helper)).await?;
+            proofs.helper = true;
+        }
         let is_proven = if with_exit {
             proofs
                 .with_exit
@@ -156,8 +200,11 @@ impl Sandbox {
             let credential = Credential::new().map_err(no_helper)?;
             task = task.way(crate::Way::new(credential, Arc::new(check::Closed)));
         }
-        let finished = self.start_unproven(task).await?.wait().await;
+        let finished = self.start_unproven(task, self.admit()?).await?.wait().await;
         let received = blocking(move || listener.finish().map_err(no_helper)).await?;
+        if let Outcome::Stopped { reason } = finished.outcome {
+            return Err(StartError::Stopped(reason));
+        }
         if received
             || finished.outcome
                 != (Outcome::Exited {
@@ -177,6 +224,14 @@ impl Sandbox {
             proofs.without_exit = true;
         }
         Ok(())
+    }
+}
+
+impl Running {
+    fn stop(&self, reason: StopReason) {
+        for stop in self.stops.iter().filter_map(Weak::upgrade) {
+            stop.set(reason);
+        }
     }
 }
 

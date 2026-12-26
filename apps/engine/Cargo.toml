@@ -8,6 +8,18 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# The sandbox starts it for each run. In the same package, no build of the engine is without it.
+[[bin]]
+name = "rawbyte-sandbox-helper"
+path = "src/bin/rawbyte-sandbox-helper.rs"
+test = false
+
+# Reads files of other tools. The engine runs it in the sandbox only.
+[[bin]]
+name = "rawbyte-import-worker"
+path = "src/bin/rawbyte-import-worker.rs"
+test = false
+
 [dependencies]
 blake3.workspace = true
 data-encoding.workspace = true
@@ -15,9 +27,11 @@ jiff.workspace = true
 rawbyte-commands.workspace = true
 rawbyte-core = { workspace = true, features = ["schema"] }
 rawbyte-gate.workspace = true
+rawbyte-import.workspace = true
 rawbyte-keychain.workspace = true
 rawbyte-protocol = { workspace = true, features = ["schema"] }
 rawbyte-query.workspace = true
+rawbyte-sandbox = { workspace = true, features = ["schema"] }
 rawbyte-secrets.workspace = true
 rawbyte-store.workspace = true
 rawbyte-transform.workspace = true

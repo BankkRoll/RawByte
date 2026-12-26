@@ -14,7 +14,7 @@
 //!
 //! let sandbox = Sandbox::open(Setup {
 //!     folder: "/home/me/.local/share/rawbyte/runs".into(),
-//!     helper: "/usr/lib/rawbyte/rawbyte-sandbox-helper".into(),
+//!     helper: "/usr/bin/rawbyte-sandbox-helper".into(),
 //! })
 //! .await?;
 //! let task = Task::new(Program::copied("/opt/tools/scanner"))

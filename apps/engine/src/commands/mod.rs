@@ -12,10 +12,12 @@ mod activity;
 mod approval;
 mod data;
 mod engine;
+mod import;
 mod inspect;
 mod job;
 mod project;
 mod query;
+mod sandbox;
 mod scope;
 mod shapes;
 #[cfg(test)]
@@ -122,6 +124,7 @@ fn catalog_of(
     list.add(engine::Quit(with()), Installation, &[])?;
     list.add(engine::Stop(with()), Either, &[Status])?;
     list.add(engine::Resume(with()), Either, &[Status])?;
+    list.add(sandbox::Status(with()), Either, &[])?;
 
     list.add(project::List(with()), Installation, &[])?;
     list.add(project::Create(with()), Installation, &[Projects])?;
@@ -166,6 +169,8 @@ fn catalog_of(
     list.add(traffic::Annotate(with()), Project, &[Traffic])?;
     list.add(traffic::Pin(with()), Project, &[Traffic])?;
     list.add(traffic::Unpin(with()), Project, &[Traffic])?;
+    list.add(import::Add(with()), Project, &[])?;
+    list.add(import::Run(with()), Project, &[Traffic])?;
 
     list.add(activity::Search(with()), Either, &[])?;
     list.add(approval::List(with()), Either, &[])?;

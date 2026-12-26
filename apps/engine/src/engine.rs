@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     allowed::AllowedFolder,
     controls::Controls,
+    isolated::Isolated,
     leftovers::Places,
     log::Log,
     record::{OpenProject, Slot},
@@ -63,6 +64,11 @@ impl Folders {
         self.data.join("installation")
     }
 
+    /// Only the sandbox uses it.
+    pub(crate) fn runs(&self) -> PathBuf {
+        self.data.join("runs")
+    }
+
     pub(crate) fn leftovers(&self) -> Places {
         Places {
             authority: self.data.join("authority"),
@@ -81,6 +87,7 @@ pub(crate) struct Engine {
     pub(crate) folders: Folders,
     pub(crate) log: Arc<Log>,
     pub(crate) keychain: Arc<dyn Keychain>,
+    pub(crate) isolated: Isolated,
     /// Held by every step that opens, closes, moves or renames a project or changes its scope, so
     /// two of them never overlap.
     pub(crate) changing: tokio::sync::Mutex<()>,
@@ -125,6 +132,7 @@ impl Engine {
         installation: Arc<OpenProject>,
         log: Arc<Log>,
         keychain: Arc<dyn Keychain>,
+        isolated: Isolated,
     ) -> Self {
         let shared = Shared::default();
         // Nobody can answer before the app has connected.
@@ -139,6 +147,7 @@ impl Engine {
             folders,
             log,
             keychain,
+            isolated,
             changing: tokio::sync::Mutex::new(()),
             quit: CancellationToken::new(),
             events: broadcast::channel(EVENTS).0,

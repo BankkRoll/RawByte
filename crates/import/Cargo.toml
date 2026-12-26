@@ -1,0 +1,26 @@
+[package]
+name = "rawbyte-import"
+description = "Reads files of other tools: Burp XML, HAR, Postman, OpenAPI and raw requests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding.workspace = true
+jiff.workspace = true
+quick-xml.workspace = true
+rawbyte-core.workspace = true
+rawbyte-secrets.workspace = true
+rawbyte-transform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

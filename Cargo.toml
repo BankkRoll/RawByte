@@ -16,9 +16,11 @@ rawbyte-client = { path = "crates/client" }
 rawbyte-commands = { path = "crates/commands" }
 rawbyte-core = { path = "crates/core" }
 rawbyte-gate = { path = "crates/gate" }
+rawbyte-import = { path = "crates/import" }
 rawbyte-keychain = { path = "crates/keychain" }
 rawbyte-protocol = { path = "crates/protocol" }
 rawbyte-query = { path = "crates/query" }
+rawbyte-sandbox = { path = "crates/sandbox" }
 rawbyte-secrets = { path = "crates/secrets" }
 rawbyte-store = { path = "crates/store" }
 rawbyte-transform = { path = "crates/transform" }

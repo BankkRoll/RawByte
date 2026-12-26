@@ -9,12 +9,13 @@ repository.workspace = true
 publish.workspace = true
 autotests = false
 
+# Only for the escape tests, like the next one. The engine's package builds the helper that ships.
 [[bin]]
-name = "rawbyte-sandbox-helper"
-path = "src/bin/helper.rs"
+name = "rawbyte-sandbox-test-helper"
+path = "tests/helper.rs"
 test = false
 
-# Only for the escape tests, which start it inside and outside the sandbox. It is never shipped.
+# The escape tests start it inside and outside the sandbox. It is never shipped.
 [[bin]]
 name = "rawbyte-sandbox-probe"
 path = "tests/probe/main.rs"
@@ -24,9 +25,14 @@ test = false
 name = "escape"
 path = "tests/escape/main.rs"
 
+[features]
+# Shapes of the report on the isolation, for programs that publish them.
+schema = ["dep:schemars"]
+
 [dependencies]
 getrandom.workspace = true
 rawbyte-secrets.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

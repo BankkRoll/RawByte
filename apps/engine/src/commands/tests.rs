@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use data_encoding::BASE64;
 use rawbyte_commands::{
     Action, Call, Caller, Command, Context, Definition, Effect, Executor, Limits, OnAsk, Outcome,
     Parts, Policy, Preview, Response,
@@ -19,18 +20,21 @@ use serde_json::{Value, json};
 use tokio::{runtime::Handle, task::block_in_place};
 
 mod data;
+mod import;
 mod inspect;
 
 use super::{Place, catalog, catalog_of, prelude::NoInput};
 use crate::{
     controls::Controls,
     engine::{Engine, Folders},
+    isolated::Isolated,
     log::Log,
     policy::KnownSecrets,
     record::{ActivityFiles, OpenProject},
     testing::Folder,
 };
 
+const RAW: &[u8] = b"GET /imported HTTP/1.1\r\nHost: app.example\r\n\r\n";
 const PASSWORD: &str = "a-password-that-only-the-target-knows";
 
 /// An engine in a temporary folder, with one project that holds two exchanges.
@@ -49,6 +53,7 @@ impl Drop for World {
         let engine = &self.engine;
         engine.shared.approvals.close_all();
         wait(async {
+            engine.isolated.close().await;
             // A test may have closed them already.
             if let Some(open) = engine.current() {
                 let _ = open.storage.close().await;
@@ -123,12 +128,19 @@ impl World {
                 .set(&EntryName::new(name).unwrap(), &secret, &Quiet)
                 .unwrap();
         }
+        let isolated = Isolated::open(
+            &folders.runs(),
+            &crate::testing::programs(),
+            Arc::clone(&log),
+        )
+        .await;
         let engine = Engine::new(
             folders.clone(),
             controls,
             Arc::new(installation),
             log,
             Arc::<MemoryKeychain>::clone(&keychain),
+            isolated,
         );
         engine.shared.set_attended(true);
         let engine = Arc::new(engine);
@@ -266,6 +278,7 @@ fn state_of(engine: &Arc<Engine>) -> Value {
         "secrets": engine.keychain.names().unwrap().len(),
         "deleted": list(true),
         "marks": marks,
+        "to_import": engine.current().map(|open| open.to_import.lock().unwrap().len()),
         "settings": settings,
     })
 }
@@ -683,6 +696,15 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
     ];
     let about_one = vec![
         case("engine.status", json!({})),
+        case("sandbox.status", json!({})),
+        case(
+            "import.add",
+            json!({ "offset": 0, "content": BASE64.encode(RAW) }),
+        ),
+        case("import.run", json!({ "size": RAW.len(), "format": "raw" })).after(
+            "import.add",
+            json!({ "offset": 0, "content": BASE64.encode(RAW) }),
+        ),
         case("traffic.stop", json!({})),
         case("traffic.resume", json!({})).after("traffic.stop", json!({})),
         case("project.status", json!({})),

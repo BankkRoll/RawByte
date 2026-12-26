@@ -114,7 +114,9 @@ impl Command for Stop {
     }
 
     async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, ()), CommandError> {
-        let preview = Preview::new("Close every connection to a target and refuse new ones.");
+        let preview = Preview::new(
+            "Close every connection to a target, refuse new ones, and end outside programs.",
+        );
         let action = Action::new(Effect::ChangeLocal, preview).tightens(true);
         Ok((action, ()))
     }
@@ -122,6 +124,7 @@ impl Command for Stop {
     async fn run(&self, (): (), _: Context) -> Result<Outcome<SwitchOutput>, CommandError> {
         // It runs right here and not on another thread, because it must not wait for a free one.
         let stopped = self.0.controls.stop();
+        self.0.isolated.stop();
         // What was asked before the stop must not be allowed by a click after it.
         self.0.shared.approvals.close_all();
         self.0.shared.approvals.forget_answers();

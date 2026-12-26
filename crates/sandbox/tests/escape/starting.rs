@@ -188,7 +188,7 @@ async fn without_the_helper_nothing_runs() {
         "{started:?}"
     );
 
-    // A helper that ends without doing its work proves nothing.
+    // A helper from another build could understand its orders differently.
     let sandbox = Sandbox::open(Setup {
         folder: place.outside.path().join("runs"),
         helper: std::env::current_exe().unwrap(),
@@ -196,10 +196,10 @@ async fn without_the_helper_nothing_runs() {
     .await
     .unwrap();
     let started = sandbox.start(probe(&["nothing"])).await;
-    assert!(
-        matches!(started, Err(StartError::Isolation { .. })),
-        "{started:?}"
-    );
+    let Err(StartError::Isolation { reason, .. }) = started else {
+        panic!("{started:?}");
+    };
+    assert!(reason.contains("another version"), "{reason}");
     assert!(helper_path().exists());
 }
 

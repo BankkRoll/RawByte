@@ -44,6 +44,9 @@ pub(crate) struct OpenProject {
     /// failure.
     last: Mutex<Option<Head>>,
     checked: Mutex<RecordState>,
+    /// The part of a file to import that has arrived. Only memory holds it, so it cannot outlast
+    /// the open project.
+    pub(crate) to_import: Mutex<Vec<u8>>,
     /// Cancelled when the project closes. New calls are refused from then on.
     pub(crate) closing: CancellationToken,
 }
@@ -91,6 +94,7 @@ impl OpenProject {
                 hash: EntryHash::from_bytes(hash),
             })),
             checked: Mutex::new(RecordState::Checking),
+            to_import: Mutex::default(),
             closing: CancellationToken::new(),
         })
     }

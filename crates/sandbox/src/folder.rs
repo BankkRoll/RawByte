@@ -16,6 +16,7 @@ use std::{
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -59,7 +60,11 @@ impl fmt::Display for RunId {
 
 /// The folder that holds the folders of all runs.
 #[derive(Clone, Debug)]
-pub(crate) struct Root(PathBuf);
+pub(crate) struct Root {
+    path: PathBuf,
+    /// One more reference for each folder that still exists.
+    folders: Arc<()>,
+}
 
 impl Root {
     /// Opens or creates the folder, and deletes what a crashed engine left.
@@ -70,14 +75,17 @@ impl Root {
         };
         check_full(folder).map_err(refuse)?;
         system::create_private(folder).map_err(StartError::Folder)?;
-        let root = Self(fs::canonicalize(folder).map_err(StartError::Folder)?);
+        let root = Self {
+            path: fs::canonicalize(folder).map_err(StartError::Folder)?,
+            folders: Arc::default(),
+        };
         root.clean().map_err(StartError::Folder)?;
         Ok(root)
     }
 
     /// Deletes every run whose engine is gone. What cannot be deleted now is tried next time.
     fn clean(&self) -> io::Result<()> {
-        for entry in fs::read_dir(&self.0)? {
+        for entry in fs::read_dir(&self.path)? {
             let name = entry?.file_name();
             let Some(id) = name
                 .to_str()
@@ -92,6 +100,7 @@ impl Root {
                     lock_path: self.lock_path(&id),
                     lock: Some(lock),
                     id,
+                    _counted: Arc::clone(&self.folders),
                 };
                 drop(left);
             }
@@ -99,12 +108,17 @@ impl Root {
         Ok(())
     }
 
+    /// Whether the folder of any run of this engine still exists.
+    pub(crate) fn is_in_use(&self) -> bool {
+        Arc::strong_count(&self.folders) > 1
+    }
+
     fn path(&self, id: &RunId) -> PathBuf {
-        self.0.join(format!("{PREFIX}{id}"))
+        self.path.join(format!("{PREFIX}{id}"))
     }
 
     fn lock_path(&self, id: &RunId) -> PathBuf {
-        self.0.join(format!("{PREFIX}{id}{LOCK}"))
+        self.path.join(format!("{PREFIX}{id}{LOCK}"))
     }
 
     /// Takes the lock of a run, unless a living engine holds it.
@@ -136,6 +150,7 @@ impl Root {
                     lock_path: self.lock_path(&id),
                     lock: Some(lock),
                     id,
+                    _counted: Arc::clone(&self.folders),
                 });
             }
         }
@@ -150,6 +165,7 @@ pub(crate) struct RunFolder {
     path: PathBuf,
     lock_path: PathBuf,
     lock: Option<File>,
+    _counted: Arc<()>,
 }
 
 impl fmt::Debug for RunId {

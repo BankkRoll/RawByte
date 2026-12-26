@@ -3,10 +3,13 @@
 use std::{io::Read, time::Duration};
 
 use rawbyte_core::{Timestamp, Untrusted, id::ExchangeId};
-use rawbyte_store::{Cancel, Exchange, Message, Reader, RedirectStep, Side, StoreError, TlsFacts};
+use rawbyte_store::{
+    Cancel, Exchange, LabelKind, Message, Reader, RedirectStep, Side, StoreError, TlsFacts,
+};
 
 use super::{
     prelude::*,
+    shapes::labels_of,
     traffic::{CancelOnDrop, MAX_DECODED, SideInput},
 };
 use crate::find::{Finder, Reading, Stop};
@@ -58,6 +61,8 @@ pub(crate) struct DetailsText {
     device: Option<String>,
     /// The `Referer` header of the request.
     referrer: Option<String>,
+    /// What an imported file says about the exchange.
+    imported: Vec<String>,
     /// The protected connection.
     tls: Option<TlsOutput>,
     /// The recorded chain in order, with this exchange in it. Empty without redirects.
@@ -150,6 +155,7 @@ fn read_details(reader: &Reader, id: ExchangeId) -> Result<DetailsOutput, StoreE
         .message(id, Side::Request)?
         .and_then(|request| header_value(&request, "referer", MAX_VALUE));
     let redirects = redirects_of(reader.redirects(id)?);
+    let imported = labels_of(&reader.labels(id)?, LabelKind::Imported.name());
     let context = exchange.context;
     let is_encrypted = match context.scheme.as_deref() {
         Some("https" | "wss") => Some(true),
@@ -197,6 +203,7 @@ fn read_details(reader: &Reader, id: ExchangeId) -> Result<DetailsOutput, StoreE
             process: context.process,
             device: context.device,
             referrer,
+            imported,
             tls,
             redirects,
         }),

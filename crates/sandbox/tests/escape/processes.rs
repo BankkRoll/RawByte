@@ -2,7 +2,7 @@
 
 use std::{process::Command, time::Duration};
 
-use rawbyte_sandbox::{Outcome, StopReason};
+use rawbyte_sandbox::{Outcome, StartError, StopReason};
 
 use crate::support::{Place, assert_refused, assert_worked, probe};
 
@@ -264,4 +264,52 @@ async fn processes_of_the_person_are_out_of_reach() {
     target.kill().unwrap();
     target.wait().unwrap();
     std::hint::black_box(&secret);
+}
+
+/// Runs are stopped at many moments of their start. None may go on.
+#[tokio::test]
+async fn a_stop_reaches_a_run_that_is_still_starting() {
+    let place = Place::new().await;
+    assert_worked(&place.attempt(&["nothing"]).await);
+    let mut stopped_early = false;
+    for delay in [0, 1, 3, 6, 12, 25, 50, 100, 200] {
+        let start = place.sandbox.start(probe(&["sleep"]));
+        tokio::pin!(start);
+        let started = tokio::select! {
+            biased;
+            started = &mut start => {
+                place.sandbox.stop_all(StopReason::StopSwitch);
+                started
+            }
+            () = tokio::time::sleep(Duration::from_millis(delay)) => {
+                place.sandbox.stop_all(StopReason::StopSwitch);
+                start.await
+            }
+        };
+        match started {
+            Err(StartError::Stopped(StopReason::StopSwitch)) => stopped_early = true,
+            Err(error) => panic!("{error:?} after {delay} ms"),
+            Ok(run) => {
+                let reason = StopReason::StopSwitch;
+                assert_eq!(run.wait().await.outcome, Outcome::Stopped { reason });
+            }
+        }
+    }
+    assert!(stopped_early);
+}
+
+#[tokio::test]
+async fn closing_ends_every_run_and_lets_none_start() {
+    let place = Place::new().await;
+    let run = place.sandbox.start(probe(&["sleep"])).await.unwrap();
+    let waiting = tokio::spawn(async move { run.wait().await.outcome });
+    assert!(place.sandbox.close(Duration::from_secs(10)).await);
+    assert_eq!(place.leftovers(), Vec::<std::path::PathBuf>::new());
+    let reason = StopReason::Shutdown;
+    assert_eq!(waiting.await.unwrap(), Outcome::Stopped { reason });
+    let started = place.sandbox.start(probe(&["nothing"])).await;
+    assert!(
+        matches!(started, Err(StartError::Stopped(StopReason::Shutdown))),
+        "{started:?}"
+    );
 }

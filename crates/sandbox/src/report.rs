@@ -51,6 +51,9 @@ pub enum StartError {
     /// The exit answered a request without the credential of this run.
     #[error("the exit does not ask for the credential of this run")]
     OpenExit,
+    /// Someone stopped it before the program started.
+    #[error("the run was stopped before it started")]
+    Stopped(StopReason),
     /// The folder for runs, or a file in it, cannot be used.
     #[error("the folder for sandboxed runs cannot be used")]
     Folder(#[source] io::Error),
@@ -205,6 +208,8 @@ impl Finished {
 
 /// Something that a program could try to reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "SandboxArea"))]
 #[serde(rename_all = "snake_case")]
 pub enum Area {
     /// Files of the person.
@@ -225,6 +230,8 @@ pub enum Area {
 
 /// How well one area is covered on this system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "SandboxCover"))]
 pub struct Cover {
     /// The area.
     pub area: Area,

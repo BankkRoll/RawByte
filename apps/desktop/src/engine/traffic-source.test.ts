@@ -203,6 +203,7 @@ describe("one exchange", () => {
     process: null,
     device: null,
     referrer: null,
+    imported: [],
     tls: null,
     redirects: [
       { id: null, status: null, url: null },

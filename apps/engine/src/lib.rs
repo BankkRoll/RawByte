@@ -14,6 +14,7 @@
 //! | `policy` | Grants, scope answers and known secrets for the command layer |
 //! | `commands` | Every command |
 //! | `engine` | Shared state, opening and closing projects |
+//! | `isolated` | Outside programs, in the sandbox or not at all |
 //! | `find` | Text and regular expressions in one message, within a time limit |
 //! | `record`, `heads` | Activity records and their last entries outside the project |
 //! | `storage` | Threads of an open project |
@@ -29,6 +30,7 @@ mod files;
 mod find;
 mod heads;
 mod instance;
+mod isolated;
 mod leftovers;
 mod log;
 mod policy;

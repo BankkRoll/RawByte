@@ -198,7 +198,8 @@ $rootsBefore = Get-Roots
 $proxyBefore = Get-ProxySettings
 
 Check 'a silent installation ends with 0' ((Invoke-Program $Old '/S') -eq 0)
-foreach ($file in 'rawbyte-desktop.exe', 'rawbyte-engine.exe', 'uninstall.exe') {
+foreach ($file in 'rawbyte-desktop.exe', 'rawbyte-engine.exe', 'rawbyte-sandbox-helper.exe',
+  'rawbyte-import-worker.exe', 'uninstall.exe') {
   Check "$file is installed" (Test-Path "$program\$file")
 }
 $oldVersion = Get-Version

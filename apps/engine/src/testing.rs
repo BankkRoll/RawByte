@@ -3,7 +3,7 @@
 use std::{
     fs,
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -43,4 +43,14 @@ impl Drop for Folder {
             thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// The folder of the real helper and worker. Cargo puts unit tests deeper into its own folder.
+pub(crate) fn programs() -> PathBuf {
+    let own = crate::isolated::own_folder().unwrap();
+    own.ancestors()
+        .find(|folder| folder.join(rawbyte_sandbox::helper::FILE_NAME).is_file())
+        // Then the sandbox says what is missing. A build of the whole package has it.
+        .unwrap_or(&own)
+        .to_owned()
 }

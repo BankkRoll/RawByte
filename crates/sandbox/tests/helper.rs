@@ -1,4 +1,4 @@
-//! The small program that Rawbyte's sandbox needs next to the engine.
+//! The helper program, built for the escape tests of this crate.
 
 use std::process::ExitCode;
 

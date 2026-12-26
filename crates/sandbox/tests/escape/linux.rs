@@ -114,7 +114,7 @@ fn open_files_of_the_engine_do_not_arrive() {
     let marker = folder.path().join("open");
     fs::write(&marker, "private").unwrap();
     // The shell drops variables with a hyphen in their name, which are how Cargo names programs.
-    let programs = [("probe", probe_path()), ("helper", helper_path())]
+    let programs = [("probe", probe_path()), ("test-helper", helper_path())]
         .map(|(name, path)| format!("CARGO_BIN_EXE_rawbyte-sandbox-{name}={}", text(&path)));
     let output = Command::new("sh")
         .args(["-c", "exec 9<\"$0\"; exec env \"$@\""])

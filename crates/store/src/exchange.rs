@@ -151,6 +151,8 @@ pub enum LabelKind {
     Finding,
     /// Coverage state.
     Coverage,
+    /// What an imported file says about the exchange. Unlike a comment, no person wrote it.
+    Imported,
 }
 
 /// Label that the index fills in from the request body.
@@ -167,6 +169,7 @@ impl LabelKind {
             Self::Check => "check",
             Self::Finding => "finding",
             Self::Coverage => "coverage",
+            Self::Imported => "imported",
         }
     }
 }

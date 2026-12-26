@@ -14,14 +14,14 @@ use rawbyte_authority::{Authority, KeyStore, KeyStoreError};
 use rawbyte_client::{TlsSettings, Trust};
 use rawbyte_core::id::ProjectId;
 use rawbyte_gate::{Gate, Limits, Lookup, Resolve, Scope, StopStore, TestKind};
-use rawbyte_lab_support::{Mode, Options, client, listen};
+use rawbyte_lab_support::{Mode, Options, listen};
 use rawbyte_proxy::{
-    Ending, Event, Facts, Opening, Part, Parts, Piece, Proxy, Recorder, Recording, Settings,
+    Ending, Event, Facts, Inside, Opening, Part, Parts, Piece, Recorder, Recording, Settings,
     SocketMessage, Source,
 };
 use rawbyte_sandbox::{Credential, Exit, StartError, Stream, Way};
 use rawbyte_secrets::{AccessLog, AccessReason, Label, Secret};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::support::{Place, assert_worked, probe, stdout};
@@ -103,16 +103,12 @@ impl Recording for Notes {
     }
 }
 
-/// Hands each connection to the listener of the proxy.
-struct ToProxy(std::net::SocketAddr);
+/// Hands each connection to the proxy.
+struct ToProxy(Arc<Inside>);
 
 impl Exit for ToProxy {
-    fn serve(&self, mut stream: Stream) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        Box::pin(async move {
-            if let Ok(mut proxy) = client::connect(self.0).await {
-                let _ = copy_bidirectional(&mut stream, &mut proxy).await;
-            }
-        })
+    fn serve(&self, stream: Stream) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(self.0.serve(stream))
     }
 }
 
@@ -165,7 +161,8 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
             .unwrap();
     let authority = Arc::new(authority);
     let notes = Notes::default();
-    let start = |credential: Option<Secret>| {
+    let project = ProjectId::new();
+    let start = |source, credential: Option<Secret>| {
         let parts = Parts {
             gate: gate.clone(),
             browsing: Arc::clone(&browsing),
@@ -175,14 +172,15 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
             )),
             recorder: Arc::new(notes.clone()),
         };
-        let mut settings = Settings::new(Source::Tool(TestKind::Manual), ProjectId::new());
+        let mut settings = Settings::new(source, project);
         settings.credential = credential;
-        Proxy::start(parts, settings)
+        Inside::new(parts, settings).map(Arc::new)
     };
+    let tool = Source::Tool(TestKind::Manual);
 
     let credential = Credential::new().unwrap();
-    let proxy = start(Some(credential.secret().unwrap())).await.unwrap();
-    let way = Way::new(credential, Arc::new(ToProxy(proxy.address())));
+    let proxy = start(tool, Some(credential.secret().unwrap())).unwrap();
+    let way = Way::new(credential, Arc::new(ToProxy(Arc::clone(&proxy))));
     let target = format!("http://allowed.localhost:{port}/a");
     let run = probe(&["network", "proxy", &target]).way(way);
     let finished = place.run(run).await;
@@ -195,8 +193,8 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
     proxy.stop().await;
 
     let credential = Credential::new().unwrap();
-    let proxy = start(Some(credential.secret().unwrap())).await.unwrap();
-    let way = Way::new(credential, Arc::new(ToProxy(proxy.address())));
+    let proxy = start(tool, Some(credential.secret().unwrap())).unwrap();
+    let way = Way::new(credential, Arc::new(ToProxy(Arc::clone(&proxy))));
     let target = format!("http://other.localhost:{port}/a");
     let finished = place
         .run(probe(&["network", "proxy", &target]).way(way))
@@ -205,10 +203,10 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
     assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert_eq!(requests.load(Ordering::Acquire), 1);
 
-    // The credential of another run is not good enough, and neither is a proxy without one.
+    // The credential of another run is not good enough.
     let other = Way::new(
         Credential::new().unwrap(),
-        Arc::new(ToProxy(proxy.address())),
+        Arc::new(ToProxy(Arc::clone(&proxy))),
     );
     let target = format!("http://allowed.localhost:{port}/a");
     let finished = place
@@ -217,14 +215,19 @@ async fn a_tool_reaches_only_what_the_gate_allows() {
     let answer = stdout(&finished);
     assert!(answer.starts_with("HTTP/1.1 407"), "{answer}");
     proxy.stop().await;
-    let open = start(None).await.unwrap();
-    let way = Way::new(
-        Credential::new().unwrap(),
-        Arc::new(ToProxy(open.address())),
-    );
+
+    // A tool never gets the rights of a person, and never a proxy that asks for nothing.
+    let secret = Credential::new().unwrap().secret().unwrap();
+    assert!(start(Source::Person, Some(secret)).is_err());
+    assert!(start(tool, None).is_err());
+
+    // Behind a proxy that was stopped nothing runs.
+    let credential = Credential::new().unwrap();
+    let proxy = start(tool, Some(credential.secret().unwrap())).unwrap();
+    proxy.stop().await;
+    let way = Way::new(credential, Arc::new(ToProxy(proxy)));
     let started = place.sandbox.start(probe(&["nothing"]).way(way)).await;
     assert!(matches!(started, Err(StartError::OpenExit)), "{started:?}");
     assert_eq!(requests.load(Ordering::Acquire), 1);
-    open.stop().await;
     drop(control);
 }

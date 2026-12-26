@@ -2,9 +2,12 @@
  * Compares the installer with the programs that it installs. Its scripts cannot import their names,
  * and a name that is out of date would leave secrets behind or miss a project.
  */
+import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expect, it } from "vitest"
+
+import { PROGRAMS, STARTED_HERE } from "./programs.ts"
 
 const ROOT = resolve(import.meta.dirname, "../../..")
 const FOLDER = resolve(ROOT, "apps/desktop/src-tauri/installer")
@@ -86,4 +89,40 @@ it("uses the names of the engine and its libraries", () => {
     const name = /"([^"{]+)[^"]*"\)?$/.exec(source)?.[1] ?? ""
     expect(value?.replace("${PRODUCTNAME}", "Rawbyte"), define).toContain(name)
   }
+})
+
+it("ships every program that the app needs beside it", () => {
+  const { bundle } = JSON.parse(
+    read("apps/desktop/src-tauri/installer/bundle.json")
+  ) as { bundle: { externalBin: string[] } }
+  expect(bundle.externalBin).toEqual(
+    PROGRAMS.map((name) => `../../../target/bundle/${name}`)
+  )
+  const sources = [
+    "apps/desktop/src-tauri/src/engine.rs",
+    "crates/sandbox/src/helper/mod.rs",
+    "apps/engine/src/isolated.rs",
+  ].map(read)
+  for (const name of PROGRAMS) {
+    expect(sources.some((source) => source.includes(`"${name}.exe"`))).toBe(
+      true
+    )
+  }
+})
+
+it("makes no package without the check for those programs", () => {
+  const { build } = JSON.parse(
+    read("apps/desktop/src-tauri/tauri.conf.json")
+  ) as { build: { beforeBundleCommand: string } }
+  expect(build.beforeBundleCommand).toBe("node build/check-bundle.ts")
+  const check = (target?: string) =>
+    spawnSync(process.execPath, ["build/check-bundle.ts"], {
+      cwd: resolve(ROOT, "apps/desktop"),
+      env: { ...process.env, [STARTED_HERE]: target },
+      encoding: "utf8",
+    })
+  expect(check().stderr).toContain("desktop bundle")
+  const missing = check("no-such-target")
+  expect(missing.status).not.toBe(0)
+  expect(missing.stderr).toContain("rawbyte-engine-no-such-target is missing")
 })

@@ -74,29 +74,11 @@ impl fmt::Debug for Proxy {
 
 impl Proxy {
     /// Opens the listener. It has to be called inside a Tokio runtime.
-    pub async fn start(parts: Parts, mut settings: Settings) -> Result<Self, StartError> {
+    pub async fn start(parts: Parts, settings: Settings) -> Result<Self, StartError> {
         let door = Door::open(settings.at, settings.port, Arc::clone(&parts.browsing))
             .await
             .map_err(StartError::Listen)?;
-        let limits = settings.limits;
-        let shared = Arc::new(Shared {
-            gate: parts.gate,
-            browsing: parts.browsing,
-            authority: parts.authority,
-            tls: RwLock::new(parts.tls),
-            recorder: parts.recorder,
-            pass_through: RwLock::new(std::mem::take(&mut settings.pass_through)),
-            stores_outside: AtomicBool::new(settings.stores_outside),
-            intercept: Arc::new(Intercept::new(limits.patience)),
-            tasks: TaskTracker::new(),
-            stop: CancellationToken::new(),
-            // Zero stands for "no exchange" in events.
-            numbers: AtomicU64::new(1),
-            connections: Arc::new(Semaphore::new(limits.connections)),
-            shares: Shares::new(&limits),
-            versions: Mutex::default(),
-            settings,
-        });
+        let shared = share(parts, settings);
         let address = door.address();
         shared.tasks.spawn(accept(Arc::clone(&shared), door));
         Ok(Self { address, shared })
@@ -155,16 +137,45 @@ impl Drop for Proxy {
     }
 }
 
-async fn accept(shared: Arc<Shared>, door: Door) {
-    // SECURITY: every program on this computer can connect. Those that have not signed in get
-    // places of their own, so they cannot keep the browser out.
-    let free = if shared.settings.credential.is_some() {
+/// What the connections of one proxy have in common.
+pub(crate) fn share(parts: Parts, mut settings: Settings) -> Arc<Shared> {
+    let limits = settings.limits;
+    Arc::new(Shared {
+        gate: parts.gate,
+        browsing: parts.browsing,
+        authority: parts.authority,
+        tls: RwLock::new(parts.tls),
+        recorder: parts.recorder,
+        pass_through: RwLock::new(std::mem::take(&mut settings.pass_through)),
+        stores_outside: AtomicBool::new(settings.stores_outside),
+        intercept: Arc::new(Intercept::new(limits.patience)),
+        tasks: TaskTracker::new(),
+        stop: CancellationToken::new(),
+        // Zero stands for "no exchange" in events.
+        numbers: AtomicU64::new(1),
+        connections: Arc::new(Semaphore::new(limits.connections)),
+        shares: Shares::new(&limits),
+        versions: Mutex::default(),
+        settings,
+    })
+}
+
+/// Clients that have not signed in get places of their own.
+///
+/// SECURITY: every program on this computer can connect to a listener, and they must not keep the
+/// browser out.
+pub(crate) fn places(shared: &Shared) -> Arc<Semaphore> {
+    if shared.settings.credential.is_some() {
         Arc::new(Semaphore::new(
             shared.settings.limits.connections.div_ceil(8),
         ))
     } else {
         Arc::clone(&shared.connections)
-    };
+    }
+}
+
+async fn accept(shared: Arc<Shared>, door: Door) {
+    let free = places(&shared);
     let stop = shared.stop.clone();
     let accepting = async {
         loop {

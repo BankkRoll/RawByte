@@ -71,6 +71,15 @@ const LAYERS: &[Layer] = &[
         name: "rawbyte-sandbox",
         may_use: &["rawbyte-secrets"],
     },
+    // Only the worker in the sandbox uses it, so it knows neither the store nor the gate.
+    Layer {
+        name: "rawbyte-import",
+        may_use: &["rawbyte-core", "rawbyte-secrets", "rawbyte-transform"],
+    },
+    Layer {
+        name: "rawbyte-pack",
+        may_use: &["rawbyte-core"],
+    },
     Layer {
         name: "rawbyte-protocol",
         may_use: &["rawbyte-core"],

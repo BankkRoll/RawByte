@@ -28,6 +28,7 @@ use crate::{
     engine::{Engine, Folders},
     files::private_folder,
     instance::{Claim, Instance},
+    isolated::{Isolated, own_folder},
     log::Log,
     policy::{EnginePolicy, KnownSecrets},
     record::{ActivityFiles, OpenProject},
@@ -148,6 +149,7 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
         Arc::clone(&installation),
         Arc::clone(&log),
         Arc::new(SystemKeychain::new()),
+        open_isolated(&folders, &log).await?,
     ));
     let catalog = catalog(&engine).map_err(|error| {
         log.write("a command cannot be registered", &error);
@@ -206,6 +208,15 @@ fn open_installation(folders: &Folders, log: &Arc<Log>) -> Result<Arc<OpenProjec
     OpenProject::open(open, &folders.heads(), log).map(Arc::new)
 }
 
+/// Programs from outside need a sandbox. The engine also runs without one, and then refuses them.
+async fn open_isolated(folders: &Folders, log: &Arc<Log>) -> Result<Isolated, Reason> {
+    let programs = own_folder().map_err(|error| {
+        log.write("the folder of the program is not known", &error);
+        "The folder of the program is not known. Install Rawbyte again."
+    })?;
+    Ok(Isolated::open(&folders.runs(), &programs, Arc::clone(log)).await)
+}
+
 async fn live(running: Running, linger: Duration, told: bool) {
     let Running {
         instance,
@@ -231,7 +242,8 @@ async fn live(running: Running, linger: Duration, told: bool) {
     // The channel closes with this task.
     let _ = accepting.await;
     engine.controls.clear();
-    if !executor.shutdown(STOP_LIMIT).await {
+    let (stopped, ()) = tokio::join!(executor.shutdown(STOP_LIMIT), engine.isolated.close());
+    if !stopped {
         engine.log.write(
             "commands did not stop in time",
             &"their end is not recorded",

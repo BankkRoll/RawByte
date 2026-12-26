@@ -1,13 +1,15 @@
 /**
  * Builds the installers of this system: `pnpm bundle`, with options for `tauri build` after it.
  *
- * The engine is a program of its own and has to lie beside the app. Tauri takes such a program only
- * from a file with the name of the target in it, and stops every build of the app while that file is
- * missing. So the file and the setting for it exist only here.
+ * The engine and the helper of its sandbox are programs of their own and have to lie beside the app.
+ * Tauri takes such a program only from a file with the name of the target in it, and stops every
+ * build of the app while that file is missing. So the files and the setting for them exist only here.
  */
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync } from "node:fs"
+import { copyFileSync, mkdirSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
+
+import { PROGRAMS, STARTED_HERE } from "./programs.ts"
 
 const APP = resolve(import.meta.dirname, "..")
 const ROOT = resolve(APP, "../..")
@@ -35,12 +37,17 @@ const file = target.includes("windows") ? ".exe" : ""
 const engine = ["build", "--release", "--locked", "--package", "rawbyte-engine"]
 run("cargo", chosen ? [...engine, "--target", chosen] : engine, ROOT)
 
+// A program of an earlier build must not stand in for one that is missing now.
 const folder = resolve(ROOT, "target/bundle")
+rmSync(folder, { recursive: true, force: true })
 mkdirSync(folder, { recursive: true })
-copyFileSync(
-  resolve(ROOT, "target", chosen ?? "", "release", `rawbyte-engine${file}`),
-  resolve(folder, `rawbyte-engine-${target}${file}`)
-)
+for (const name of PROGRAMS) {
+  copyFileSync(
+    resolve(ROOT, "target", chosen ?? "", "release", `${name}${file}`),
+    resolve(folder, `${name}-${target}${file}`)
+  )
+}
+process.env[STARTED_HERE] = target
 
 run(
   process.execPath,

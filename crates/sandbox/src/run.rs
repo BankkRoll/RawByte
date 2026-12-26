@@ -64,6 +64,12 @@ impl Stop {
                 .compare_exchange(0, reason_code(reason), Ordering::AcqRel, Ordering::Acquire);
     }
 
+    /// Refuses to go on with a start that was stopped.
+    pub(crate) fn check(&self) -> Result<(), StartError> {
+        self.get()
+            .map_or(Ok(()), |reason| Err(StartError::Stopped(reason)))
+    }
+
     fn get(&self) -> Option<StopReason> {
         let code = self.0.load(Ordering::Acquire);
         [
@@ -111,9 +117,10 @@ impl std::fmt::Debug for End {
     }
 }
 
-/// Ends the program when nobody waits for it any more.
+/// Ends the program when nobody waits for it any more. It exists before the program does, so that
+/// a stop during the start is not lost.
 #[derive(Debug)]
-struct Guard(Arc<Stop>);
+pub(crate) struct Guard(pub(crate) Arc<Stop>);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -153,20 +160,19 @@ impl Run {
             },
         }
     }
-
-    pub(crate) fn stop_handle(&self) -> Weak<Stop> {
-        Arc::downgrade(&self.guard.0)
-    }
 }
 
 /// Starts the program on a thread of its own.
-pub(crate) async fn start(prepared: Prepared, serving: Option<Serving>) -> Result<Run, StartError> {
+pub(crate) async fn start(
+    prepared: Prepared,
+    serving: Option<Serving>,
+    guard: Guard,
+) -> Result<Run, StartError> {
     let limits = prepared.limits;
     let output = Arc::new(Output::new(
         limits.output_bytes,
         limits.output_bytes_per_second,
     ));
-    let guard = Guard(Arc::default());
     let (started_send, started) = oneshot::channel();
     let (end_send, end) = oneshot::channel();
     let thread_output = Arc::clone(&output);
@@ -175,7 +181,10 @@ pub(crate) async fn start(prepared: Prepared, serving: Option<Serving>) -> Resul
     std::thread::Builder::new()
         .name("sandbox run".to_owned())
         .spawn(move || {
-            let launched = match launch(&prepared, &thread_output) {
+            let launched = match stop
+                .check()
+                .and_then(|()| launch(&prepared, &thread_output))
+            {
                 Ok(launched) => launched,
                 Err(error) => {
                     drop(prepared);

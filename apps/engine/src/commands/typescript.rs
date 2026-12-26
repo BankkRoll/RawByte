@@ -337,7 +337,24 @@ fn checked(schema: &Value) -> Value {
     if kept.is_empty() {
         return Value::Bool(true);
     }
+    if let Some(words) = words_of(&kept) {
+        return json!({ "enum": words });
+    }
     Value::Object(kept)
+}
+
+/// The words of a choice between fixed texts. A list of them says the same in a third of the
+/// size, and the window loads all schemas before its first screen.
+fn words_of(schema: &Keywords) -> Option<Vec<&Value>> {
+    let members = schema.get("oneOf").filter(|_| schema.len() == 1)?;
+    members
+        .as_array()?
+        .iter()
+        .map(|member| {
+            let word = member.get("const").filter(|word| word.is_string())?;
+            (*member == json!({ "const": word, "type": "string" })).then_some(word)
+        })
+        .collect()
 }
 
 fn comment(text: &mut String, schema: &Keywords, indent: &str) -> bool {

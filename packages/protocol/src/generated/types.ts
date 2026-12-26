@@ -235,6 +235,8 @@ export interface Description {
 export interface DetailsText {
   /** Device that sent the request. */
   device: string | null
+  /** What an imported file says about the exchange. */
+  imported: string[]
   /** Address of the target. */
   ip: string | null
   /** Program that sent the request. */
@@ -452,6 +454,21 @@ export interface HourSettings {
   zone: string
 }
 
+/** Formats that can be imported. */
+export type ImportFormat =
+  /** Found by the content. */
+  | "auto"
+  /** Items saved by Burp Suite. */
+  | "burp_xml"
+  /** HTTP archive. */
+  | "har"
+  /** Postman collection. */
+  | "postman"
+  /** `OpenAPI` or Swagger description. */
+  | "open_api"
+  /** One raw HTTP/1 request. */
+  | "raw"
+
 /** One running command. */
 export interface Job {
   /** The question that a person has to answer first. */
@@ -497,6 +514,16 @@ export type Kind =
   | "port_scan"
   /** Traffic meant to measure or exhaust capacity. */
   | "load"
+
+/** One kind of thing that is not part of a message. */
+export interface LeftOut {
+  /** How often. */
+  count: number
+  /** Why, and where it is now. */
+  reason: string
+  /** Its name in the file. */
+  what: string
+}
 
 /** What is there. */
 export interface Leftovers {
@@ -853,6 +880,41 @@ export interface RowText {
   scheme: string | null
   /** Title of an HTML response. */
   title: string | null
+}
+
+/** Something that a program could try to reach. */
+export type SandboxArea =
+  /** Files of the person. */
+  | "files"
+  /** The network, name lookup and local services. */
+  | "network"
+  /** Other processes and their memory. */
+  | "processes"
+  /** Settings, sign-in entries and the registry. */
+  | "settings"
+  /** Screen, keyboard, clipboard and windows. */
+  | "desktop"
+  /** Memory, processor time and process count. */
+  | "resources"
+  /** Disk space. */
+  | "disk"
+
+/** How well one area is covered on this system. */
+export interface SandboxCover {
+  /** The area. */
+  area: SandboxArea
+  /** What is enforced. */
+  enforced: string
+  /** What remains possible, if anything. */
+  remains: string | null
+}
+
+/** Why no outside program can run. */
+export interface SandboxProblem {
+  /** What a person can do about it. */
+  fix: string | null
+  /** What is missing. */
+  reason: string
 }
 
 /** What may be tested. An empty scope allows nothing. */
@@ -1382,6 +1444,40 @@ export interface HistoryUndoOutput {
   items: string[]
 }
 
+/** One piece of the file. */
+export interface ImportAddInput {
+  /** The bytes as Base64, at most 2 MiB. */
+  content: string
+  /** Where the piece starts. Zero starts a new file. */
+  offset: number
+}
+
+/** What has arrived. */
+export interface ImportAddOutput {
+  /** Bytes so far, which is where the next piece starts. */
+  size: number
+}
+
+/** Which file, and how to read it. */
+export interface ImportRunInput {
+  /** Its format. */
+  format?: ImportFormat
+  /** Size of the whole file that was handed over. */
+  size: number
+}
+
+/** What came out of the file. */
+export interface ImportRunOutput {
+  /** Requests that are in the project now. */
+  added: number
+  /** The format that was read. Null when the file could not be read to its end. */
+  format: ImportFormat | null
+  /** Kinds of things in the file that no message can hold. */
+  left_out: Untrusted<LeftOut[]>
+  /** How many further things were left out, beyond the list. */
+  more_left_out: number
+}
+
 /** Input of stopping a job. */
 export interface JobCancelInput {
   /** The job. */
@@ -1640,6 +1736,19 @@ export type RuleListAllowedInput = Record<string, never>
 export interface RuleListAllowedOutput {
   /** Rules, newest first. */
   rules: ListedRule[]
+}
+
+/** Input of a command that needs none. */
+export type SandboxStatusInput = Record<string, never>
+
+/** Whether outside programs can run here, and how they are held. */
+export interface SandboxStatusOutput {
+  /** What is held in each area, and what remains possible. */
+  covers: SandboxCover[]
+  /** Name of the method. Null when the isolation is not complete, and then no outside program runs at all. */
+  method: string | null
+  /** Why nothing can run. */
+  problem: SandboxProblem | null
 }
 
 /** Input of the scope test. */
@@ -2004,6 +2113,8 @@ export interface Commands {
   "evidence.unpin": { input: EvidenceUnpinInput; output: EvidenceUnpinOutput }
   "history.redo": { input: HistoryRedoInput; output: HistoryRedoOutput }
   "history.undo": { input: HistoryUndoInput; output: HistoryUndoOutput }
+  "import.add": { input: ImportAddInput; output: ImportAddOutput }
+  "import.run": { input: ImportRunInput; output: ImportRunOutput }
   "job.cancel": { input: JobCancelInput; output: JobCancelOutput }
   "job.list": { input: JobListInput; output: JobListOutput }
   "project.archive": {
@@ -2047,6 +2158,7 @@ export interface Commands {
     input: RuleListAllowedInput
     output: RuleListAllowedOutput
   }
+  "sandbox.status": { input: SandboxStatusInput; output: SandboxStatusOutput }
   "scope.explain": { input: ScopeExplainInput; output: ScopeExplainOutput }
   "scope.set": { input: ScopeSetInput; output: ScopeSetOutput }
   "scope.set_limits": {

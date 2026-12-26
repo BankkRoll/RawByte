@@ -26,7 +26,7 @@ pub(crate) fn probe_path() -> PathBuf {
 }
 
 pub(crate) fn helper_path() -> PathBuf {
-    built("CARGO_BIN_EXE_rawbyte-sandbox-helper")
+    built("CARGO_BIN_EXE_rawbyte-sandbox-test-helper")
 }
 
 /// Far below the caps that the payloads carry themselves.

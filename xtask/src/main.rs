@@ -70,7 +70,7 @@ fn enter_root() -> Result<(), Failure> {
 fn start(args: &[&str]) -> Result<(), Failure> {
     match args {
         ["setup"] => setup::setup(),
-        ["dev"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "dev"]),
+        ["dev"] => develop(),
         ["test"] => test_rust().and_then(|()| test_interface()),
         ["test", "rust"] => test_rust(),
         ["test", "interface"] => test_interface(),
@@ -78,7 +78,7 @@ fn start(args: &[&str]) -> Result<(), Failure> {
         ["style"] => style(),
         ["clippy"] => lint_rust(),
         ["rules"] => rules(),
-        ["build"] => run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "build"]),
+        ["build"] => run("pnpm", &["--filter", "@rawbyte/desktop", "bundle"]),
         ["commits", "--message", file] => commits::check_file(file),
         ["commits", range] => commits::check_range(range),
         ["audit"] => scans::audit(),
@@ -100,6 +100,12 @@ fn start(args: &[&str]) -> Result<(), Failure> {
 /// Builds the interface, because the desktop crate embeds it when it is compiled.
 fn build_interface() -> Result<(), Failure> {
     run("pnpm", &["-r", "--if-present", "build"])
+}
+
+/// The app looks for the engine, and the engine for its helper, only in its own folder.
+fn develop() -> Result<(), Failure> {
+    run("cargo", &["build", "--package", "rawbyte-engine", "--bins"])?;
+    run("pnpm", &["--filter", "@rawbyte/desktop", "tauri", "dev"])
 }
 
 fn test_rust() -> Result<(), Failure> {

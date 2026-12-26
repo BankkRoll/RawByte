@@ -3827,9 +3827,11 @@ dependencies = [
  "rawbyte-commands",
  "rawbyte-core",
  "rawbyte-gate",
+ "rawbyte-import",
  "rawbyte-keychain",
  "rawbyte-protocol",
  "rawbyte-query",
+ "rawbyte-sandbox",
  "rawbyte-secrets",
  "rawbyte-store",
  "rawbyte-transform",
@@ -3858,6 +3860,22 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "rawbyte-import"
+version = "0.0.0"
+dependencies = [
+ "data-encoding",
+ "jiff",
+ "proptest",
+ "quick-xml",
+ "rawbyte-core",
+ "rawbyte-secrets",
+ "rawbyte-transform",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3963,6 +3981,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawbyte-pack"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rawbyte-core",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rawbyte-protocol"
 version = "0.0.0"
 dependencies = [
@@ -4041,6 +4071,7 @@ dependencies = [
  "rawbyte-lab-support",
  "rawbyte-proxy",
  "rawbyte-secrets",
+ "schemars 1.2.3",
  "seccompiler",
  "serde",
  "serde_json",

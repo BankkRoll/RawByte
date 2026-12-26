@@ -1,6 +1,8 @@
 //! The real engine process, attacked and used over its real channel.
 
 #[cfg(test)]
+mod isolated;
+#[cfg(test)]
 mod support;
 
 use std::{sync::Arc, time::Duration};

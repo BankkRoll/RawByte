@@ -55,7 +55,7 @@ fn main() -> ExitCode {
         ["run", program] => start(Path::new(program)),
         // The second one is asked of the helper. This one finds a way out, which must stop every run.
         ["nothing"] | ["attempt", ..] => Ok(()),
-        ["desktop" | "forward" | "isolate" | "listen", ..] => {
+        ["build" | "desktop" | "forward" | "isolate" | "listen", ..] => {
             return rawbyte_sandbox::helper::main();
         }
         ["say", text @ ..] => {

@@ -51,6 +51,7 @@ pub(crate) use self::{
 use crate::{
     Area, Cover, Isolation, Part, PathError, StartError, exit,
     folder::{RunFolder, RunId},
+    helper,
     system::{Ended, Launch, Launched, Used},
 };
 
@@ -76,7 +77,6 @@ pub(crate) const VARIABLES: &[&str] = &[
 pub(crate) const NETWORK_FIX: &str = "Turn on the services Windows Defender Firewall and Base \
      Filtering Engine, then try again.";
 
-const HELPER: &str = "rawbyte-sandbox-helper.exe";
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Name of the `AppContainer` of a run.
@@ -166,7 +166,7 @@ pub(crate) fn copy_helper(
     let (file, _) = crate::path::open_program(helper).map_err(|_| no_helper())?;
     budget.copy(
         &file,
-        &helper_folder(folder).join(HELPER),
+        &helper_folder(folder).join(helper::FILE_NAME),
         crate::folder::Mode::Program,
     )
 }
@@ -323,7 +323,7 @@ fn start_forwarder(launch: &Launch<'_>, place: &Place<'_>) -> Result<(Process, u
     let (_, stderr) = pipe().map_err(broken)?;
     let variables = environment(launch, None).map_err(broken)?;
     let process = place.start(&Start {
-        program: &plain(&helper_folder(launch.folder).join(HELPER)),
+        program: &plain(&helper_folder(launch.folder).join(helper::FILE_NAME)),
         arguments: &["forward".into(), pipe::address(launch.folder).into()],
         variables: &variables,
         folder: &plain(&launch.folder.work()),

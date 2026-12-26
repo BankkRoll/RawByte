@@ -23,6 +23,7 @@
 //! # Modules
 //!
 //! - `listen`: the only socket
+//! - [`Inside`]: the same proxy for one sandboxed tool, without a socket
 //! - `wire`, `http1`, `split`, `websocket`: reading bytes without changing them
 //! - `connection`, `secure`, `http2`: the side of the browser
 //! - `route`: what is in scope, and which connections a request may use
@@ -38,6 +39,7 @@ mod exchange;
 mod failure;
 mod http1;
 mod http2;
+mod inside;
 mod intercept;
 mod listen;
 mod proxy;
@@ -54,6 +56,7 @@ mod wire;
 
 pub use failure::{Failure, Problem};
 pub use http1::Malformed;
+pub use inside::{Inside, NotForTools};
 pub use intercept::{
     Action, Content, DecideError, Direction, Filter, Intercept, Reply, Switches, Waiting, WhenOff,
 };

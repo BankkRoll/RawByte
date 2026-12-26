@@ -5,6 +5,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm build",
+    "beforeBundleCommand": "node build/check-bundle.ts",
     "devUrl": "http://127.0.0.1:5173",
     "frontendDist": "../dist",
     "removeUnusedCommands": true
