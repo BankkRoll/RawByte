@@ -4,11 +4,17 @@ import * as React from "react"
 const loadTraffic = () => import("@/traffic/traffic-screen")
 const loadProjects = () => import("@/projects/project-home")
 const loadDecoder = () => import("@/decoder/decoder-screen")
+const loadIntercept = () => import("@/capture/intercept-screen")
 const loadReplay = () => import("@/replay/replay-screen")
 
 /** Shows the traffic of the open project. */
 export const TrafficScreen = React.lazy(async () => ({
   default: (await loadTraffic()).TrafficScreen,
+}))
+
+/** Holds traffic until the person decides about it. */
+export const InterceptScreen = React.lazy(async () => ({
+  default: (await loadIntercept()).InterceptScreen,
 }))
 
 /** Sends requests again and compares the answers. */
@@ -38,7 +44,13 @@ const PRELOAD_AFTER_MS = 1_000
 export function usePreloadedScreens(): void {
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      for (const load of [loadTraffic, loadReplay, loadDecoder, loadProjects]) {
+      for (const load of [
+        loadTraffic,
+        loadIntercept,
+        loadReplay,
+        loadDecoder,
+        loadProjects,
+      ]) {
         // Opening the screen loads it again and reports the failure where it matters.
         load().catch(() => undefined)
       }

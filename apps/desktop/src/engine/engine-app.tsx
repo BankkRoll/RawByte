@@ -7,6 +7,7 @@ import { PermissionsContext } from "@/permissions/permissions-context"
 import { ProjectsProvider, useProjects } from "@/projects/projects-context"
 import { RemovalContext } from "@/removal/removal-context"
 
+import { createCaptureSource } from "./capture-source"
 import { createPermissionsSource } from "./permissions-source"
 import { ProjectClient } from "./project-client"
 import { createProjectsSource } from "./projects-source"
@@ -42,6 +43,7 @@ function OpenProjectApp({ client, ...props }: { client: Client } & AppProps) {
     const caller = new ProjectClient(client, store, id)
     return {
       traffic: createTrafficSource(caller, id),
+      capture: createCaptureSource(caller, id),
       permissions: createPermissionsSource(caller, id),
       questions: createQuestionsSource(caller, id),
     }
@@ -50,6 +52,7 @@ function OpenProjectApp({ client, ...props }: { client: Client } & AppProps) {
     <PermissionsContext value={sources?.permissions ?? null}>
       <App
         traffic={sources?.traffic ?? null}
+        capture={sources?.capture ?? null}
         questions={sources?.questions ?? null}
         decoder={decoder}
         {...props}

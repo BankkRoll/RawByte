@@ -24,6 +24,9 @@ import { useShortcuts } from "@/actions/use-shortcuts"
 import { AgentProvider } from "@/agent/agent-context"
 import type { ChatSource } from "@/agent/source"
 import type { AreaId } from "@/areas/areas"
+import { CaptureBar } from "@/capture/capture-bar"
+import { CaptureProvider } from "@/capture/capture-context"
+import type { CaptureSource } from "@/capture/source"
 import { DecoderProvider } from "@/decoder/decoder-context"
 import type { DecoderSource } from "@/decoder/source"
 import { LeavingQuestion } from "@/engine/leaving-question"
@@ -70,6 +73,7 @@ const ProjectActions = React.lazy(async () => ({
  * The whole window: top bar, left rail, workspace, side panel and bottom bar.
  *
  * @param props.traffic The traffic of the open project, or null without an engine.
+ * @param props.capture The proxy of the open project, or null without an engine.
  * @param props.replay Sends requests, or null without an engine.
  * @param props.questions What waits for the person in the open project, or null without an engine.
  * @param props.chat The conversations of the open project, or null without a model.
@@ -78,6 +82,7 @@ const ProjectActions = React.lazy(async () => ({
  */
 export function App({
   traffic = null,
+  capture = null,
   replay = null,
   questions = null,
   chat = null,
@@ -85,6 +90,7 @@ export function App({
   startIn,
 }: {
   traffic?: TrafficSource | null
+  capture?: CaptureSource | null
   replay?: ReplaySource | null
   questions?: ProjectQuestions | null
   chat?: ChatSource | null
@@ -255,116 +261,119 @@ export function App({
       }}
     >
       <TooltipProvider delayDuration={400}>
-        <DecoderProvider source={decoder}>
-          <TrafficProvider key={projectId ?? "none"} source={traffic}>
-            <ReplayProvider source={replay}>
-              <AgentProvider
-                source={chat}
-                onShow={() => {
-                  if (activeTab?.area !== "agent") showAgentPanel()
-                }}
-              >
-                <div className="flex h-dvh flex-col overflow-hidden">
-                  <a
-                    href="#workspace"
-                    className="sr-only z-50 bg-background text-xs focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:border focus:p-2"
-                  >
-                    {t("app.skipToWorkspace")}
-                  </a>
-                  <TopBar
-                    isNarrow={isZoomed}
-                    sidebar={
-                      hasDockedLabels
-                        ? "names"
-                        : isRailDocked
-                          ? "icons"
-                          : "hidden"
-                    }
-                    isSidebarOpen={hasDockedLabels || isRailOver}
-                    onOpenSettings={openSettings}
-                    onOpenApprovals={showAgentPanel}
-                  />
-                  <LeavingQuestion />
-                  <React.Suspense>
-                    <ProjectActions questions={questions} />
-                  </React.Suspense>
-                  <div className="relative flex min-h-0 flex-1">
-                    {isRailOver && (
-                      <button
-                        type="button"
-                        aria-label={t("rail.close")}
-                        className="absolute inset-0 z-30 bg-overlay"
-                        onClick={() => setIsRailOverlayOpen(false)}
-                      />
-                    )}
-                    {(isRailDocked || isRailOver) && (
-                      <div className={isRailDocked ? "shrink-0" : undefined}>
-                        {/* The width below an open sidebar stays, so that nothing moves. */}
-                        {isRailDocked && isRailOver && (
-                          <div className="h-full w-12" />
-                        )}
-                        <div
-                          className={
-                            isRailOver
-                              ? "absolute inset-y-0 left-0 z-30"
-                              : "h-full"
-                          }
-                        >
-                          <LeftRail
-                            active={activeTab?.area ?? null}
-                            hasLabels={isRailOver || hasDockedLabels}
-                          />
+        <CaptureProvider source={capture}>
+          <DecoderProvider source={decoder}>
+            <TrafficProvider key={projectId ?? "none"} source={traffic}>
+              <ReplayProvider source={replay}>
+                <AgentProvider
+                  source={chat}
+                  onShow={() => {
+                    if (activeTab?.area !== "agent") showAgentPanel()
+                  }}
+                >
+                  <div className="flex h-dvh flex-col overflow-hidden">
+                    <a
+                      href="#workspace"
+                      className="sr-only z-50 bg-background text-xs focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:border focus:p-2"
+                    >
+                      {t("app.skipToWorkspace")}
+                    </a>
+                    <TopBar
+                      isNarrow={isZoomed}
+                      sidebar={
+                        hasDockedLabels
+                          ? "names"
+                          : isRailDocked
+                            ? "icons"
+                            : "hidden"
+                      }
+                      isSidebarOpen={hasDockedLabels || isRailOver}
+                      onOpenSettings={openSettings}
+                      onOpenApprovals={showAgentPanel}
+                    />
+                    <LeavingQuestion />
+                    <CaptureBar />
+                    <React.Suspense>
+                      <ProjectActions questions={questions} />
+                    </React.Suspense>
+                    <div className="relative flex min-h-0 flex-1">
+                      {isRailOver && (
+                        <button
+                          type="button"
+                          aria-label={t("rail.close")}
+                          className="absolute inset-0 z-30 bg-overlay"
+                          onClick={() => setIsRailOverlayOpen(false)}
+                        />
+                      )}
+                      {(isRailDocked || isRailOver) && (
+                        <div className={isRailDocked ? "shrink-0" : undefined}>
+                          {/* The width below an open sidebar stays, so that nothing moves. */}
+                          {isRailDocked && isRailOver && (
+                            <div className="h-full w-12" />
+                          )}
+                          <div
+                            className={
+                              isRailOver
+                                ? "absolute inset-y-0 left-0 z-30"
+                                : "h-full"
+                            }
+                          >
+                            <LeftRail
+                              active={activeTab?.area ?? null}
+                              hasLabels={isRailOver || hasDockedLabels}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    )}
-                    <div className="relative min-w-0 flex-1">
-                      {isPanelOpen && isPanelBeside ? (
-                        <ResizablePanelGroup
-                          key={panelWidth}
-                          orientation="horizontal"
-                          resizeTargetMinimumSize={{ fine: 9, coarse: 24 }}
-                        >
-                          <ResizablePanel id="workspace-panel" minSize={480}>
-                            {workspace}
-                          </ResizablePanel>
-                          <ResizableHandle aria-label={t("panel.divider")} />
-                          <ResizablePanel
-                            id="side-panel"
-                            defaultSize={panelWidth}
-                            minSize={PANEL_WIDTH.min}
-                            maxSize={PANEL_WIDTH.max}
-                            groupResizeBehavior="preserve-pixel-size"
+                      )}
+                      <div className="relative min-w-0 flex-1">
+                        {isPanelOpen && isPanelBeside ? (
+                          <ResizablePanelGroup
+                            key={panelWidth}
+                            orientation="horizontal"
+                            resizeTargetMinimumSize={{ fine: 9, coarse: 24 }}
+                          >
+                            <ResizablePanel id="workspace-panel" minSize={480}>
+                              {workspace}
+                            </ResizablePanel>
+                            <ResizableHandle aria-label={t("panel.divider")} />
+                            <ResizablePanel
+                              id="side-panel"
+                              defaultSize={panelWidth}
+                              minSize={PANEL_WIDTH.min}
+                              maxSize={PANEL_WIDTH.max}
+                              groupResizeBehavior="preserve-pixel-size"
+                            >
+                              {panel}
+                            </ResizablePanel>
+                          </ResizablePanelGroup>
+                        ) : (
+                          workspace
+                        )}
+                        {isPanelOpen && !isPanelBeside && (
+                          <div
+                            className="absolute inset-y-0 right-0 z-20 w-90 max-w-full border-l"
+                            data-testid="panel-overlay"
                           >
                             {panel}
-                          </ResizablePanel>
-                        </ResizablePanelGroup>
-                      ) : (
-                        workspace
-                      )}
-                      {isPanelOpen && !isPanelBeside && (
-                        <div
-                          className="absolute inset-y-0 right-0 z-20 w-90 max-w-full border-l"
-                          data-testid="panel-overlay"
-                        >
-                          {panel}
-                        </div>
-                      )}
+                          </div>
+                        )}
+                      </div>
                     </div>
+                    <BottomBar isNarrow={isZoomed} />
                   </div>
-                  <BottomBar isNarrow={isZoomed} />
-                </div>
-                <CommandPalette
-                  isOpen={isPaletteOpen}
-                  onOpenChange={setIsPaletteOpen}
-                />
-                <Toaster
-                  position="bottom-right"
-                  offset={{ bottom: 34, right: 8 }}
-                />
-              </AgentProvider>
-            </ReplayProvider>
-          </TrafficProvider>
-        </DecoderProvider>
+                  <CommandPalette
+                    isOpen={isPaletteOpen}
+                    onOpenChange={setIsPaletteOpen}
+                  />
+                  <Toaster
+                    position="bottom-right"
+                    offset={{ bottom: 34, right: 8 }}
+                  />
+                </AgentProvider>
+              </ReplayProvider>
+            </TrafficProvider>
+          </DecoderProvider>
+        </CaptureProvider>
       </TooltipProvider>
     </ActionContext>
   )

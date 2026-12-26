@@ -5,7 +5,7 @@ import {
 } from "@/traffic/compare"
 import type {
   ExchangeId,
-  SideInput,
+  MessageSide,
   TrafficRow,
   TrafficSource,
 } from "@/traffic/source"
@@ -51,7 +51,7 @@ export async function rowOf(
   }
 }
 
-const upper = (side: SideInput, part: "Header" | "Body") =>
+const upper = (side: MessageSide, part: "Header" | "Body") =>
   `${side}${part}` as const
 
 function named(difference: ExchangeDifference): VersionDifference {

@@ -179,6 +179,8 @@ describe("one exchange", () => {
         ),
         request: null,
         response: null,
+        sent: null,
+        delivered: null,
         notes: [],
         evidence: [],
         body: null,
@@ -205,6 +207,10 @@ describe("one exchange", () => {
     referrer: null,
     imported: [],
     tls: null,
+    failure: null,
+    interim: [],
+    trailers: [],
+    outside: null,
     redirects: [
       { id: null, status: null, url: null },
       { id: exchange, status: 200, url: "https://app.example/" },
@@ -213,6 +219,7 @@ describe("one exchange", () => {
   const details = {
     is_encrypted: null,
     is_reused: null,
+    outcome: null,
     timings: null,
     traffic: untrusted(text),
   }

@@ -6,11 +6,12 @@ import type { ScreenActionMap } from "@/actions/screen-actions"
 import { useAgent } from "@/agent/agent-context"
 import type { Attachment, ExchangePart } from "@/agent/source"
 import { t } from "@/messages"
+import { c } from "@/messages/capture"
 
 import { urlOf } from "./copy/table"
 import { formatCount } from "./formats"
 import type { SelectedPlace } from "./message-selection"
-import type { TrafficRow } from "./source"
+import type { MessageSide, SideInput, TrafficRow } from "./source"
 import type { Traffic } from "./traffic-context"
 
 /** Most requests that go along at once. More would fill the context of almost every model. */
@@ -92,18 +93,24 @@ export function useAskAgent(
     },
     "message.askSelection": {
       run: () => {
-        if (isHere && place.range) {
-          askPart({ side: place.side, range: place.range })()
-        }
+        if (!isHere || !place.range) return
+        const { side, range } = place
+        if (isOriginal(side)) askPart({ side, range })()
       },
       reason: noAgent ?? selectionReason(isHere ? place : null),
     },
   }
 }
 
+/** The agent reads messages as their authors wrote them, and places count in those bytes. */
+const isOriginal = (side: SideInput): side is MessageSide =>
+  side === "request" || side === "response"
+
 const selectionReason = (place: SelectedPlace | null) =>
   !place
     ? t("unavailable.noBytes")
     : place.range === null
       ? t("askAgent.notExact")
-      : undefined
+      : isOriginal(place.side)
+        ? undefined
+        : c("version.notForAgent")

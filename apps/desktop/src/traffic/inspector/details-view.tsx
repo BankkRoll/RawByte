@@ -4,6 +4,7 @@ import { Button } from "@rawbyte/ui/components/button"
 import { UntrustedText } from "@rawbyte/ui/components/untrusted-text"
 
 import { type MessageKey, t } from "@/messages"
+import { c, isCaptureText } from "@/messages/capture"
 import { ErrorState, LoadingState } from "@/states/screen-states"
 
 import { Status } from "../cells"
@@ -102,6 +103,7 @@ export function DetailsView({
               ],
             ]}
           />
+          <Ending details={value} />
         </Group>
         <Group title={t("details.tls")}>
           {value.tls ? (
@@ -132,6 +134,39 @@ export function DetailsView({
         </Group>
       </div>
     </div>
+  )
+}
+
+/** How the exchange ended. Lines that would say nothing are left out. */
+function Ending({ details }: { details: ExchangeDetails }) {
+  const { outcome, failure, interim, trailers, outside } = details
+  const name = `outcome.${outcome}`
+  const facts = [
+    ["details.outcome", isCaptureText(name) ? c(name) : outcome],
+    ["details.failure", failure],
+    ["details.outside", outside],
+    ["details.interim", interim.length > 0 ? interim.join(", ") : null],
+    [
+      "details.trailers",
+      trailers.length > 0
+        ? trailers.map((field) => `${field.name}: ${field.value}`).join("; ")
+        : null,
+    ],
+  ] as const
+  return (
+    <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-3">
+      {facts.map(
+        ([label, value]) =>
+          value !== null && (
+            <div key={label} className="col-span-2 grid grid-cols-subgrid">
+              <dt className="text-muted-foreground">{c(label)}</dt>
+              <dd className="wrap-anywhere">
+                <UntrustedText text={value} limit={2_000} />
+              </dd>
+            </div>
+          )
+      )}
+    </dl>
   )
 }
 

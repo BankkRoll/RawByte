@@ -9,6 +9,7 @@ import { Kbd } from "@rawbyte/ui/components/kbd"
 import { Tabs, TabsList, TabsTrigger } from "@rawbyte/ui/components/tabs"
 
 import { useActions } from "@/actions/action-context"
+import { useCapture } from "@/capture/capture-context"
 import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
 import { useReplay } from "@/replay/replay-context"
@@ -21,6 +22,7 @@ import { LAYOUTS, type PaneArea, type ViewId } from "./layouts"
 import { PaneTree } from "./pane-tree"
 import {
   DecoderScreen,
+  InterceptScreen,
   NoProject,
   ProjectHome,
   ReplayScreen,
@@ -48,6 +50,7 @@ export function AreaView({
   const name = t(areaTitle(area))
   const panelId = React.useId()
   const traffic = useTraffic()
+  const capture = useCapture()
   const decoder = useDecoder()
   const projects = useProjects()
   // While the lists are read for the first time, nobody knows whether a project is open.
@@ -55,7 +58,9 @@ export function AreaView({
     projects !== null &&
     projects.state.lists !== null &&
     projects.state.open === null &&
-    (current.id === "history" || current.id === "replay")
+    (current.id === "history" ||
+      current.id === "intercept" ||
+      current.id === "replay")
   const replay = useReplay()
   usePreloadedScreens()
   const hasTraffic = traffic !== null && current.id === "history"
@@ -103,6 +108,12 @@ export function AreaView({
               traffic={traffic}
               layout={current.layout}
               name={t("view.replay")}
+            />
+          ) : capture !== null && current.id === "intercept" ? (
+            <InterceptScreen
+              store={capture}
+              layout={current.layout}
+              name={t("view.intercept")}
             />
           ) : decoder !== null && current.id === "decoder" ? (
             <DecoderScreen

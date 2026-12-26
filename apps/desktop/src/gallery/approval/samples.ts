@@ -174,6 +174,20 @@ export function removalApproval(
   })
 }
 
+/** Asks for a change of the proxy that only a person can allow. */
+export function captureApproval(
+  number: number,
+  sentence: string,
+  allow: string
+): ApprovalSample {
+  return sampleOf(`apr_capture_${number}`, sentence, {
+    heading: "Rawbyte asks: do you want this?",
+    facts: [{ label: "Risk", value: text("Medium") }],
+    allow,
+    refuse: "Do not allow",
+  })
+}
+
 /** Asks whether a deleted project may go for good. */
 export function eraseApproval(number: number, name: string): ApprovalSample {
   return sampleOf(`apr_erase_${number}`, "Remove a project from the disk", {

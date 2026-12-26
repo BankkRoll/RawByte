@@ -23,7 +23,7 @@ import { ErrorState, LoadingState } from "@/states/screen-states"
 import { type Comparison, compareExchanges, type Difference } from "../compare"
 import { formatCount, formatSize } from "../formats"
 import { storedDocument } from "../message-document"
-import type { SideInput, TrafficRow, TrafficSource } from "../source"
+import type { MessageSide, TrafficRow, TrafficSource } from "../source"
 import { useLoaded } from "../use-loaded"
 
 const VIEWS = ["overview", "requestBody", "responseBody"] as const
@@ -32,7 +32,7 @@ const VIEWS = ["overview", "requestBody", "responseBody"] as const
 function bodyValue(
   source: TrafficSource,
   { id }: TrafficRow,
-  side: SideInput,
+  side: MessageSide,
   name: string
 ): ComparedValue {
   return {

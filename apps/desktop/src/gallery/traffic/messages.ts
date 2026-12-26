@@ -1,6 +1,6 @@
 /** Made-up messages, many of them hostile, for the gallery and the browser suite. */
 import { bytesOf } from "@/traffic/format/bytes"
-import type { RowContext, TrafficRow } from "@/traffic/source"
+import type { RowContext, StreamPage, TrafficRow } from "@/traffic/source"
 
 /** Bytes that can be far larger than memory should hold. */
 export type LabBody = {
@@ -18,6 +18,10 @@ export type LabExchange = {
   requestBody?: LabBody
   responseHeaders?: string
   responseBody: LabBody
+  /** Headers that were added to the request before it was sent. */
+  sentHeaders?: string
+  /** Messages of a WebSocket. */
+  stream?: StreamPage["messages"]
   /** Stores the response body compressed with gzip. */
   isCompressed?: boolean
 }

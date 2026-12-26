@@ -102,6 +102,10 @@ export function createTrafficSource(
       return toDetails((await call("traffic.details", { id }, signal)).data)
     },
 
+    async messages(id, after, signal) {
+      return (await call("traffic.messages", { id, after }, signal)).data
+    },
+
     async headers(ids, columns, signal) {
       const values: (string | null)[][] = ids.map(() => [])
       for (const { rows, first, names } of parts(ids, columns)) {
@@ -230,6 +234,11 @@ function toDetails(details: TrafficDetailsOutput): ExchangeDetails {
       : null,
     tls: text.tls && toTls(text.tls),
     redirects: text.redirects.map((step) => ({ ...step, url: step.url ?? "" })),
+    outcome: details.outcome,
+    failure: text.failure,
+    interim: text.interim,
+    trailers: text.trailers,
+    outside: text.outside?.reason ?? null,
     initiator: {
       process: text.process,
       device: text.device,

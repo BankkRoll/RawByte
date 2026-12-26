@@ -23,6 +23,7 @@ import type {
   SortField,
   TrafficRow,
   TrafficSource,
+  SideInput,
 } from "@/traffic/source"
 
 import {
@@ -88,6 +89,9 @@ type Marks = {
   pins: { id: `evi_${string}`; note: string }[]
   changed: number
 }
+
+/** Messages of a WebSocket in one page. */
+const STREAM_PAGE = 200
 
 const NO_MARKS: Marks = {
   color: null,
@@ -366,17 +370,23 @@ export function createMemorySource({
         : `${statusLine(row.status)}\r\nContent-Type: ${response_type ?? ""}\r\nServer: nginx\r\n${special?.responseHeaders ?? ""}\r\n`
     return {
       request: bytesOf(request),
+      sent:
+        special?.sentHeaders === undefined
+          ? null
+          : bytesOf(`${request.slice(0, -2)}${special.sentHeaders}\r\n`),
+      delivered: null,
       response: response === null ? null : bytesOf(response),
     }
   }
 
   const storedBody = async (
     number: number,
-    side: "request" | "response",
+    side: SideInput,
     isDecoded: boolean
   ) => {
     const special = specialOf(number)
-    if (side === "request") return special?.requestBody ?? bodyOf("")
+    if (side === "request" || side === "sent")
+      return special?.requestBody ?? bodyOf("")
     const body = responseOf(number)
     if (!special?.isCompressed || isDecoded) return body
     const plain = new Blob([
@@ -442,6 +452,12 @@ export function createMemorySource({
               { id, status: 302, url: `https://${host ?? ""}/` },
               { id: null, status: 200, url: redirect },
             ],
+      outcome: "complete",
+      failure: null,
+      interim: number % 2 === 0 ? [] : [103],
+      trailers:
+        number % 2 === 0 ? [] : [{ name: "Server-Timing", value: "db;dur=4" }],
+      outside: null,
       initiator: {
         process: "browser.exe",
         device: null,
@@ -461,10 +477,7 @@ export function createMemorySource({
       const number = numberOf(id)
       const { notes, pins } = marksOf(number)
       const heads = headsOf(number)
-      const message = async (
-        side: "request" | "response",
-        head: Uint8Array
-      ) => {
+      const message = async (side: SideInput, head: Uint8Array) => {
         const { size } = await storedBody(number, side, false)
         return {
           head: { untrusted_content: encode(head) },
@@ -477,6 +490,8 @@ export function createMemorySource({
         row: rowOf(number),
         request: await message("request", heads.request),
         response: heads.response && (await message("response", heads.response)),
+        sent: heads.sent && (await message("sent", heads.sent)),
+        delivered: null,
         notes,
         evidence: pins.map(({ id: pin, note }) => ({
           id: pin,
@@ -504,6 +519,16 @@ export function createMemorySource({
       }
     },
     details,
+    messages: async (id, after, signal) => {
+      await turn(signal)
+      const all = specialOf(numberOf(id))?.stream ?? []
+      const messages = all
+        .filter(({ position }) => position > after)
+        .slice(0, STREAM_PAGE)
+      const end = messages.at(-1)?.position ?? after
+      const more = all.some(({ position }) => position > end)
+      return { messages, more, is_closed: true }
+    },
     headers: async (ids, columns, signal) => {
       await turn(signal)
       return ids.map((id) => {

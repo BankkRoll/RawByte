@@ -27,22 +27,34 @@ const NO_BYTES = new Uint8Array()
 
 const refusePaste = () => toast.error(d("input.brokenPaste"))
 
-/** Edits the exact bytes of a request, as text or as hex. */
+/** What the editor calls its content. */
+export type EditorWords = { text: string; hex: string; large: string }
+
+const REQUEST_WORDS: EditorWords = {
+  text: r("raw.label"),
+  hex: r("raw.hexLabel"),
+  large: r("raw.large", { size: formatSize(EDITED_BYTES) }),
+}
+
+/** Edits exact bytes, as text or as hex. */
 export function RawEditor({
   draft,
   name,
   revision,
   isReadOnly,
+  words = REQUEST_WORDS,
   onChange,
   onUndo,
   onRedo,
 }: {
-  draft: Draft
+  draft: Pick<Draft, "message" | "protocol">
   /** Names the request, so that another one starts at its first byte. */
   name: string
   /** Counts changes from outside the field. */
   revision: number
   isReadOnly: boolean
+  /** Leave out for a request of Replay. */
+  words?: EditorWords
   onChange: (message: Uint8Array, isPasted: boolean) => void
   onUndo: () => void
   onRedo: () => void
@@ -108,7 +120,7 @@ export function RawEditor({
       </div>
       {protocol === "http2" && <Notice>{r("raw.http2")}</Notice>}
       {isLarge ? (
-        <Notice>{r("raw.large", { size: formatSize(EDITED_BYTES) })}</Notice>
+        <Notice>{words.large}</Notice>
       ) : (
         isViewed && <Notice isWarning>{r("raw.notText")}</Notice>
       )}
@@ -117,12 +129,12 @@ export function RawEditor({
           <BytesView
             name={`${name} ${revision} ${message.length}`}
             document={document}
-            label={r(form === "text" ? "raw.label" : "raw.hexLabel")}
+            label={form === "text" ? words.text : words.hex}
             mode={form}
           />
         ) : form === "text" && text !== null ? (
           <ExactTextarea
-            aria-label={r("raw.label")}
+            aria-label={words.text}
             className="field-sizing-fixed size-full overflow-auto border-0 wrap-anywhere"
             readOnly={isReadOnly}
             value={text}
@@ -143,7 +155,7 @@ export function RawEditor({
         ) : (
           <HexField
             key={`${name} ${revision}`}
-            label={r("raw.hexLabel")}
+            label={words.hex}
             input={message}
             onChange={(bytes) => onChange(bytes, false)}
           />

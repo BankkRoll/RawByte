@@ -29,11 +29,14 @@ import { toast } from "sonner"
 
 import { useActions, useScreenActions } from "@/actions/action-context"
 import type { ActionId } from "@/actions/actions"
+import { CommandButton } from "@/actions/command-button"
 import { CommandMenuItem } from "@/actions/command-menu-item"
+import { useCapture, useCaptureView } from "@/capture/capture-context"
 import { useDecoder } from "@/decoder/decoder-context"
 import { t } from "@/messages"
+import { c } from "@/messages/capture"
 import { useReplay } from "@/replay/replay-context"
-import { ErrorState, NoMatchState } from "@/states/screen-states"
+import { EmptyState, ErrorState, NoMatchState } from "@/states/screen-states"
 
 import { useAskAgent } from "./ask-agent"
 import { copyText } from "./clipboard"
@@ -265,11 +268,10 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
     tableRef.current?.focus()
   }
   const [first, second] = rows
-  const hasNoMatch =
-    state.status === "ready" &&
-    state.count === 0 &&
-    !state.isSearching &&
-    query.trim() !== ""
+  const isEmpty =
+    state.status === "ready" && state.count === 0 && !state.isSearching
+  const hasNoMatch = isEmpty && query.trim() !== ""
+  const capture = useCaptureView(useCapture())
 
   return (
     <div className="flex size-full min-h-0 flex-col">
@@ -316,6 +318,20 @@ export function TrafficScreen({ traffic }: { traffic: Traffic }) {
                 />
               ) : hasNoMatch ? (
                 <NoMatchState filters={query} onClear={() => setQuery("")} />
+              ) : isEmpty && capture?.phase === "ready" ? (
+                <EmptyState
+                  title={c("empty.title")}
+                  description={
+                    capture.proxy
+                      ? c("empty.on", { address: capture.proxy.address })
+                      : c("empty.off")
+                  }
+                  action={
+                    !capture.proxy && (
+                      <CommandButton action="proxy.start" variant="outline" />
+                    )
+                  }
+                />
               ) : (
                 <ContextMenu>
                   <ContextMenuTrigger asChild>

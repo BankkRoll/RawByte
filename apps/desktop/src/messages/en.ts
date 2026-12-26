@@ -94,6 +94,7 @@ export const en = {
   "action.scope.testUrl": "Test a URL",
   "action.scope.stopAll": "Stop all target traffic",
   "action.proxy.start": "Start proxy",
+  "action.proxy.stop": "Stop proxy",
   "action.proxy.addListener": "Add listener",
   "action.proxy.installCertificate": "Install certificate",
   "action.traffic.query": "Focus the query bar",

@@ -24,7 +24,9 @@ import { cn } from "cn"
 import { useActions } from "@/actions/action-context"
 import { CommandButton } from "@/actions/command-button"
 import { useAgent } from "@/agent/agent-context"
-import { type MessageKey, t } from "@/messages"
+import { proxyWords } from "@/capture/capture-bar"
+import { useCapture, useCaptureView } from "@/capture/capture-context"
+import { t } from "@/messages"
 import type { SettingsGroup } from "@/settings/groups"
 
 import { BrandMark } from "./brand-mark"
@@ -34,8 +36,10 @@ import { StopButton } from "./stop-button"
 type StatusItem = {
   id: string
   icon: Icon
-  text: MessageKey
-  label: MessageKey
+  text: string
+  /** Its whole name with what a press does. */
+  label: string
+  isOn?: boolean
   onOpen: () => void
 }
 
@@ -61,33 +65,36 @@ export function TopBar({
 }) {
   const { run, shortcutFor } = useActions()
   const waiting = useAgent()?.waitingItems.length ?? 0
+  const capture = useCaptureView(useCapture())
+  const proxy = proxyWords(capture)
   const status: StatusItem[] = [
     {
       id: "scope",
       icon: TargetIcon,
-      text: "topBar.noScope",
-      label: "topBar.openScope",
+      text: t("topBar.noScope"),
+      label: `${t("topBar.noScope")}. ${t("topBar.openScope")}`,
       onOpen: () => run("go.scope"),
     },
     {
       id: "proxy",
       icon: SwapIcon,
-      text: "topBar.proxyOff",
-      label: "topBar.openProxy",
+      text: proxy.text,
+      label: `${proxy.label}. ${t("topBar.openProxy")}`,
+      isOn: proxy.isOn,
       onOpen: () => onOpenSettings("proxy"),
     },
     {
       id: "identity",
       icon: UserIcon,
-      text: "topBar.noIdentity",
-      label: "topBar.openIdentities",
+      text: t("topBar.noIdentity"),
+      label: `${t("topBar.noIdentity")}. ${t("topBar.openIdentities")}`,
       onOpen: () => run("go.identities"),
     },
     {
       id: "model",
       icon: RobotIcon,
-      text: "topBar.noModel",
-      label: "topBar.openModel",
+      text: t("topBar.noModel"),
+      label: `${t("topBar.noModel")}. ${t("topBar.openModel")}`,
       onOpen: () => onOpenSettings("ai"),
     },
   ]
@@ -142,22 +149,22 @@ export function TopBar({
             {status.map(({ id, icon: ItemIcon, text, onOpen }) => (
               <DropdownMenuItem key={id} onSelect={onOpen}>
                 <ItemIcon />
-                {t(text)}
+                {text}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        status.map(({ id, icon: ItemIcon, text, label, onOpen }) => (
+        status.map(({ id, icon: ItemIcon, text, label, isOn, onOpen }) => (
           <ActionButton
             key={id}
-            label={`${t(text)}. ${t(label)}`}
+            label={label}
             variant="ghost"
-            className="text-muted-foreground"
+            className={cn(!isOn && "text-muted-foreground")}
             onClick={onOpen}
           >
             <ItemIcon />
-            {t(text)}
+            {text}
           </ActionButton>
         ))
       )}
@@ -197,7 +204,9 @@ export function TopBar({
           <SquareSplitHorizontalIcon />
         </CommandButton>
         <Divider />
-        <StopButton isTrafficActive={false} />
+        <StopButton
+          isTrafficActive={capture !== null && proxy.isOn && !capture.isStopped}
+        />
       </div>
     </header>
   )

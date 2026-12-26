@@ -5,12 +5,12 @@ import { COMPARED_BYTES, firstDifference } from "@/comparison/bytes"
 
 import { type Header, readHead } from "./format/head.ts"
 import { readBytes, storedDocument } from "./message-document.ts"
-import type { SideInput, TrafficRow, TrafficSource } from "./source.ts"
+import type { MessageSide, TrafficRow, TrafficSource } from "./source.ts"
 
 /** Two bodies that are not the same. */
 type BodyDifference = {
   part: "body"
-  side: SideInput
+  side: MessageSide
   sizes: [number, number]
   /** First byte that is not the same, or null when it is after the compared part. */
   offset: number | null
@@ -24,7 +24,7 @@ export type Difference =
     }
   | {
       part: "header"
-      side: SideInput
+      side: MessageSide
       name: string
       values: [string | null, string | null]
     }
@@ -49,7 +49,7 @@ function headerValues(headers: readonly Header[]): Map<string, string> {
 
 /** Lists headers that are missing on one side or have another value. */
 export function headerDifferences(
-  side: SideInput,
+  side: MessageSide,
   first: readonly Header[],
   second: readonly Header[]
 ): Difference[] {

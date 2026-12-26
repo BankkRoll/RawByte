@@ -16,6 +16,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "@rawbyte/ui/components/sidebar"
+import { cn } from "cn"
 
 import { useActions } from "@/actions/action-context"
 import {
@@ -25,7 +26,10 @@ import {
   MORE_AREAS,
   RAIL_AREAS,
 } from "@/areas/areas"
+import { useCapture, useCaptureView } from "@/capture/capture-context"
 import { t } from "@/messages"
+import { f } from "@/messages/capture-frame"
+import { formatCount } from "@/traffic/formats"
 
 import { SidebarProjectMenu } from "./project-menu"
 
@@ -42,6 +46,7 @@ export function LeftRail({
   hasLabels: boolean
 }) {
   const { run } = useActions()
+  const waiting = useCaptureView(useCapture())?.waiting ?? 0
   const isMoreActive = MORE_AREAS.some((area) => area === active)
 
   return (
@@ -66,7 +71,13 @@ export function LeftRail({
           <SidebarContent className="overflow-x-hidden! overflow-y-auto! py-2 pr-[7px] pl-2">
             <SidebarMenu className="gap-0.5">
               {RAIL_AREAS.map((area) => (
-                <RailItem key={area} area={area} isActive={area === active} />
+                <RailItem
+                  key={area}
+                  area={area}
+                  isActive={area === active}
+                  waiting={area === "traffic" ? waiting : 0}
+                  hasLabel={hasLabels}
+                />
               ))}
               <SidebarMenuItem>
                 <DropdownMenu>
@@ -114,10 +125,26 @@ export function LeftRail({
   )
 }
 
-function RailItem({ area, isActive }: { area: AreaId; isActive: boolean }) {
+function RailItem({
+  area,
+  isActive,
+  waiting = 0,
+  hasLabel = true,
+}: {
+  area: AreaId
+  isActive: boolean
+  /** How many things in it wait for the person. */
+  waiting?: number
+  hasLabel?: boolean
+}) {
   const { run, shortcutFor } = useActions()
   const AreaIcon = AREA_ICONS[area]
-  const title = t(areaTitle(area))
+  const name = t(areaTitle(area))
+  const count = waiting > 99 ? "99+" : String(waiting)
+  const title =
+    waiting === 0
+      ? name
+      : f("rail.waiting", { name, count: formatCount(waiting) })
   const shortcut = shortcutFor(`go.${area}`)
   return (
     <SidebarMenuItem>
@@ -138,8 +165,22 @@ function RailItem({ area, isActive }: { area: AreaId; isActive: boolean }) {
         onClick={() => run(`go.${area}`)}
       >
         <AreaIcon weight={isActive ? "fill" : "regular"} />
-        <span>{title}</span>
+        <span>{name}</span>
       </SidebarMenuButton>
+      {waiting > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="rail-waiting"
+          className={cn(
+            "pointer-events-none absolute text-warning tabular-nums",
+            hasLabel
+              ? "inset-y-0 right-2 flex items-center text-xs"
+              : "top-0 right-0 bg-sidebar px-0.5 text-2xs/3"
+          )}
+        >
+          {count}
+        </span>
+      )}
     </SidebarMenuItem>
   )
 }

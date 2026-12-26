@@ -22,7 +22,7 @@ import { r } from "@/messages/replay"
 import { ErrorState, LoadingState } from "@/states/screen-states"
 import { formatCount, formatDuration, formatSize } from "@/traffic/formats"
 import { storedDocument } from "@/traffic/message-document"
-import type { SideInput, TrafficSource } from "@/traffic/source"
+import type { MessageSide, TrafficSource } from "@/traffic/source"
 import { useLoaded } from "@/traffic/use-loaded"
 
 import {
@@ -38,7 +38,7 @@ const VIEWS = ["overview", "response", "request"] as const
 function bodyOf(
   source: TrafficSource,
   version: Version,
-  side: SideInput
+  side: MessageSide
 ): ComparedValue {
   return {
     name: r("compare.version", { number: version.number }),

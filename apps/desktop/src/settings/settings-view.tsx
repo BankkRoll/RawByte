@@ -7,6 +7,8 @@ import {
 } from "@rawbyte/ui/components/input-group"
 import { cn } from "cn"
 
+import { useCapture } from "@/capture/capture-context"
+import { ProxySettings } from "@/capture/proxy-settings"
 import { t } from "@/messages"
 import { r } from "@/messages/removal"
 import { w } from "@/messages/welcome"
@@ -112,9 +114,11 @@ export default function SettingsView({
 }
 
 function GroupContent({ group }: { group: SettingsGroup }) {
+  const capture = useCapture()
   if (group === "appearance") return <AppearanceSettings />
   if (group === "shortcuts") return <ShortcutSettings />
   if (group === "permissions") return <PermissionSettings />
+  if (group === "proxy" && capture) return <ProxySettings store={capture} />
   return (
     <>
       {group === "ai" && <NameSetting />}

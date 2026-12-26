@@ -9,6 +9,11 @@ import {
   createMemoryDecoder,
   type MemoryDecoder,
 } from "./decoder/memory-decoder"
+import {
+  createMemoryCapture,
+  type MemoryCapture,
+} from "./capture/memory-capture"
+import { CAPTURED_EXCHANGES } from "./capture/samples"
 import { AskBar } from "./agent/ask-bar"
 import { createMemoryChat, type MemoryChat } from "./agent/memory-chat"
 import {
@@ -48,6 +53,8 @@ declare global {
   var rawbyteReplay: MemoryReplay | undefined
   /** Lets the browser suite act as the engine behind the agent. */
   var rawbyteChat: MemoryChat | undefined
+  /** Lets the browser suite act as the proxy and see what was decided. */
+  var rawbyteCapture: MemoryCapture | undefined
   /** Lets the browser suite see what the Decoder asks for. */
   var rawbyteDecoder: MemoryDecoder | undefined
   /** Lets the browser suite see what the settings remove. */
@@ -88,14 +95,27 @@ function numberIn(name: string, fallback: number): number {
  * `conversations=0` cannot send conversations, as the engine does. `chat=hostile` opens another conversation, `chat=none` has no model, and `messages=9`
  * sets the length of the long one. `ask=1` adds a button for each sample question.
  * `show=1` has only normal traffic and a connected engine, as in the pictures of the app.
+ * `proxy=1` starts with a running proxy, and with a WebSocket and a changed request in Traffic.
  * `open=0` starts without an open project, and `projects=0` without any.
  */
 export default function LabApp() {
   const isShowcase = numberIn("show", 0) === 1
+  const isCapturing = numberIn("proxy", 0) === 1
+  const [capture] = React.useState(() =>
+    createMemoryCapture({ isRunning: isCapturing || isShowcase })
+  )
+  React.useEffect(() => {
+    globalThis.rawbyteCapture = capture
+    return () => {
+      globalThis.rawbyteCapture = undefined
+    }
+  }, [capture])
+  const [otherCapture] = React.useState(() => createMemoryCapture({}))
   const [source] = React.useState(() =>
     createMemorySource({
       count: numberIn("rows", 1_000_000),
       ...(isShowcase && { exchanges: SHOWCASE_EXCHANGES }),
+      ...(isCapturing && { exchanges: CAPTURED_EXCHANGES }),
       hasTotal: numberIn("total", 1) === 1,
     })
   )
@@ -177,9 +197,9 @@ export default function LabApp() {
   const app = (
     <LabProjects
       projects={projects}
-      first={{ traffic, replay }}
-      other={other}
-      none={{ traffic: null, replay: null }}
+      first={{ traffic, replay, capture }}
+      other={{ ...other, capture: otherCapture }}
+      none={{ traffic: null, replay: null, capture: null }}
     >
       {(sources) => <App {...sources} chat={chat} decoder={decoder} />}
     </LabProjects>

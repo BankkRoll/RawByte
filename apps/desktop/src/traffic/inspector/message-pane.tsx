@@ -101,15 +101,16 @@ type PaneProps = {
   message: MessageOutput
 }
 
+/** Whether a version belongs to the request. */
+const isRequest = (side: SideInput) => side === "request" || side === "sent"
+
 /** The request or the response, in the view that suits its content. */
 export function MessagePane({
   message,
   ...props
 }: Omit<PaneProps, "message"> & { message: MessageOutput | null }) {
   const { side } = props
-  const title = t(
-    side === "request" ? "inspector.request" : "inspector.response"
-  )
+  const title = t(isRequest(side) ? "inspector.request" : "inspector.response")
   return (
     <section
       aria-label={title}
@@ -120,7 +121,7 @@ export function MessagePane({
         <EmptyState
           title={title}
           description={t(
-            side === "request" ? "inspector.noRequest" : "inspector.noResponse"
+            isRequest(side) ? "inspector.noRequest" : "inspector.noResponse"
           )}
         />
       ) : (
@@ -133,9 +134,7 @@ export function MessagePane({
 function StoredMessage({ traffic, id, side, message }: PaneProps) {
   const { source, options, setOptions } = traffic
   const { isWrapped, showHidden } = options
-  const name = t(
-    side === "request" ? "inspector.request" : "inspector.response"
-  )
+  const name = t(isRequest(side) ? "inspector.request" : "inspector.response")
   const panelId = React.useId()
   const [showsDecoded, setShowsDecoded] = React.useState(false)
   const [chosenCharset, setChosenCharset] = React.useState<Charset | null>(null)

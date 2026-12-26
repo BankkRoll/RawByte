@@ -12,6 +12,7 @@ import {
   MAX_PART_BYTES,
   type Recorded,
   type RecordedActionId,
+  type SideInput,
   type TrafficRow,
   type TrafficSource,
 } from "@/traffic/source"
@@ -757,6 +758,8 @@ export function createMemoryReplay({
       row: rowOfRecord(record),
       request: messageOf(request),
       response: response && messageOf(response),
+      sent: null,
+      delivered: null,
       notes: [],
       evidence: (pins.get(record.id) ?? []).map(({ id, note }) => ({
         id,
@@ -795,6 +798,11 @@ export function createMemoryReplay({
         problems: [],
       },
       redirects: [],
+      outcome: end === null ? "failed" : "complete",
+      failure: null,
+      interim: [],
+      trailers: [],
+      outside: null,
       initiator: { process: null, device: null, referrer: null },
     }
   }
@@ -1099,6 +1107,13 @@ export function createMemoryReplay({
     },
   }
 
+  /** Nobody changes these messages on the way, so there is only one version of each. */
+  const messageOn = (record: LabRecord, side: SideInput) => {
+    const { request, response } = headsOf(record)
+    if (side === "request") return request
+    return side === "response" ? response : null
+  }
+
   const source: TrafficSource = {
     ...traffic,
     get: (id, signal) => {
@@ -1109,7 +1124,7 @@ export function createMemoryReplay({
       const record = recordOf(id)
       if (!record) return traffic.read(id, part, signal)
       await turn(signal)
-      const body = headsOf(record)[part.side]?.body ?? bodyOf("")
+      const body = messageOn(record, part.side)?.body ?? bodyOf("")
       const size = Math.min(
         part.length ?? MAX_PART_BYTES,
         MAX_PART_BYTES,
@@ -1133,7 +1148,7 @@ export function createMemoryReplay({
       const record = recordOf(request.id)
       if (!record) return traffic.find(request, signal)
       await turn(signal)
-      const message = headsOf(record)[request.side]
+      const message = messageOn(record, request.side)
       return findIn(
         message?.head ?? new Uint8Array(),
         message?.body ?? bodyOf(""),

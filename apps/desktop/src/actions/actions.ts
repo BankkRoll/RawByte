@@ -127,6 +127,7 @@ const DEFINITIONS = [
   },
 
   { id: "proxy.start", group: "proxy", ...engine },
+  { id: "proxy.stop", group: "proxy", ...engine },
   { id: "proxy.addListener", group: "proxy", ...engine },
   { id: "proxy.installCertificate", group: "proxy", ...engine },
 

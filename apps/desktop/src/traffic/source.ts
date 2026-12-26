@@ -19,13 +19,20 @@ import type {
   TrafficAnnotateInput,
   TrafficAnnotateOutput,
   TrafficGetOutput,
+  TrafficMessagesOutput,
 } from "@rawbyte/protocol"
 
 /** Identifies one exchange. */
 export type ExchangeId = Row["id"]
 
-/** Names the request or the response. */
+/** Messages of a WebSocket, in order. */
+export type StreamPage = Omit<TrafficMessagesOutput, "has_stream">
+
+/** Names one version of the request or the response. */
 export type { SideInput }
+
+/** Names the request or the response as its author wrote it. */
+export type MessageSide = Extract<SideInput, "request" | "response">
 
 /** Identifies one recorded action, for undo. */
 export type RecordedActionId = `act_${string}`
@@ -188,6 +195,16 @@ export interface ExchangeDetails {
   tls: TlsDetails | null
   /** The whole chain in order, with this exchange in it. Empty without redirects. */
   redirects: RedirectStep[]
+  /** How it ended, such as `complete` or `dropped`. Null while it runs. */
+  outcome: string | null
+  /** Why it did not complete. */
+  failure: string | null
+  /** Status codes before the final one, such as 103. */
+  interim: number[]
+  /** Fields after the body of the response. */
+  trailers: { name: string; value: string }[]
+  /** Why its content was not read. Null when it was in scope. */
+  outside: string | null
   initiator: {
     /** Program that sent the request. */
     process: string | null
@@ -217,6 +234,12 @@ export interface TrafficSource {
     signal: AbortSignal
   ) => Promise<Part>
   details: (id: ExchangeId, signal: AbortSignal) => Promise<ExchangeDetails>
+  /** Reads the messages of a WebSocket after a position. */
+  messages: (
+    id: ExchangeId,
+    after: number,
+    signal: AbortSignal
+  ) => Promise<StreamPage>
   /** Reads header values for custom columns: one list per exchange, one entry per column. */
   headers: (
     ids: readonly ExchangeId[],
