@@ -24,12 +24,15 @@ test = false
 blake3.workspace = true
 data-encoding.workspace = true
 jiff.workspace = true
+rawbyte-authority.workspace = true
+rawbyte-client.workspace = true
 rawbyte-commands.workspace = true
 rawbyte-core = { workspace = true, features = ["schema"] }
 rawbyte-gate.workspace = true
 rawbyte-import.workspace = true
 rawbyte-keychain.workspace = true
 rawbyte-protocol = { workspace = true, features = ["schema"] }
+rawbyte-proxy.workspace = true
 rawbyte-query.workspace = true
 rawbyte-sandbox = { workspace = true, features = ["schema"] }
 rawbyte-secrets.workspace = true
@@ -46,6 +49,10 @@ tokio-util = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 rawbyte-commands = { workspace = true, features = ["contract"] }
+rawbyte-lab-support = { path = "../../labs/support" }
+rcgen = { workspace = true, features = ["aws_lc_rs"] }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+tokio-rustls.workspace = true
 proptest.workspace = true
 regex.workspace = true
 tempfile.workspace = true

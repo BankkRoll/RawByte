@@ -10,16 +10,19 @@
 
 mod activity;
 mod approval;
+mod capture;
 mod data;
 mod engine;
 mod import;
 mod inspect;
+mod intercept;
 mod job;
 mod project;
 mod query;
 mod sandbox;
 mod scope;
 mod shapes;
+mod stream;
 #[cfg(test)]
 pub(crate) mod tests;
 mod traffic;
@@ -105,7 +108,7 @@ fn catalog_of(
     is_wanted: fn(Place) -> bool,
 ) -> Result<Catalog, RegistryError> {
     use Place::{Either, Installation, Project};
-    use Topic::{Approvals, Engine as Status, Jobs, Projects, Rules, Scope, Traffic};
+    use Topic::{Approvals, Capture, Engine as Status, Jobs, Projects, Rules, Scope, Traffic};
 
     use crate::engine::Step;
 
@@ -122,7 +125,7 @@ fn catalog_of(
 
     list.add(engine::Status(with()), Either, &[])?;
     list.add(engine::Quit(with()), Installation, &[])?;
-    list.add(engine::Stop(with()), Either, &[Status])?;
+    list.add(engine::Stop(with()), Either, &[Status, Capture])?;
     list.add(engine::Resume(with()), Either, &[Status])?;
     list.add(sandbox::Status(with()), Either, &[])?;
 
@@ -136,7 +139,7 @@ fn catalog_of(
     list.add(
         project::Close(with()),
         Installation,
-        &[Status, Projects, Scope, Traffic, Approvals],
+        &[Status, Projects, Scope, Traffic, Capture, Approvals],
     )?;
     list.add(project::Rename(with()), Installation, &[Projects, Status])?;
     list.add(project::Duplicate(with()), Installation, &[Projects])?;
@@ -153,7 +156,7 @@ fn catalog_of(
     list.add(
         data::Remove(with()),
         Installation,
-        &[Status, Projects, Scope, Traffic, Approvals],
+        &[Status, Projects, Scope, Traffic, Capture, Approvals],
     )?;
 
     list.add(scope::Show(with()), Project, &[])?;
@@ -163,6 +166,7 @@ fn catalog_of(
 
     list.add(traffic::Search(with()), Project, &[])?;
     list.add(traffic::Get(with()), Project, &[])?;
+    list.add(stream::Messages(with()), Project, &[])?;
     list.add(inspect::Details(with()), Project, &[])?;
     list.add(inspect::Headers(with()), Project, &[])?;
     list.add(inspect::Find(with()), Project, &[])?;
@@ -171,6 +175,26 @@ fn catalog_of(
     list.add(traffic::Unpin(with()), Project, &[Traffic])?;
     list.add(import::Add(with()), Project, &[])?;
     list.add(import::Run(with()), Project, &[Traffic])?;
+
+    list.add(capture::Status(with()), Project, &[])?;
+    list.add(capture::Start(with()), Project, &[Capture])?;
+    list.add(capture::Stop(with()), Project, &[Capture, Traffic])?;
+    list.add(capture::Set(with()), Project, &[Capture])?;
+    list.add(capture::ShowAuthority(with()), Either, &[])?;
+    list.add(capture::ReplaceAuthority(with()), Either, &[Capture])?;
+    list.add(intercept::Set(with()), Project, &[Capture])?;
+    list.add(intercept::List(with()), Project, &[])?;
+    list.add(intercept::Get(with()), Project, &[])?;
+    for drops in [false, true] {
+        let command = intercept::Release {
+            engine: with(),
+            drops,
+        };
+        list.add(command, Project, &[Capture])?;
+    }
+    list.add(intercept::Edit(with()), Project, &[Capture])?;
+    list.add(intercept::Answer(with()), Project, &[Capture])?;
+    list.add(intercept::Propose(with()), Project, &[Capture])?;
 
     list.add(activity::Search(with()), Either, &[])?;
     list.add(approval::List(with()), Either, &[])?;

@@ -19,7 +19,7 @@ use rawbyte_keychain::{EntryName, EntryNameError, Keychain, KeychainError};
 use thiserror::Error;
 
 /// Keychain entry with the key of the certificate authority.
-const AUTHORITY_KEY: &str = "authority-key";
+pub(crate) const AUTHORITY_KEY: &str = "authority-key";
 /// Every project folder has this file.
 const PROJECT_FILE: &str = "rawbyte.json";
 /// Folder for projects that were deleted but not removed yet.

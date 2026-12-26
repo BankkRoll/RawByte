@@ -33,6 +33,9 @@ pub(crate) struct DetailsOutput {
     is_reused: Option<bool>,
     /// When each step was done.
     timings: Option<TimingsOutput>,
+    /// How it ended: `complete`, `interrupted`, `dropped` or `failed`. Null while it runs, or when
+    /// the engine stopped before its end.
+    outcome: Option<String>,
     /// The parts that a target or another program wrote.
     traffic: Untrusted<DetailsText>,
 }
@@ -67,6 +70,32 @@ pub(crate) struct DetailsText {
     tls: Option<TlsOutput>,
     /// The recorded chain in order, with this exchange in it. Empty without redirects.
     redirects: Vec<RedirectOutput>,
+    /// Why it did not complete.
+    failure: Option<String>,
+    /// Status codes of the responses before the final one, such as 103.
+    interim: Vec<u16>,
+    /// Fields after the body of the response, at most 8.
+    trailers: Vec<FieldOutput>,
+    /// Set when it was outside the scope, so that nothing else of it was read.
+    outside: Option<OutsideOutput>,
+}
+
+/// One field after a body.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct FieldOutput {
+    name: String,
+    value: String,
+}
+
+/// What is known about browsing outside the scope.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct OutsideOutput {
+    /// Why it was not read.
+    reason: String,
+    /// Method, if it was not encrypted.
+    method: Option<String>,
+    /// Status, if it was not encrypted.
+    status: Option<u16>,
 }
 
 /// What the handshake agreed on.
@@ -189,6 +218,7 @@ fn read_details(reader: &Reader, id: ExchangeId) -> Result<DetailsOutput, StoreE
     Ok(DetailsOutput {
         is_encrypted,
         is_reused: connection.is_reused,
+        outcome: connection.outcome,
         timings: connection.timings.map(|timings| TimingsOutput {
             connected: timings.connected,
             secured: timings.secured,
@@ -206,6 +236,18 @@ fn read_details(reader: &Reader, id: ExchangeId) -> Result<DetailsOutput, StoreE
             imported,
             tls,
             redirects,
+            failure: connection.failure,
+            interim: connection.interim,
+            trailers: connection
+                .trailers
+                .into_iter()
+                .map(|(name, value)| FieldOutput { name, value })
+                .collect(),
+            outside: connection.outside.map(|facts| OutsideOutput {
+                reason: facts.reason,
+                method: facts.method,
+                status: facts.status,
+            }),
         }),
     })
 }
@@ -404,12 +446,15 @@ fn cells(
         }
     };
     let (request, response) = (read(Side::Request)?, read(Side::Response)?);
+    let (sent, delivered) = (read(Side::Sent)?, read(Side::Delivered)?);
     Ok(columns
         .iter()
         .map(|column| {
             let message = match column.side {
                 SideInput::Request => request.as_ref(),
                 SideInput::Response => response.as_ref(),
+                SideInput::Sent => sent.as_ref(),
+                SideInput::Delivered => delivered.as_ref(),
             };
             message.and_then(|message| header_value(message, &column.name, MAX_CELL))
         })

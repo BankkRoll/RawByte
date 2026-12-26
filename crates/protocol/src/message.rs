@@ -132,6 +132,8 @@ pub enum Topic {
     Scope,
     /// Exchanges, labels and evidence.
     Traffic,
+    /// The proxy: whether it runs, what waits for a decision and what failed.
+    Capture,
     /// The activity record.
     Activity,
     /// Open confirmations.

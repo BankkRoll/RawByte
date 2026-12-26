@@ -18,6 +18,7 @@ rawbyte-core = { path = "crates/core" }
 rawbyte-gate = { path = "crates/gate" }
 rawbyte-import = { path = "crates/import" }
 rawbyte-keychain = { path = "crates/keychain" }
+rawbyte-proxy = { path = "crates/proxy" }
 rawbyte-protocol = { path = "crates/protocol" }
 rawbyte-query = { path = "crates/query" }
 rawbyte-sandbox = { path = "crates/sandbox" }

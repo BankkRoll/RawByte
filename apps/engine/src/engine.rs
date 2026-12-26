@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     allowed::AllowedFolder,
+    capture::{Capture, CaptureFolder, Trusted},
     controls::Controls,
     isolated::Isolated,
     leftovers::Places,
@@ -60,6 +61,10 @@ impl Folders {
         self.data.join("allowed")
     }
 
+    pub(crate) fn captures(&self) -> PathBuf {
+        self.data.join("captures")
+    }
+
     pub(crate) fn installation(&self) -> PathBuf {
         self.data.join("installation")
     }
@@ -84,6 +89,8 @@ pub(crate) struct Engine {
     pub(crate) open: Slot,
     pub(crate) settings: SettingsFolder,
     allowed: AllowedFolder,
+    pub(crate) capture: Capture,
+    pub(crate) capture_settings: CaptureFolder,
     pub(crate) folders: Folders,
     pub(crate) log: Arc<Log>,
     pub(crate) keychain: Arc<dyn Keychain>,
@@ -133,6 +140,7 @@ impl Engine {
         log: Arc<Log>,
         keychain: Arc<dyn Keychain>,
         isolated: Isolated,
+        trusted: Box<dyn Trusted>,
     ) -> Self {
         let shared = Shared::default();
         // Nobody can answer before the app has connected.
@@ -144,6 +152,8 @@ impl Engine {
             open: Arc::new(RwLock::new(None)),
             settings: SettingsFolder(folders.settings()),
             allowed: AllowedFolder::new(folders.allowed()),
+            capture: Capture::new(trusted),
+            capture_settings: CaptureFolder(folders.captures()),
             folders,
             log,
             keychain,
@@ -374,6 +384,7 @@ impl Engine {
             .ok_or_else(|| conflict("This project is not open."))?;
         // Traffic ends first, so nothing arrives that could no longer be stored.
         self.controls.clear();
+        self.stop_capture().await;
         open.closing.cancel();
         self.shared.jobs.cancel_project(id);
         self.shared.approvals.close_project(id);
@@ -498,6 +509,7 @@ impl Engine {
         for result in [
             self.settings.remove(id),
             self.allowed.remove(id),
+            self.capture_settings.remove(id),
             crate::files::remove(&self.folders.heads().join(id.to_string())),
         ] {
             if let Err(error) = result {

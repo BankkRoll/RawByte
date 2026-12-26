@@ -194,6 +194,9 @@ impl Command for Remove {
             {
                 engine.close_project(open.id()).await?;
             }
+            if chosen.contains(&DataKind::Authority) {
+                engine.end_authority().await;
+            }
             let worker = Arc::clone(&engine);
             blocking(move || Ok(worker.remove_leftovers(&chosen))).await
         })

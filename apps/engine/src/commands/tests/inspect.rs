@@ -174,6 +174,8 @@ async fn details_say_only_what_was_recorded() {
             }),
             ..TlsFacts::default()
         }),
+        outcome: Some("dropped".into()),
+        ..ConnectionDetails::default()
     });
     let first = add(&world, first).await;
     let mut second = get("/next");
@@ -187,6 +189,7 @@ async fn details_say_only_what_was_recorded() {
     let data = &reply(first).await.unwrap()["data"];
     assert_eq!(data["is_reused"], false);
     assert_eq!(data["timings"]["connected"], 4);
+    assert_eq!(data["outcome"], "dropped");
     assert_eq!(data["timings"]["secured"], Value::Null);
     let text = &data["traffic"]["untrusted_content"];
     assert_eq!(text["tls"]["version"], "1.3");

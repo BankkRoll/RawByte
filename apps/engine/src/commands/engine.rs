@@ -106,7 +106,7 @@ impl Command for Stop {
     fn definition(&self) -> Definition {
         Definition::new(
             "traffic.stop",
-            "Stop all target traffic now.",
+            "Stop all target traffic and the capture now.",
             PermissionClass::Write,
             Risk::Passive,
         )
@@ -115,7 +115,8 @@ impl Command for Stop {
 
     async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, ()), CommandError> {
         let preview = Preview::new(
-            "Close every connection to a target, refuse new ones, and end outside programs.",
+            "Close every connection to a target, end the capture and outside programs, and refuse new \
+             ones.",
         );
         let action = Action::new(Effect::ChangeLocal, preview).tightens(true);
         Ok((action, ()))
@@ -128,6 +129,8 @@ impl Command for Stop {
         // What was asked before the stop must not be allowed by a click after it.
         self.0.shared.approvals.close_all();
         self.0.shared.approvals.forget_answers();
+        // Every connection is closed by now. This also closes the port and completes the records.
+        self.0.stop_capture().await;
         let outcome = Outcome::new(
             SwitchOutput {
                 stopped: true,

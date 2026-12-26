@@ -251,12 +251,18 @@ const MAX_PART_OTHERS: u64 = 32 * 1024;
 /// Decoding always starts at the beginning, so a place far inside a large body is refused.
 pub(super) const MAX_DECODED: u64 = 16 * 1024 * 1024;
 
-/// One of the two messages.
+/// One message of an exchange.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SideInput {
+    /// The request as its author wrote it.
     Request,
+    /// The response as the target sent it.
     Response,
+    /// The request as it was sent, when somebody changed it on the way.
+    Sent,
+    /// The response as the client got it, when somebody changed it on the way.
+    Delivered,
 }
 
 impl From<SideInput> for Side {
@@ -264,6 +270,8 @@ impl From<SideInput> for Side {
         match side {
             SideInput::Request => Self::Request,
             SideInput::Response => Self::Response,
+            SideInput::Sent => Self::Sent,
+            SideInput::Delivered => Self::Delivered,
         }
     }
 }
@@ -305,6 +313,10 @@ pub(crate) struct GetOutput {
     request: Option<MessageOutput>,
     /// What came back.
     response: Option<MessageOutput>,
+    /// The request as it was sent, when that is not `request`.
+    sent: Option<MessageOutput>,
+    /// The response as the client got it, when that is not `response`.
+    delivered: Option<MessageOutput>,
     /// Notes.
     notes: Vec<String>,
     /// Pins.
@@ -366,17 +378,23 @@ pub(crate) struct Part {
     content: Untrusted<Bytes>,
 }
 
+impl From<Completeness> for Stored {
+    fn from(completeness: Completeness) -> Self {
+        match completeness {
+            Completeness::Complete => Self::Complete,
+            Completeness::SizeLimit => Self::SizeLimit,
+            Completeness::Interrupted => Self::Interrupted,
+        }
+    }
+}
+
 impl From<Message> for MessageOutput {
     fn from(message: Message) -> Self {
         Self {
             head: Untrusted::new(message.head.as_slice().into()),
             body_size: message.body.map_or(0, |body| body.size),
             wire_size: message.wire_size,
-            completeness: match message.completeness {
-                Completeness::Complete => Stored::Complete,
-                Completeness::SizeLimit => Stored::SizeLimit,
-                Completeness::Interrupted => Stored::Interrupted,
-            },
+            completeness: message.completeness.into(),
         }
     }
 }
@@ -422,11 +440,15 @@ fn read_exchange(
     let labels = reader.labels(id)?;
     let request = reader.message(id, Side::Request)?;
     let response = reader.message(id, Side::Response)?;
+    let sent = reader.message(id, Side::Sent)?;
+    let delivered = reader.message(id, Side::Delivered)?;
     let body = match part {
         None => None,
         Some((part, length)) => match part.side {
             SideInput::Request => request.as_ref(),
             SideInput::Response => response.as_ref(),
+            SideInput::Sent => sent.as_ref(),
+            SideInput::Delivered => delivered.as_ref(),
         }
         .map(|message| read_part(reader, message, part.offset, length, part.decoded))
         .transpose()?,
@@ -446,6 +468,8 @@ fn read_exchange(
         row: Row::new(exchange, &labels),
         request: request.map(Into::into),
         response: response.map(Into::into),
+        sent: sent.map(Into::into),
+        delivered: delivered.map(Into::into),
         body,
     })
 }

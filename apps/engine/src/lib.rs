@@ -11,6 +11,9 @@
 //! | `ending` | Asking the running engine to end, for the installer |
 //! | `server` | Handshake, roles, calls, events and their limits |
 //! | `controls` | The only holder of the gate's controls |
+//! | `capture` | The proxy of the open project, and the certificate authority |
+//! | `recorder` | Writes what passes the proxy into the project |
+//! | `carried` | What the client reports about an exchange, as a project stores it |
 //! | `policy` | Grants, scope answers and known secrets for the command layer |
 //! | `commands` | Every command |
 //! | `engine` | Shared state, opening and closing projects |
@@ -22,6 +25,8 @@
 //! | `leftovers` | What Rawbyte keeps on this computer, and removing it |
 
 mod allowed;
+mod capture;
+mod carried;
 mod commands;
 mod controls;
 mod ending;
@@ -35,6 +40,7 @@ mod leftovers;
 mod log;
 mod policy;
 mod record;
+mod recorder;
 mod server;
 mod settings;
 mod start;
@@ -43,4 +49,4 @@ mod storage;
 mod testing;
 
 pub use ending::{Ended, end};
-pub use start::run;
+pub use start::{Surroundings, run, run_in};

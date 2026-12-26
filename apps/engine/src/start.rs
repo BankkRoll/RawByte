@@ -9,8 +9,9 @@
 
 use std::{sync::Arc, time::Duration};
 
+use rawbyte_client::Trust;
 use rawbyte_commands::{Executor, Limits, Parts};
-use rawbyte_keychain::SystemKeychain;
+use rawbyte_keychain::{Keychain, SystemKeychain};
 use rawbyte_protocol::{
     PROTOCOL, frame,
     start::{MAX_START, Report, Start},
@@ -23,6 +24,7 @@ use tokio::{
 };
 
 use crate::{
+    capture::{SystemTrust, Trusted},
     commands::catalog,
     controls::Controls,
     engine::{Engine, Folders},
@@ -61,15 +63,47 @@ enum Prepared {
     Elsewhere(String),
 }
 
+/// What the engine takes from the computer around it.
+pub struct Surroundings {
+    /// Where secrets are kept.
+    pub keychain: Arc<dyn Keychain>,
+    /// Authorities that a server certificate may come from, instead of those of the system.
+    pub authorities: Option<Trust>,
+}
+
+impl Trusted for Trust {
+    fn authorities(&self, _: [u8; 32]) -> Trust {
+        self.clone()
+    }
+}
+
 /// Runs the engine until it is not needed any more. Returns whether it started.
-pub async fn run(mut input: impl AsyncRead + Unpin, mut output: impl AsyncWrite + Unpin) -> bool {
+///
+/// The arguments are the pipes to the app that started it.
+pub async fn run(input: impl AsyncRead + Unpin, output: impl AsyncWrite + Unpin) -> bool {
+    let system = Surroundings {
+        keychain: Arc::new(SystemKeychain::new()),
+        authorities: None,
+    };
+    run_in(system, input, output).await
+}
+
+/// Like [`run`], with other surroundings. The tests use it, so that they never touch the keychain
+/// or the trusted certificates of the person who runs them.
+///
+/// IMPORTANT: the shipped program calls [`run`], and nothing outside its code can change that.
+pub async fn run_in(
+    surroundings: Surroundings,
+    mut input: impl AsyncRead + Unpin,
+    mut output: impl AsyncWrite + Unpin,
+) -> bool {
     let Ok(Ok(start)) = timeout(START_LIMIT, frame::receive::<Start>(&mut input, MAX_START)).await
     else {
         // There is nobody to tell.
         return false;
     };
     let linger = Duration::from_millis(start.linger_ms);
-    let (report, running) = match prepare(start).await {
+    let (report, running) = match prepare(start, surroundings).await {
         Ok(Prepared::Ready(running)) => {
             let address = running.listener.address().to_owned();
             (Report::Ready { address }, Some(running))
@@ -91,7 +125,7 @@ pub async fn run(mut input: impl AsyncRead + Unpin, mut output: impl AsyncWrite 
     true
 }
 
-async fn prepare(start: Start) -> Result<Prepared, Reason> {
+async fn prepare(start: Start, surroundings: Surroundings) -> Result<Prepared, Reason> {
     if start.protocol != PROTOCOL {
         return Err("The app and the engine have different versions. Install Rawbyte again.");
     }
@@ -104,17 +138,7 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
     };
     let own = folders.clone();
     let claim = tokio::task::spawn_blocking(move || {
-        for folder in [
-            &own.data,
-            &own.heads(),
-            &own.settings(),
-            &own.allowed(),
-            &own.installation(),
-        ] {
-            private_folder(folder).map_err(|_| "The data folder cannot be created.")?;
-        }
-        std::fs::create_dir_all(&own.projects)
-            .map_err(|_| "The projects folder cannot be created.")?;
+        create_folders(&own)?;
         Instance::claim(&own.data).map_err(|_| "Another engine is running and does not answer.")
     })
     .await
@@ -148,8 +172,12 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
         Arc::clone(&controls),
         Arc::clone(&installation),
         Arc::clone(&log),
-        Arc::new(SystemKeychain::new()),
+        surroundings.keychain,
         open_isolated(&folders, &log).await?,
+        match surroundings.authorities {
+            Some(authorities) => Box::new(authorities),
+            None => Box::new(SystemTrust),
+        },
     ));
     let catalog = catalog(&engine).map_err(|error| {
         log.write("a command cannot be registered", &error);
@@ -191,6 +219,20 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
         server: Arc::new(server),
         listener,
     })))
+}
+
+fn create_folders(folders: &Folders) -> Result<(), Reason> {
+    for folder in [
+        &folders.data,
+        &folders.heads(),
+        &folders.settings(),
+        &folders.allowed(),
+        &folders.captures(),
+        &folders.installation(),
+    ] {
+        private_folder(folder).map_err(|_| "The data folder cannot be created.")?;
+    }
+    std::fs::create_dir_all(&folders.projects).map_err(|_| "The projects folder cannot be created.")
 }
 
 /// Opens the project that holds the record of actions outside projects, or creates it.
@@ -249,10 +291,13 @@ async fn live(running: Running, linger: Duration, told: bool) {
             &"their end is not recorded",
         );
     }
+    // A capture that is just starting has to end up in the project before that closes.
+    let changing = timeout(STOP_LIMIT, engine.changing.lock()).await;
     if let Some(open) = engine.current() {
         // The reason of a failure is in the log.
         let _ = engine.close_project(open.id()).await;
     }
+    drop(changing);
     engine.installation.closing.cancel();
     server.closed().await;
     if let Err(error) = engine.installation.storage.close().await {

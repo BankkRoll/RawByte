@@ -95,6 +95,15 @@ pub(crate) struct Process {
 
 /// Starts an engine and returns its report.
 pub(crate) async fn start(home: &Home, linger: Duration) -> (Child, Report, Credential) {
+    start_as(Command::new(PROGRAM), home, linger).await
+}
+
+/// The same with another program.
+pub(crate) async fn start_as(
+    program: Command,
+    home: &Home,
+    linger: Duration,
+) -> (Child, Report, Credential) {
     let credential = Credential::generate().unwrap();
     let start = Start {
         protocol: PROTOCOL,
@@ -103,12 +112,20 @@ pub(crate) async fn start(home: &Home, linger: Duration) -> (Child, Report, Cred
         projects: home.projects(),
         linger_ms: u64::try_from(linger.as_millis()).unwrap(),
     };
-    let (child, report) = start_with(&start).await;
+    let (child, report) = start_program(program, &start).await;
     (child, report.unwrap(), credential)
 }
 
 pub(crate) async fn start_with(start: &Start) -> (Child, Result<Report, FrameError>) {
-    let mut child = Command::new(PROGRAM)
+    start_program(Command::new(PROGRAM), start).await
+}
+
+/// Starts a program that speaks like the engine.
+pub(crate) async fn start_program(
+    mut program: Command,
+    start: &Start,
+) -> (Child, Result<Report, FrameError>) {
+    let mut child = program
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -130,7 +147,11 @@ impl Process {
     }
 
     pub(crate) async fn with_linger(home: &Home, linger: Duration) -> Self {
-        let (child, report, credential) = start(home, linger).await;
+        Self::with_program(Command::new(PROGRAM), home, linger).await
+    }
+
+    pub(crate) async fn with_program(program: Command, home: &Home, linger: Duration) -> Self {
+        let (child, report, credential) = start_as(program, home, linger).await;
         let Report::Ready { address } = report else {
             panic!("{report:?}");
         };

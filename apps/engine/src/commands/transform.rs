@@ -33,7 +33,7 @@ pub(crate) struct Content {
 }
 
 impl Content {
-    fn read(&self) -> Result<Vec<u8>, CommandError> {
+    pub(super) fn read(&self) -> Result<Vec<u8>, CommandError> {
         let bytes = match (&self.text, &self.base64) {
             (Some(text), None) => text.clone().into_bytes(),
             (None, Some(encoded)) => BASE64

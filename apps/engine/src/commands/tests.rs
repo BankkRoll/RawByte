@@ -19,6 +19,7 @@ use rawbyte_store::{NewExchange, Project};
 use serde_json::{Value, json};
 use tokio::{runtime::Handle, task::block_in_place};
 
+mod capture;
 mod data;
 mod import;
 mod inspect;
@@ -43,6 +44,8 @@ pub(crate) struct World {
     pub(crate) project: ProjectId,
     pub(crate) exchange: ExchangeId,
     keychain: Arc<MemoryKeychain>,
+    /// The authorities that no server may use, for each start of the capture.
+    excepted: Arc<std::sync::Mutex<Vec<[u8; 32]>>>,
     // The last field: the folder goes after everything that holds a file in it.
     _folder: Folder,
 }
@@ -101,6 +104,7 @@ impl World {
             &folders.heads(),
             &folders.settings(),
             &folders.allowed(),
+            &folders.captures(),
             &folders.installation(),
             &folders.projects,
         ] {
@@ -134,6 +138,7 @@ impl World {
             Arc::clone(&log),
         )
         .await;
+        let excepted = Arc::default();
         let engine = Engine::new(
             folders.clone(),
             controls,
@@ -141,6 +146,7 @@ impl World {
             log,
             Arc::<MemoryKeychain>::clone(&keychain),
             isolated,
+            Box::new(capture::NoAuthorities(Arc::clone(&excepted))),
         );
         engine.shared.set_attended(true);
         let engine = Arc::new(engine);
@@ -164,6 +170,7 @@ impl World {
             project: id,
             exchange,
             keychain,
+            excepted,
             _folder: folder,
         }
     }
@@ -280,6 +287,7 @@ fn state_of(engine: &Arc<Engine>) -> Value {
         "marks": marks,
         "to_import": engine.current().map(|open| open.to_import.lock().unwrap().len()),
         "settings": settings,
+        "capture": engine.current().map(|open| capture::state_of(engine, open.id())),
     })
 }
 
@@ -652,10 +660,25 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
         .await
         .unwrap();
 
+    let held = if is_here(Place::Project) {
+        Some(Arc::new(std::sync::Mutex::new(
+            capture::Held::new(&world).await,
+        )))
+    } else {
+        None
+    };
+    let (run, item) = held.as_ref().map_or_else(Default::default, |held| {
+        let held = held.lock().unwrap();
+        (json!(held.view.run), json!(held.item))
+    });
+    let one = json!({ "run": run, "item": item });
+    let some = json!({ "run": run, "items": [item] });
+    let new = |text: &str| json!({ "run": run, "item": item, "content": { "text": text } });
     let observe = {
         let world = Arc::clone(&world);
         move || {
             let world = Arc::clone(&world);
+            let _ = &held;
             block_in_place(move || state_of(&world.engine))
         }
     };
@@ -724,6 +747,7 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
                 "count": true,
             }),
         ),
+        case("traffic.messages", json!({ "id": exchange })),
         case("traffic.details", json!({ "id": exchange })),
         case(
             "traffic.headers",
@@ -752,6 +776,35 @@ async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
             json!({ "exchange": exchange, "note": "new" }),
         ),
         case("evidence.unpin", json!({ "evidence": pin })),
+        case("capture.status", json!({})),
+        case("capture.start", json!({})).after("capture.stop", json!({})),
+        case("capture.stop", json!({})),
+        case(
+            "capture.set",
+            json!({ "pass_through": ["bank.example"], "records_outside": false }),
+        ),
+        case("capture.authority", json!({})),
+        case("capture.replace_authority", json!({})),
+        case(
+            "intercept.set",
+            json!({ "switches": { "requests": true, "responses": true, "messages": false, "outside": false } }),
+        ),
+        case("intercept.list", json!({})),
+        case("intercept.get", one),
+        case("intercept.forward", some.clone()),
+        case("intercept.drop", some),
+        case(
+            "intercept.edit",
+            new("GET /new HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
+        ),
+        case("intercept.answer", new("HTTP/1.1 204 No Content\r\n\r\n")),
+        case(
+            "intercept.propose",
+            json!({
+                "run": run, "item": item, "purpose": "edit",
+                "content": { "text": "GET /new HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n" },
+            }),
+        ),
         case("activity.search", json!({})),
         case("approval.list", json!({})),
         Case::new(

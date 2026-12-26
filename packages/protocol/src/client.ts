@@ -1,5 +1,4 @@
-import { facts } from "./generated/facts.ts"
-import { received } from "./generated/schemas.ts"
+import { outputs } from "./generated/facts.ts"
 import type {
   CommandError,
   Commands,
@@ -7,7 +6,13 @@ import type {
   Notice,
   Reply,
 } from "./generated/types.ts"
-import { findProblem } from "./schema.ts"
+
+/** Compares a value with the schema of this name. Null until the first call has loaded it. */
+let problemOf: typeof import("./checks.ts").problemOf | null = null
+
+async function loadChecks(): Promise<void> {
+  problemOf = (await import("./checks.ts")).problemOf
+}
 
 /** Name of a command. */
 export type CommandName = keyof Commands
@@ -109,10 +114,11 @@ export class Client {
     input: Input<Name>,
     options: CallOptions = {}
   ): Promise<Result<Name>> {
+    if (problemOf === null) await loadChecks()
     const request = toRequest(command, input, options)
     const answer = await this.#send(request, options)
     const reply = read("Reply", answer) as Result<Name>
-    read(facts[command].output, reply.data)
+    read(outputs[command], reply.data)
     return reply
   }
 
@@ -173,6 +179,7 @@ export class Client {
     input: Input<Name>,
     options: CallOptions = {}
   ): Promise<Forecast> {
+    if (problemOf === null) await loadChecks()
     const request = toRequest(command, input, options)
     const answer = await this.#bridge.forecast(request).catch(fail)
     return read("Forecast", answer) as Forecast
@@ -187,6 +194,7 @@ export class Client {
    * @returns A function that ends it.
    */
   async watch(hear: (notice: Notice) => void): Promise<() => void> {
+    if (problemOf === null) await loadChecks()
     const news = { arrived: false }
     const pass = (value: unknown) => {
       const isKnown = matches("Notice", value)
@@ -214,15 +222,16 @@ function toRequest(
   return { command, input, project, operation }
 }
 
-function matches(name: string, value: unknown): boolean {
-  const schema = received[name]
-  return schema !== undefined && findProblem(schema, value) === undefined
-}
+/** SECURITY: without the checks nothing matches, so nothing unchecked ever passes. */
+const findProblem = (name: string, value: unknown) =>
+  problemOf === null ? "$" : problemOf(name, value)
+
+const matches = (name: string, value: unknown) =>
+  findProblem(name, value) === undefined
 
 /** Checks a value that the engine sent before it gets its type. */
 function read(name: string, value: unknown): unknown {
-  const schema = received[name]
-  const problem = schema === undefined ? "$" : findProblem(schema, value)
+  const problem = findProblem(name, value)
   if (problem !== undefined) throw unreadable(`${name} at ${problem}`)
   return value
 }

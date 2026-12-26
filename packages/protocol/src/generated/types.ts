@@ -94,6 +94,16 @@ export interface Bytes {
   text: string
 }
 
+/** What a person chose for the capture of one project. */
+export interface CaptureSettings {
+  /** Hosts whose connections stay encrypted, written like scope rules. */
+  pass_through: string[]
+  /** Port of the last start, tried first the next time. 0 for any free one. */
+  port: number
+  /** Whether host, size and time of browsing outside the scope are recorded. */
+  records_outside: boolean
+}
+
 /** One value before and after. */
 export interface ChangeLine {
   /** The value afterwards. Missing when it is removed. */
@@ -235,10 +245,16 @@ export interface Description {
 export interface DetailsText {
   /** Device that sent the request. */
   device: string | null
+  /** Why it did not complete. */
+  failure: string | null
   /** What an imported file says about the exchange. */
   imported: string[]
+  /** Status codes of the responses before the final one, such as 103. */
+  interim: number[]
   /** Address of the target. */
   ip: string | null
+  /** Set when it was outside the scope, so that nothing else of it was read. */
+  outside: OutsideOutput | null
   /** Program that sent the request. */
   process: string | null
   /** Protocol, such as `http/2`. */
@@ -249,6 +265,8 @@ export interface DetailsText {
   referrer: string | null
   /** The protected connection. */
   tls: TlsOutput | null
+  /** Fields after the body of the response, at most 8. */
+  trailers: FieldOutput[]
 }
 
 /** How bytes are written as text. */
@@ -371,6 +389,12 @@ export interface Failure {
   transform: string
 }
 
+/** One field after a body. */
+export interface FieldOutput {
+  name: string
+  value: string
+}
+
 /** A correction. */
 export interface FixOutput {
   /** What to replace. */
@@ -469,6 +493,53 @@ export type ImportFormat =
   /** One raw HTTP/1 request. */
   | "raw"
 
+/** What kind of item waits. */
+export type ItemKind =
+  /** A request before it is sent. */
+  | "request"
+  /** A response before the browser gets it. */
+  | "response"
+  /** A WebSocket message from the browser. */
+  | "message_to_server"
+  /** A WebSocket message from the server. */
+  | "message_to_browser"
+  /** A request outside the scope. It can only be forwarded or dropped. */
+  | "outside"
+
+/** One waiting item. */
+export interface ItemOutput {
+  /** When the browser will probably give up. */
+  client_leaves: Timestamp
+  /** The stored exchange that it belongs to. */
+  exchange: `exc_${string}` | null
+  /** Number in this run. */
+  item: number
+  /** What it is. */
+  kind: ItemKind
+  /** When it started to wait. */
+  since: Timestamp
+  /** Size of its content. */
+  size: number
+  /** Text that the traffic controls. */
+  traffic: Untrusted<ItemText>
+}
+
+/** Where a waiting item goes. */
+export interface ItemText {
+  /** Host. */
+  host: string
+  /** Method of a request. */
+  method: string | null
+  /** Path and query of a request in scope, at most 2048 bytes. */
+  path: string | null
+  /** Port. */
+  port: number
+  /** `http` or `https`. */
+  scheme: string
+  /** Status of a response. */
+  status: string | null
+}
+
 /** One running command. */
 export interface Job {
   /** The question that a person has to answer first. */
@@ -524,6 +595,13 @@ export interface LeftOut {
   /** Its name in the file. */
   what: string
 }
+
+/** What happens to items whose switch is turned off. */
+export type LeftOver =
+  /** They go on unchanged. */
+  | "forward"
+  /** They are dropped. */
+  | "drop"
 
 /** What is there. */
 export interface Leftovers {
@@ -609,6 +687,14 @@ export interface MessageOutput {
   wire_size: number
 }
 
+/** The part of a message that the traffic controls. */
+export interface MessageText {
+  /** Its first 4 KiB. */
+  content: Bytes
+  /** Kind, such as `text` or `binary`. A changed message is there twice, `text replaced` and then `text edited`. */
+  kind: string
+}
+
 /** The rules that "allow all of this kind" can give. */
 export interface OfferedRule {
   /** The rule in words when it lasts until the run ends. Missing when the caller has no run. */
@@ -677,6 +763,16 @@ export type Outlook =
       /** The error the call would return. */
       error: CommandError
     }
+
+/** What is known about browsing outside the scope. */
+export interface OutsideOutput {
+  /** Method, if it was not encrypted. */
+  method: string | null
+  /** Why it was not read. */
+  reason: string
+  /** Status, if it was not encrypted. */
+  status: number | null
+}
 
 /** One parameter. */
 export interface ParamOutput {
@@ -753,6 +849,41 @@ export interface ProblemOutput {
   /** The part that is wrong. */
   range: Range
 }
+
+/** The running proxy. */
+export interface ProxyOutput {
+  /** Address for the proxy settings of a browser, such as `127.0.0.1:8080`. */
+  address: string
+  /** Names this run. A decision about a waiting item has to repeat it. */
+  run: `run_${string}`
+  /** Hosts whose traffic never waits. */
+  skip_hosts: string[]
+  /** Which traffic waits. */
+  switches: SwitchSettings
+  /** What failed since the start, newest first, at most 50. */
+  troubles: TroubleOutput[]
+  /** How many items wait for a decision. */
+  waiting: number
+}
+
+/** What a person compares and installs. The private key is never part of an answer. */
+export interface PublicAuthority {
+  /** The certificate in PEM form. */
+  certificate: string
+  /** SHA-256 of the certificate, as pairs of digits with colons. */
+  fingerprint: string
+  /** Name in a trust store. */
+  name: string
+  /** When it ends. */
+  valid_until: Timestamp
+}
+
+/** What is made of the new bytes. */
+export type Purpose =
+  /** They replace the waiting content. */
+  | "edit"
+  /** They are the response to a waiting request, and nothing is sent to the server. */
+  | "answer"
 
 /** A part of the text, in UTF-16 units. */
 export interface Range {
@@ -972,8 +1103,16 @@ export interface ShownDifference {
   meaning: string | null
 }
 
-/** One of the two messages. */
-export type SideInput = "request" | "response"
+/** One message of an exchange. */
+export type SideInput =
+  /** The request as its author wrote it. */
+  | "request"
+  /** The response as the target sent it. */
+  | "response"
+  /** The request as it was sent, when somebody changed it on the way. */
+  | "sent"
+  /** The response as the client got it, when somebody changed it on the way. */
+  | "delivered"
 
 /** A column that can be sorted, by its name in the query language. */
 export type SortField =
@@ -1043,6 +1182,24 @@ export type Stored =
   /** The connection ended early. */
   | "interrupted"
 
+/** One message. */
+export interface StreamedMessage {
+  /** Whether every byte was stored. */
+  completeness: Stored
+  /** Which way it went. */
+  direction: Way
+  /** Whether `content` is only its start. */
+  is_cut: boolean
+  /** Place in the conversation, starting at 1. */
+  position: number
+  /** Size as it was seen. */
+  size: number
+  /** When it was seen. */
+  time: Timestamp
+  /** What the traffic wrote. */
+  traffic: Untrusted<MessageText>
+}
+
 /** One suggestion. */
 export interface SuggestionOutput {
   /** `low`, `medium` or `high`. */
@@ -1051,6 +1208,18 @@ export interface SuggestionOutput {
   reason: string
   /** Name of the transform. */
   transform: string
+}
+
+/** Which kinds of traffic wait for a decision. */
+export interface SwitchSettings {
+  /** WebSocket messages in both directions. */
+  messages: boolean
+  /** Requests outside the scope as well. Only their method and host are shown. */
+  outside: boolean
+  /** Requests before they are sent. */
+  requests: boolean
+  /** Responses before the browser gets them. */
+  responses: boolean
 }
 
 /** A piece of a value. Show it as plain text and never as markup. */
@@ -1116,6 +1285,8 @@ export type Topic =
   | "scope"
   /** Exchanges, labels and evidence. */
   | "traffic"
+  /** The proxy: whether it runs, what waits for a decision and what failed. */
+  | "capture"
   /** The activity record. */
   | "activity"
   /** Open confirmations. */
@@ -1155,6 +1326,26 @@ export interface TransformOutput {
   summary: string
 }
 
+/** A connection or request that failed. */
+export interface TroubleOutput {
+  /** What to do about it. */
+  next: string
+  /** What went wrong. */
+  problem: string
+  /** When it happened. */
+  time: Timestamp
+  /** What was seen. */
+  traffic: Untrusted<TroubleText>
+}
+
+/** The part of a failure that the traffic can influence. */
+export interface TroubleText {
+  /** What was observed. */
+  evidence: string
+  /** Host, when it is known. */
+  host: string | null
+}
+
 /** Work that closing the app would end. */
 export interface Unfinished {
   /** How many commands run. */
@@ -1188,6 +1379,13 @@ export type WaitState =
   | "refused"
   /** It was used, has expired or never existed. */
   | "ended"
+
+/** Which way a message went. */
+export type Way =
+  /** From the client. */
+  | "sent"
+  /** From the target. */
+  | "received"
 
 export type Weekday =
   | "monday"
@@ -1319,6 +1517,76 @@ export interface ApprovalWaitInput {
 export interface ApprovalWaitOutput {
   /** Where the confirmation stands. */
   state: WaitState
+}
+
+/** Input of a command that needs none. */
+export type CaptureAuthorityInput = Record<string, never>
+
+/** The public part of the certificate authority. */
+export interface CaptureAuthorityOutput {
+  /** The authority, or null before the first start. */
+  authority: PublicAuthority | null
+}
+
+/** Input of a command that needs none. */
+export type CaptureReplaceAuthorityInput = Record<string, never>
+
+/** The public part of the certificate authority. */
+export interface CaptureReplaceAuthorityOutput {
+  /** The authority, or null before the first start. */
+  authority: PublicAuthority | null
+}
+
+/** Input of a change to the settings. */
+export interface CaptureSetInput {
+  /** Hosts whose connections stay encrypted from end to end, written like scope rules. They are not captured, also in scope. */
+  pass_through: string[]
+  /** Whether host, size and time of browsing outside the scope are recorded. */
+  records_outside: boolean
+}
+
+/** State of the capture. */
+export interface CaptureSetOutput {
+  /** The proxy, or null while none runs. */
+  proxy: ProxyOutput | null
+  /** What applies to this project, also at the next start. Null when it cannot be read. */
+  settings: CaptureSettings | null
+}
+
+/** Input of a start. */
+export interface CaptureStartInput {
+  /** Port to listen on, and no other one. The port of the last start when left out, or a free one when that is taken. */
+  port?: number | null
+}
+
+/** State of the capture. */
+export interface CaptureStartOutput {
+  /** The proxy, or null while none runs. */
+  proxy: ProxyOutput | null
+  /** What applies to this project, also at the next start. Null when it cannot be read. */
+  settings: CaptureSettings | null
+}
+
+/** Input of a command that needs none. */
+export type CaptureStatusInput = Record<string, never>
+
+/** State of the capture. */
+export interface CaptureStatusOutput {
+  /** The proxy, or null while none runs. */
+  proxy: ProxyOutput | null
+  /** What applies to this project, also at the next start. Null when it cannot be read. */
+  settings: CaptureSettings | null
+}
+
+/** Input of a command that needs none. */
+export type CaptureStopInput = Record<string, never>
+
+/** State of the capture. */
+export interface CaptureStopOutput {
+  /** The proxy, or null while none runs. */
+  proxy: ProxyOutput | null
+  /** What applies to this project, also at the next start. Null when it cannot be read. */
+  settings: CaptureSettings | null
 }
 
 /** Input of a command that needs none. */
@@ -1476,6 +1744,145 @@ export interface ImportRunOutput {
   left_out: Untrusted<LeftOut[]>
   /** How many further things were left out, beyond the list. */
   more_left_out: number
+}
+
+/** New content for one item. */
+export interface InterceptAnswerInput {
+  /** The new content, in the form that `intercept.get` gave. */
+  content: Content
+  /** Number of the item. */
+  item: number
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** What a decision did. */
+export interface InterceptAnswerOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
+}
+
+/** Names waiting items. */
+export interface InterceptDropInput {
+  /** Numbers of the items. */
+  items: number[]
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** What a decision did. */
+export interface InterceptDropOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
+}
+
+/** New content for one item. */
+export interface InterceptEditInput {
+  /** The new content, in the form that `intercept.get` gave. */
+  content: Content
+  /** Number of the item. */
+  item: number
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** What a decision did. */
+export interface InterceptEditOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
+}
+
+/** Names waiting items. */
+export interface InterceptForwardInput {
+  /** Numbers of the items. */
+  items: number[]
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** What a decision did. */
+export interface InterceptForwardOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
+}
+
+/** Names one waiting item. */
+export interface InterceptGetInput {
+  /** Number of the item. */
+  item: number
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** The content of one item. */
+export interface InterceptGetOutput {
+  /** The content, or its first 256 KiB when it is larger than 1 MiB. */
+  content: Untrusted<Bytes>
+  /** Whether the content is complete and can be edited in this form. */
+  is_editable: boolean
+  /** Whether it is HTTP/2. Its head is then one line `name: value` for each field, with an empty line before the body, and an edit has to have the same form. */
+  is_http2: boolean
+  /** What it is. */
+  kind: ItemKind
+}
+
+/** Input of a command that needs none. */
+export type InterceptListInput = Record<string, never>
+
+/** Everything that waits. */
+export interface InterceptListOutput {
+  /** The items in the order in which they arrived, at most 500. */
+  items: ItemOutput[]
+  /** The run that the items belong to, or null while no proxy runs. */
+  run: `run_${string}` | null
+  /** How many wait in total. */
+  total: number
+}
+
+/** A change that somebody other than the person proposes. */
+export interface InterceptProposeInput {
+  /** The new content, at most 8 KiB of text, because the person has to see all of it. */
+  content: Content
+  /** Number of the item. */
+  item: number
+  /** What the content is for. */
+  purpose: Purpose
+  /** The run that the list named. */
+  run: `run_${string}`
+}
+
+/** What a decision did. */
+export interface InterceptProposeOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
+}
+
+/** Input of a change to the switches. */
+export interface InterceptSetInput {
+  /** Traffic of these hosts never waits. The list replaces the one from before, and stays when left out. */
+  skip_hosts?: string[] | null
+  /** Which traffic waits from now on. */
+  switches: SwitchSettings
+  /** What happens to items that wait and whose switch is now off. Needed when there are some. */
+  when_off?: LeftOver | null
+}
+
+/** What a decision did. */
+export interface InterceptSetOutput {
+  /** Items that were decided. */
+  decided: number
+  /** Items that no longer waited. */
+  gone: number
 }
 
 /** Input of stopping a job. */
@@ -1868,6 +2275,8 @@ export interface TrafficDetailsOutput {
   is_encrypted: boolean | null
   /** Whether an earlier request had already used the connection. */
   is_reused: boolean | null
+  /** How it ended: `complete`, `interrupted`, `dropped` or `failed`. Null while it runs, or when the engine stopped before its end. */
+  outcome: string | null
   /** When each step was done. */
   timings: TimingsOutput | null
   /** The parts that a target or another program wrote. */
@@ -1914,6 +2323,8 @@ export interface TrafficGetInput {
 export interface TrafficGetOutput {
   /** The requested part of a body. */
   body: Part | null
+  /** The response as the client got it, when that is not `response`. */
+  delivered: MessageOutput | null
   /** Pins. */
   evidence: Pinned[]
   /** Notes. */
@@ -1924,6 +2335,8 @@ export interface TrafficGetOutput {
   response: MessageOutput | null
   /** The same row as in a search. */
   row: Row
+  /** The request as it was sent, when that is not `request`. */
+  sent: MessageOutput | null
 }
 
 /** Input of reading header values for a table. */
@@ -1938,6 +2351,28 @@ export interface TrafficHeadersInput {
 export interface TrafficHeadersOutput {
   /** One list per exchange in the order of the input, with one value per column. A repeated header is joined with commas. Values are cut after 256 bytes and then end with `…`. Control characters are replaced. A missing header or exchange gives null. */
   values: Untrusted<(string | null)[][]>
+}
+
+/** Input of reading messages. */
+export interface TrafficMessagesInput {
+  /** Only messages after this position. */
+  after?: number
+  /** The exchange that opened the conversation. */
+  id: `exc_${string}`
+  /** Messages to return, at most 200. */
+  limit?: number | null
+}
+
+/** Messages of one exchange. */
+export interface TrafficMessagesOutput {
+  /** Whether the exchange has a conversation at all. */
+  has_stream: boolean
+  /** Whether it is closed. It also stays open in the record when the engine stopped before. */
+  is_closed: boolean
+  /** Messages in order. */
+  messages: StreamedMessage[]
+  /** Whether more follow. */
+  more: boolean
 }
 
 /** Input of a command that needs none. */
@@ -2105,6 +2540,18 @@ export interface Commands {
     output: ApprovalQuestionOutput
   }
   "approval.wait": { input: ApprovalWaitInput; output: ApprovalWaitOutput }
+  "capture.authority": {
+    input: CaptureAuthorityInput
+    output: CaptureAuthorityOutput
+  }
+  "capture.replace_authority": {
+    input: CaptureReplaceAuthorityInput
+    output: CaptureReplaceAuthorityOutput
+  }
+  "capture.set": { input: CaptureSetInput; output: CaptureSetOutput }
+  "capture.start": { input: CaptureStartInput; output: CaptureStartOutput }
+  "capture.status": { input: CaptureStatusInput; output: CaptureStatusOutput }
+  "capture.stop": { input: CaptureStopInput; output: CaptureStopOutput }
   "data.find": { input: DataFindInput; output: DataFindOutput }
   "data.remove": { input: DataRemoveInput; output: DataRemoveOutput }
   "engine.quit": { input: EngineQuitInput; output: EngineQuitOutput }
@@ -2115,6 +2562,23 @@ export interface Commands {
   "history.undo": { input: HistoryUndoInput; output: HistoryUndoOutput }
   "import.add": { input: ImportAddInput; output: ImportAddOutput }
   "import.run": { input: ImportRunInput; output: ImportRunOutput }
+  "intercept.answer": {
+    input: InterceptAnswerInput
+    output: InterceptAnswerOutput
+  }
+  "intercept.drop": { input: InterceptDropInput; output: InterceptDropOutput }
+  "intercept.edit": { input: InterceptEditInput; output: InterceptEditOutput }
+  "intercept.forward": {
+    input: InterceptForwardInput
+    output: InterceptForwardOutput
+  }
+  "intercept.get": { input: InterceptGetInput; output: InterceptGetOutput }
+  "intercept.list": { input: InterceptListInput; output: InterceptListOutput }
+  "intercept.propose": {
+    input: InterceptProposeInput
+    output: InterceptProposeOutput
+  }
+  "intercept.set": { input: InterceptSetInput; output: InterceptSetOutput }
   "job.cancel": { input: JobCancelInput; output: JobCancelOutput }
   "job.list": { input: JobListInput; output: JobListOutput }
   "project.archive": {
@@ -2179,6 +2643,10 @@ export interface Commands {
   "traffic.headers": {
     input: TrafficHeadersInput
     output: TrafficHeadersOutput
+  }
+  "traffic.messages": {
+    input: TrafficMessagesInput
+    output: TrafficMessagesOutput
   }
   "traffic.resume": { input: TrafficResumeInput; output: TrafficResumeOutput }
   "traffic.search": { input: TrafficSearchInput; output: TrafficSearchOutput }

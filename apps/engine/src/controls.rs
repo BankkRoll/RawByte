@@ -4,15 +4,14 @@
 //! module. Everything else gets the few functions below, and each one that loosens something needs
 //! the actor of the connection that asked.
 //!
-//! No part of the engine listens on a network port yet. One that does must be given its port by a
-//! function here that calls the port protection of the gate before the listener accepts anything, so
-//! that a target can never make Rawbyte send requests to itself.
+//! The proxy gets [`Gate`] and [`Browsing`], which exists once and protects the port of the listener
+//! before it accepts anything, so that a target can never make Rawbyte send requests to itself.
 
 use std::{
     io,
     path::Path,
     sync::{
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -21,8 +20,8 @@ use rawbyte_commands::rule::Place;
 
 use rawbyte_core::{Actor, Timestamp, id::ProjectId};
 use rawbyte_gate::{
-    Control, Explanation, Gate, Limits, NotAPerson, Query, ResumeError, Scope, Setup, StartState,
-    StopStore, Stopped, SystemResolver, Target,
+    Browsing, Control, Explanation, Gate, Limits, NotAPerson, Query, ResumeError, Scope, Setup,
+    StartState, StopStore, Stopped, SystemResolver, Target,
 };
 use rawbyte_store::SavedFlag;
 
@@ -41,11 +40,17 @@ impl StopStore for StopFile {
 pub(crate) struct Controls {
     gate: Gate,
     control: Control,
+    /// The right to browse for the person. Only the proxy uses it.
+    browsing: Arc<Browsing>,
     /// Project whose scope the gate enforces, with that scope.
     active: Mutex<Option<(ProjectId, Scope)>>,
     /// Counts every stop, so that a decision to resume never undoes a later one.
     stops: AtomicU64,
 }
+
+/// The gate could not be started.
+#[derive(Debug)]
+pub(crate) struct NoGate;
 
 /// Why traffic stays stopped.
 #[derive(Debug)]
@@ -58,19 +63,34 @@ pub(crate) enum StaysStopped {
 
 impl Controls {
     /// Starts the gate with an empty scope. It needs a Tokio runtime.
-    pub(crate) fn start(folder: &Path) -> Result<Self, rawbyte_gate::gate::NoRuntime> {
+    pub(crate) fn start(folder: &Path) -> Result<Self, NoGate> {
         let (gate, control) = Gate::start(Setup {
             scope: Scope::default(),
             limits: Limits::default(),
             resolver: Box::new(SystemResolver),
             store: Box::new(StopFile(SavedFlag::new(folder.join("stopped")))),
-        })?;
+        })
+        .map_err(|_| NoGate)?;
+        let browsing = Arc::new(control.take_browsing().ok_or(NoGate)?);
         Ok(Self {
             gate,
             control,
+            browsing,
             active: Mutex::new(None),
             stops: AtomicU64::new(0),
         })
+    }
+
+    /// Opens connections in scope. It cannot change what is allowed.
+    pub(crate) const fn gate(&self) -> &Gate {
+        &self.gate
+    }
+
+    /// Opens connections for the browser of the person.
+    ///
+    /// SECURITY: give it to the proxy and to nothing else. It leaves the scope.
+    pub(crate) const fn browsing(&self) -> &Arc<Browsing> {
+        &self.browsing
     }
 
     fn active(&self) -> MutexGuard<'_, Option<(ProjectId, Scope)>> {
