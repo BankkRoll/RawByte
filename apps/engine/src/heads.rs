@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn the_newest_head_and_the_first_damage_stay() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let path = folder.path().join("head");
         let (kept, result) = KeptHead::load(&path);
         result.unwrap();
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_damaged_file_is_reported() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let path = folder.path().join("head");
         fs::write(&path, "").unwrap();
         let (kept, result) = KeptHead::load(&path);

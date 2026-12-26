@@ -5,14 +5,19 @@
 //! the actor of the connection that asked.
 //!
 //! No part of the engine listens on a network port yet. One that does must be given its port by a
-//! function here that calls [`Control::protect_port`] before the listener accepts anything, so
+//! function here that calls the port protection of the gate before the listener accepts anything, so
 //! that a target can never make Rawbyte send requests to itself.
 
 use std::{
     io,
     path::Path,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
+
+use rawbyte_commands::rule::Place;
 
 use rawbyte_core::{Actor, Timestamp, id::ProjectId};
 use rawbyte_gate::{
@@ -38,6 +43,17 @@ pub(crate) struct Controls {
     control: Control,
     /// Project whose scope the gate enforces, with that scope.
     active: Mutex<Option<(ProjectId, Scope)>>,
+    /// Counts every stop, so that a decision to resume never undoes a later one.
+    stops: AtomicU64,
+}
+
+/// Why traffic stays stopped.
+#[derive(Debug)]
+pub(crate) enum StaysStopped {
+    /// Someone stopped it again after the person decided to resume.
+    StoppedAgain,
+    /// The gate refused.
+    Gate(ResumeError),
 }
 
 impl Controls {
@@ -53,6 +69,7 @@ impl Controls {
             gate,
             control,
             active: Mutex::new(None),
+            stops: AtomicU64::new(0),
         })
     }
 
@@ -99,14 +116,37 @@ impl Controls {
         })
     }
 
+    /// Scheme, host and port of a URL as the gate compares them.
+    pub(crate) fn place(url: &str) -> Option<Place> {
+        let (target, _) = Target::from_url(url).ok()?;
+        target.to_string().parse().ok()
+    }
+
     /// Closes every connection to a target now, and keeps new ones closed.
     pub(crate) fn stop(&self) -> Stopped {
+        // Counted first, so that a resume that runs at the same time sees it or comes earlier.
+        self.stops.fetch_add(1, Ordering::SeqCst);
         self.gate.stop()
     }
 
-    /// Allows traffic again.
-    pub(crate) fn resume(&self, actor: &Actor) -> Result<(), ResumeError> {
-        self.control.resume(actor)
+    /// How often traffic was stopped since the start.
+    pub(crate) fn stops(&self) -> u64 {
+        self.stops.load(Ordering::SeqCst)
+    }
+
+    /// Allows traffic again, unless it was stopped after the person decided. `stops` is the
+    /// count at that time.
+    pub(crate) fn resume(&self, actor: &Actor, stops: u64) -> Result<(), StaysStopped> {
+        if self.stops() != stops {
+            return Err(StaysStopped::StoppedAgain);
+        }
+        self.control.resume(actor).map_err(StaysStopped::Gate)?;
+        if self.stops() != stops {
+            // A stop came while the gate resumed. Which of the two was last is unknown.
+            let _ = self.gate.stop();
+            return Err(StaysStopped::StoppedAgain);
+        }
+        Ok(())
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
@@ -143,5 +183,26 @@ impl Controls {
             .connect(&target, rawbyte_gate::TestKind::Manual)
             .await
             .map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rawbyte_core::Actor;
+
+    use super::{Controls, StaysStopped};
+
+    #[tokio::test]
+    async fn a_stop_after_the_decision_wins() {
+        let folder = crate::testing::Folder::new();
+        let controls = Controls::start(folder.path()).unwrap();
+        let _ = controls.stop();
+        let decided = controls.stops();
+        let _ = controls.stop();
+        let result = controls.resume(&Actor::User, decided);
+        assert!(matches!(result, Err(StaysStopped::StoppedAgain)));
+        assert!(controls.is_stopped());
+        controls.resume(&Actor::User, controls.stops()).unwrap();
+        assert!(!controls.is_stopped());
     }
 }

@@ -1,7 +1,7 @@
 //! Running calls: identity, progress, cancellation and result.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -9,14 +9,18 @@ use std::{
 };
 
 use rawbyte_core::{
-    CommandError, ErrorCode, RetrySafety, SentState,
+    Actor, CommandError, ErrorCode, RetrySafety, SentState,
     id::{ActionId, ApprovalId, ProjectId, RunId},
 };
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Caller, Response, lock};
+use crate::{
+    Caller, Response,
+    events::{Event, Events},
+    lock,
+};
 
 /// Progress events kept for a slow listener. Older ones are dropped, so a listener that stops
 /// reading can neither fill memory nor slow the job down.
@@ -25,8 +29,16 @@ const QUEUE: usize = 64;
 /// Jobs that one caller may have at the same time.
 const MAX_ACTIVE: usize = 256;
 
-/// Finished jobs that can still be looked up.
+/// Finished jobs of one caller that can still be looked up, and the size of their results. The
+/// newest one stays, whatever its size is.
 const MAX_FINISHED: usize = 256;
+const MAX_FINISHED_BYTES: usize = 32 * 1024 * 1024;
+
+/// Finished jobs of all callers.
+const MAX_ALL_FINISHED: usize = 2048;
+
+/// Ended runs that are remembered, so that a late call cannot act for one.
+const MAX_ENDED: usize = 65_536;
 
 /// How far a job is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -64,6 +76,7 @@ pub(crate) struct Job {
     latest: watch::Sender<Option<Progress>>,
     events: broadcast::Sender<Progress>,
     forced: AtomicBool,
+    changes: Events,
 }
 
 impl Job {
@@ -85,6 +98,7 @@ impl Job {
 
     pub(crate) fn enter(&self, state: JobState) {
         self.state.send_replace(state);
+        self.changes.send(Event::Jobs(self.caller.project()));
     }
 
     pub(crate) fn mark_forced(&self) {
@@ -275,20 +289,110 @@ impl Context {
     }
 }
 
+/// A finished job and the size of its result.
+struct Finished {
+    id: RunId,
+    actor: Actor,
+    size: usize,
+}
+
 #[derive(Default)]
 struct State {
     all: HashMap<RunId, Arc<Job>>,
-    finished: VecDeque<RunId>,
+    finished: VecDeque<Finished>,
+    /// Forecasts that are being made, per caller.
+    forecasts: HashMap<Actor, usize>,
+    ended: HashSet<RunId>,
+    ended_order: VecDeque<RunId>,
+}
+
+impl State {
+    /// Refuses a caller whose run has ended, or that already has too much to do.
+    fn admit(&self, caller: &Caller) -> Result<(), CommandError> {
+        if !caller.is_person() && caller.run().is_some_and(|run| self.ended.contains(&run)) {
+            return Err(
+                CommandError::before_send(ErrorCode::Stopped, "This run has ended.")
+                    .with_next("Start a new run."),
+            );
+        }
+        let jobs = self
+            .all
+            .values()
+            .filter(|job| job.caller.actor() == caller.actor() && !job.is_finished())
+            .count();
+        let forecasts = self.forecasts.get(caller.actor()).copied().unwrap_or(0);
+        if jobs.saturating_add(forecasts) >= MAX_ACTIVE {
+            return Err(CommandError::before_send(
+                ErrorCode::LimitReached,
+                "Too many commands are running.",
+            )
+            .with_next("Wait for a running command or stop one."));
+        }
+        Ok(())
+    }
+
+    /// Forgets the oldest results until every limit is kept.
+    fn trim(&mut self, actor: &Actor) {
+        let (mut count, mut size) = self
+            .finished
+            .iter()
+            .filter(|job| job.actor == *actor)
+            .fold((0_usize, 0_usize), |(count, size), job| {
+                (count.saturating_add(1), size.saturating_add(job.size))
+            });
+        while count > MAX_FINISHED || (count > 1 && size > MAX_FINISHED_BYTES) {
+            let oldest = self.finished.iter().position(|job| job.actor == *actor);
+            let Some(job) = oldest.and_then(|index| self.finished.remove(index)) else {
+                break;
+            };
+            count = count.saturating_sub(1);
+            size = size.saturating_sub(job.size);
+            self.all.remove(&job.id);
+        }
+        while self.finished.len() > MAX_ALL_FINISHED {
+            if let Some(job) = self.finished.pop_front() {
+                self.all.remove(&job.id);
+            }
+        }
+    }
+}
+
+/// Counts one forecast until it is dropped.
+pub(crate) struct Forecasting<'a> {
+    jobs: &'a Jobs,
+    actor: Actor,
+}
+
+impl Drop for Forecasting<'_> {
+    fn drop(&mut self) {
+        let mut state = lock(&self.jobs.state);
+        if let Some(count) = state.forecasts.get_mut(&self.actor) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                state.forecasts.remove(&self.actor);
+            }
+        }
+    }
 }
 
 /// Running jobs and the last finished ones.
 #[derive(Default)]
-pub struct Jobs(Mutex<State>);
+pub struct Jobs {
+    state: Mutex<State>,
+    events: Events,
+}
 
 impl Jobs {
+    pub(crate) fn with_events(events: Events) -> Self {
+        Self {
+            state: Mutex::default(),
+            events,
+        }
+    }
+
     /// Finds a job that this caller started. A person can find every job in the project.
     pub fn find(&self, caller: &Caller, id: RunId) -> Result<JobHandle, CommandError> {
-        lock(&self.0)
+        lock(&self.state)
             .all
             .get(&id)
             .filter(|job| caller.controls(&job.caller))
@@ -298,7 +402,7 @@ impl Jobs {
 
     /// Running jobs that this caller can control, oldest first.
     pub fn active(&self, caller: &Caller) -> Vec<JobHandle> {
-        let mut active: Vec<_> = lock(&self.0)
+        let mut active: Vec<_> = lock(&self.state)
             .all
             .values()
             .filter(|job| caller.controls(&job.caller) && !job.is_finished())
@@ -308,20 +412,42 @@ impl Jobs {
         active
     }
 
-    /// Stops every job that belongs to a run.
-    pub fn cancel_run(&self, run: RunId) {
-        self.cancel_where(|job| job.caller.run() == Some(run));
+    /// Stops every job that belongs to a run, and accepts no new one for it.
+    pub fn end_run(&self, run: RunId) {
+        // One lock for both, so that no job can start in between.
+        let mut state = lock(&self.state);
+        if state.ended.insert(run) {
+            state.ended_order.push_back(run);
+        }
+        if state.ended_order.len() > MAX_ENDED
+            && let Some(oldest) = state.ended_order.pop_front()
+        {
+            state.ended.remove(&oldest);
+        }
+        for job in state.all.values() {
+            if job.caller.run() == Some(run) {
+                job.cancel.cancel();
+            }
+        }
     }
 
     /// Stops every job in a project.
     pub fn cancel_project(&self, project: ProjectId) {
-        self.cancel_where(|job| job.caller.project() == project);
+        for job in lock(&self.state).all.values() {
+            if job.caller.project() == project {
+                job.cancel.cancel();
+            }
+        }
     }
 
-    fn cancel_where(&self, matches: impl Fn(&Job) -> bool) {
-        for job in lock(&self.0).all.values().filter(|job| matches(job)) {
-            job.cancel.cancel();
-        }
+    /// Counts a forecast like a running job.
+    pub(crate) fn forecast(&self, caller: &Caller) -> Result<Forecasting<'_>, CommandError> {
+        let actor = caller.actor().clone();
+        let mut state = lock(&self.state);
+        state.admit(caller)?;
+        let count = state.forecasts.entry(actor.clone()).or_default();
+        *count = count.saturating_add(1);
+        Ok(Forecasting { jobs: self, actor })
     }
 
     pub(crate) fn create(
@@ -330,19 +456,8 @@ impl Jobs {
         caller: Caller,
         cancel: CancellationToken,
     ) -> Result<Arc<Job>, CommandError> {
-        let mut state = lock(&self.0);
-        let active = state
-            .all
-            .values()
-            .filter(|job| job.caller.actor() == caller.actor() && !job.is_finished())
-            .count();
-        if active >= MAX_ACTIVE {
-            return Err(CommandError::before_send(
-                ErrorCode::LimitReached,
-                "Too many commands are running.",
-            )
-            .with_next("Wait for a running command or stop one."));
-        }
+        let mut state = lock(&self.state);
+        state.admit(&caller)?;
         let job = Arc::new(Job {
             id: RunId::new(),
             action: ActionId::new(),
@@ -353,20 +468,25 @@ impl Jobs {
             latest: watch::channel(None).0,
             events: broadcast::channel(QUEUE).0,
             forced: AtomicBool::new(false),
+            changes: self.events.clone(),
         });
         state.all.insert(job.id, Arc::clone(&job));
+        drop(state);
+        self.events.send(Event::Jobs(job.caller.project()));
         Ok(job)
     }
 
-    pub(crate) fn finish(&self, job: &Job, result: Result<Response, CommandError>) {
-        let mut state = lock(&self.0);
+    /// Keeps the result, which has `size` bytes, so that it can be looked up for a while.
+    pub(crate) fn finish(&self, job: &Job, result: Result<Response, CommandError>, size: usize) {
+        let mut state = lock(&self.state);
         job.enter(JobState::Finished(Arc::new(result)));
-        state.finished.push_back(job.id);
-        if state.finished.len() > MAX_FINISHED
-            && let Some(oldest) = state.finished.pop_front()
-        {
-            state.all.remove(&oldest);
-        }
+        let actor = job.caller.actor();
+        state.finished.push_back(Finished {
+            id: job.id,
+            actor: actor.clone(),
+            size,
+        });
+        state.trim(actor);
     }
 }
 
@@ -377,7 +497,9 @@ mod tests {
     use rawbyte_core::{Actor, ErrorCode, id::ProjectId, id::RunId};
     use tokio_util::sync::CancellationToken;
 
-    use super::{Context, Jobs, MAX_ACTIVE, MAX_FINISHED, ProgressUpdate, QUEUE, lost};
+    use super::{
+        Context, Jobs, MAX_ACTIVE, MAX_FINISHED, MAX_FINISHED_BYTES, ProgressUpdate, QUEUE, lost,
+    };
     use crate::Caller;
 
     fn caller() -> Caller {
@@ -397,7 +519,7 @@ mod tests {
         for done in 1..=sent {
             context.progress("Sending", done, Some(sent));
         }
-        jobs.finish(&job, Err(lost()));
+        jobs.finish(&job, Err(lost()), 0);
 
         assert_eq!(events.next().await, Some(ProgressUpdate::Missed(10)));
         let mut received = Vec::new();
@@ -441,11 +563,11 @@ mod tests {
         );
 
         for job in &running {
-            jobs.finish(job, Err(lost()));
+            jobs.finish(job, Err(lost()), 0);
         }
         let extra = create().unwrap();
-        jobs.finish(&extra, Err(lost()));
-        assert_eq!(super::lock(&jobs.0).finished.len(), MAX_FINISHED);
+        jobs.finish(&extra, Err(lost()), 0);
+        assert_eq!(super::lock(&jobs.state).finished.len(), MAX_FINISHED);
         assert!(jobs.find(&owner, running[0].id()).is_err());
         assert!(jobs.find(&owner, extra.id()).is_ok());
     }
@@ -460,10 +582,35 @@ mod tests {
         let second = jobs
             .create("a.b", two.clone(), CancellationToken::new())
             .unwrap();
-        jobs.cancel_run(one.run().unwrap());
+        jobs.end_run(one.run().unwrap());
         assert!(first.cancel_token().is_cancelled());
         assert!(!second.cancel_token().is_cancelled());
         jobs.cancel_project(two.project());
         assert!(second.cancel_token().is_cancelled());
+    }
+
+    #[test]
+    fn one_caller_cannot_push_out_the_results_of_another() {
+        let jobs = Jobs::default();
+        let (quiet, busy) = (caller(), caller());
+        let finish = |owner: &Caller, size| {
+            let job = jobs
+                .create("a.b", owner.clone(), CancellationToken::new())
+                .unwrap();
+            jobs.finish(&job, Err(lost()), size);
+            job.id()
+        };
+        let kept = finish(&quiet, 10);
+        let first = finish(&busy, 10);
+        (0..MAX_FINISHED).for_each(|_| {
+            finish(&busy, 10);
+        });
+        assert!(jobs.find(&quiet, kept).is_ok());
+        assert!(jobs.find(&busy, first).is_err());
+
+        let large = finish(&busy, MAX_FINISHED_BYTES);
+        assert_eq!(super::lock(&jobs.state).finished.len(), 2);
+        assert!(jobs.find(&busy, large).is_ok());
+        assert!(jobs.find(&quiet, kept).is_ok());
     }
 }

@@ -12,9 +12,12 @@
 //! `finished` entry after it. A `started` entry without the second one means that the engine
 //! stopped in between. Other commands have one `completed` entry, and refused ones a `refused`
 //! entry.
+//!
+//! Taking a permission back never waits for the record, so it has a `completed` entry too. An entry
+//! that cannot be stored is kept in memory and stored before the next one of its project.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, VecDeque},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -27,8 +30,12 @@ use rawbyte_core::{
 use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::{Instant, sleep_until, timeout_at},
+};
 
-use crate::{ObjectId, Redacted, lock, operation::OperationId};
+use crate::{ObjectId, Redacted, grant::deadline, lock, operation::OperationId};
 
 const START: &str = "Rawbyte 2026 activity start v1";
 const ENTRY: &str = "Rawbyte 2026 activity entry v1";
@@ -57,8 +64,10 @@ pub enum Verdict {
     AllowedByPlan,
     /// A person allowed it once.
     ApprovedOnce,
-    /// A person allowed this exact action for the run.
-    ApprovedForRun,
+    /// A person allowed all actions of this kind, starting with this one.
+    ApprovedKind,
+    /// A rule covered it that a person gave earlier.
+    AllowedByRule,
     /// It was refused.
     Refused,
 }
@@ -122,10 +131,24 @@ pub struct Record {
     pub summary: Redacted,
     /// What allowed or refused it.
     pub decision: Verdict,
-    /// Approval that was used.
+    /// Approval that was used. For an action that a rule covered, it is the one that made the rule.
     pub approval: Option<ApprovalId>,
+    /// The rule that the person gave with this approval, in the words that were shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     /// How it ended.
     pub result: Option<Ending>,
+    /// Further entries that this one stands for, because there were too many of them.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub not_listed: u64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference to this function"
+)]
+const fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// A 32-byte hash that prints as hexadecimal.
@@ -166,7 +189,8 @@ pub struct Head {
 }
 
 impl Head {
-    fn start(project: ProjectId) -> Self {
+    /// The state before the first entry of a project.
+    pub fn start(project: ProjectId) -> Self {
         let mut hasher = Hasher::new_derive_key(START);
         hasher.update(project.to_string().as_bytes());
         Self {
@@ -254,11 +278,15 @@ pub trait ActivitySink: Send + Sync {
 pub(crate) struct Recorder {
     chain: Arc<Chain>,
     limit: Duration,
+    turns: Turns,
+    refusals: Refusals,
 }
 
 struct Chain {
     sink: Arc<dyn ActivitySink>,
     heads: Mutex<HashMap<ProjectId, Head>>,
+    /// Entries that could not be stored. They come first as soon as the store works again.
+    missed: Mutex<HashMap<ProjectId, VecDeque<Record>>>,
 }
 
 impl Recorder {
@@ -267,32 +295,280 @@ impl Recorder {
             chain: Arc::new(Chain {
                 sink,
                 heads: Mutex::default(),
+                missed: Mutex::default(),
             }),
             limit,
+            turns: Turns::default(),
+            refusals: Refusals::default(),
         }
     }
 
     /// Stores a record and waits until it is durable.
     ///
     /// The write runs on its own thread, so dropping this future cannot leave the chain half
-    /// updated. After the time limit it counts as failed even if it still succeeds later. The
-    /// record then shows an action that did not happen, which is the safe direction.
+    /// updated. After the time limit it counts as failed even if it still succeeds later. For a
+    /// `started` entry, the record then shows an action that did not happen, which is the safe
+    /// direction. Any other entry that fails is kept and stored later.
     pub(crate) async fn write(&self, record: Record) -> Result<(), SinkError> {
+        let ends = deadline(self.limit);
         let chain = Arc::clone(&self.chain);
-        let written = tokio::task::spawn_blocking(move || chain.append(&record));
-        match tokio::time::timeout(self.limit, written).await {
+        let turn = if record.actor.is_person() {
+            None
+        } else {
+            let Ok(turn) = timeout_at(ends, self.turns.next(&record)).await else {
+                chain.keep(record);
+                return Err(SinkError);
+            };
+            turn
+        };
+        let written = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            chain.append(record)
+        });
+        match timeout_at(ends, written).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) | Err(_) => Err(SinkError),
         }
     }
+
+    /// Stores a refusal, or counts it when this caller has too many.
+    pub(crate) async fn refuse(self: &Arc<Self>, record: Record) {
+        let key = (record.project, record.actor.clone());
+        match self.refusals.admit(record) {
+            Admitted::Write(record) => {
+                // Nothing happened, so the caller has nothing to learn from a failed write.
+                let _ = self.write(*record).await;
+            }
+            Admitted::Counted => {}
+            Admitted::FirstCounted(ends) => {
+                let recorder = Arc::clone(self);
+                tokio::spawn(async move {
+                    sleep_until(ends).await;
+                    for record in recorder.refusals.take(&key) {
+                        let _ = recorder.write(record).await;
+                    }
+                });
+            }
+        }
+    }
+
+    /// Stores everything that is still missing. Returns whether that worked.
+    pub(crate) async fn flush(&self) -> bool {
+        for record in self.refusals.take_all() {
+            let _ = self.write(record).await;
+        }
+        let chain = Arc::clone(&self.chain);
+        tokio::task::spawn_blocking(move || chain.store_all_missed())
+            .await
+            .is_ok_and(|result| result.is_ok())
+    }
+}
+
+/// Lets one entry of all callers that are not a person wait at the store at a time, and one per
+/// caller wait for that. So a person waits for one entry at most, and a busy caller holds up only
+/// itself.
+struct Turns {
+    callers: Mutex<HashMap<(ProjectId, Actor), Arc<Semaphore>>>,
+    all: Arc<Semaphore>,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self {
+            callers: Mutex::default(),
+            all: Arc::new(Semaphore::new(1)),
+        }
+    }
+}
+
+type Turn = (OwnedSemaphorePermit, OwnedSemaphorePermit);
+
+impl Turns {
+    async fn next(&self, record: &Record) -> Option<Turn> {
+        let own = {
+            let mut callers = lock(&self.callers);
+            callers.retain(|_, turns| Arc::strong_count(turns) > 1);
+            let turns = callers
+                .entry((record.project, record.actor.clone()))
+                .or_insert_with(|| Arc::new(Semaphore::new(1)));
+            Arc::clone(turns)
+        };
+        let own = own.acquire_owned().await.ok()?;
+        let all = Arc::clone(&self.all).acquire_owned().await.ok()?;
+        Some((own, all))
+    }
+}
+
+/// Refusals that one caller gets entries for within [`REFUSAL_WINDOW`].
+const MAX_REFUSALS: usize = 30;
+
+const REFUSAL_WINDOW: Duration = Duration::from_mins(1);
+
+/// Entries of one project that wait for the store, for the person and for everybody else.
+const MAX_MISSED: usize = 1000;
+
+/// Counts refusals, so that a caller cannot fill the disk with them.
+///
+/// The first of equal refusals gets an entry at once. The others are counted, and the last one gets
+/// an entry with their number when the time is over. A caller with too many different ones gets one
+/// such entry for all the rest.
+#[derive(Default)]
+struct Refusals(Mutex<HashMap<(ProjectId, Actor), Recent>>);
+
+struct Recent {
+    ends: Instant,
+    /// Refusals with an entry, by content, and the last equal one after it.
+    listed: HashMap<blake3::Hash, Option<Record>>,
+    rest: Option<Record>,
+}
+
+enum Admitted {
+    Write(Box<Record>),
+    Counted,
+    /// Counted, and somebody has to store the count at this time.
+    FirstCounted(Instant),
+}
+
+impl Recent {
+    fn is_waiting(&self) -> bool {
+        self.rest.is_some() || self.listed.values().any(Option::is_some)
+    }
+
+    fn into_records(self) -> impl Iterator<Item = Record> {
+        self.listed.into_values().chain([self.rest]).flatten()
+    }
+}
+
+impl Refusals {
+    fn admit(&self, record: Record) -> Admitted {
+        if record.actor.is_person() {
+            return Admitted::Write(Box::new(record));
+        }
+        let mut callers = lock(&self.0);
+        let now = Instant::now();
+        // One with a count stays until its count is stored.
+        callers.retain(|_, recent| recent.ends > now || recent.is_waiting());
+        let recent = callers
+            .entry((record.project, record.actor.clone()))
+            .or_insert_with(|| Recent {
+                ends: deadline(REFUSAL_WINDOW),
+                listed: HashMap::new(),
+                rest: None,
+            });
+        let was_waiting = recent.is_waiting();
+        let content = (
+            record.command,
+            record.effect,
+            &record.targets,
+            record.target_count,
+            &record.result,
+        );
+        let content = blake3::hash(&serde_json::to_vec(&content).unwrap_or_default());
+        let is_full = recent.listed.len() >= MAX_REFUSALS;
+        let last = match recent.listed.get_mut(&content) {
+            Some(last) => last,
+            None if is_full => &mut recent.rest,
+            None => {
+                recent.listed.insert(content, None);
+                return Admitted::Write(Box::new(record));
+            }
+        };
+        let not_listed = last
+            .as_ref()
+            .map_or(0, |last| last.not_listed.saturating_add(1));
+        *last = Some(Record {
+            not_listed,
+            ..record
+        });
+        if was_waiting {
+            Admitted::Counted
+        } else {
+            Admitted::FirstCounted(recent.ends)
+        }
+    }
+
+    fn take(&self, key: &(ProjectId, Actor)) -> Vec<Record> {
+        let recent = lock(&self.0).remove(key);
+        recent.into_iter().flat_map(Recent::into_records).collect()
+    }
+
+    fn take_all(&self) -> Vec<Record> {
+        let all = std::mem::take(&mut *lock(&self.0));
+        all.into_values().flat_map(Recent::into_records).collect()
+    }
 }
 
 impl Chain {
-    fn append(&self, record: &Record) -> Result<(), SinkError> {
-        let body = serde_json::to_string(record).map_err(|_| SinkError)?;
-        let project = record.project;
+    /// Stores what was missed, then the record.
+    fn append(&self, record: Record) -> Result<(), SinkError> {
         // Held while storing on purpose: the next entry needs this one's hash.
         let mut heads = lock(&self.heads);
+        let stored = self
+            .store_missed(&mut heads, record.project)
+            .and_then(|()| self.store(&mut heads, &record));
+        if stored.is_err() {
+            self.keep(record);
+        }
+        stored
+    }
+
+    /// Keeps an entry for later. A `started` one is dropped, because its action does not happen.
+    fn keep(&self, record: Record) {
+        if record.phase == Phase::Started {
+            return;
+        }
+        let mut missed = lock(&self.missed);
+        let waiting = missed.entry(record.project).or_default();
+        let by_person = record.actor.is_person();
+        let mut same_kind = waiting
+            .iter_mut()
+            .filter(|other| other.actor.is_person() == by_person);
+        if let Some(last) = same_kind.nth(MAX_MISSED.saturating_sub(1)) {
+            let more = record.not_listed.saturating_add(1);
+            last.not_listed = last.not_listed.saturating_add(more);
+        } else {
+            waiting.push_back(record);
+        }
+    }
+
+    fn store_missed(
+        &self,
+        heads: &mut HashMap<ProjectId, Head>,
+        project: ProjectId,
+    ) -> Result<(), SinkError> {
+        loop {
+            let next = lock(&self.missed)
+                .get_mut(&project)
+                .and_then(VecDeque::pop_front);
+            let Some(record) = next else {
+                lock(&self.missed).retain(|_, waiting| !waiting.is_empty());
+                return Ok(());
+            };
+            if let Err(error) = self.store(heads, &record) {
+                lock(&self.missed)
+                    .entry(project)
+                    .or_default()
+                    .push_front(record);
+                return Err(error);
+            }
+        }
+    }
+
+    fn store_all_missed(&self) -> Result<(), SinkError> {
+        let projects: Vec<_> = lock(&self.missed).keys().copied().collect();
+        let mut heads = lock(&self.heads);
+        projects
+            .into_iter()
+            .try_for_each(|project| self.store_missed(&mut heads, project))
+    }
+
+    fn store(
+        &self,
+        heads: &mut HashMap<ProjectId, Head>,
+        record: &Record,
+    ) -> Result<(), SinkError> {
+        let body = serde_json::to_string(record).map_err(|_| SinkError)?;
+        let project = record.project;
         // Taken out first, so after any failure or panic the next call asks the store what it has.
         let head = match heads.remove(&project) {
             Some(head) => head,

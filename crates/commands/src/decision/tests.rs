@@ -1,8 +1,8 @@
 use rawbyte_core::{AgentMode, ErrorCode, PermissionClass, Risk};
 
 use super::{
-    Acting, Conditions, Decision, Refusal, Row, Rule, Situation, TABLE, decide, decide_with,
-    records_first, refuse_early, situations,
+    Acting, Breadth, Conditions, Decision, Refusal, Row, Rule, Situation, TABLE, decide,
+    decide_with, refuse_early, situations, widest_rule,
 };
 use crate::command::{Definition, Effect, Undo};
 
@@ -17,6 +17,7 @@ const NONE: Conditions = Conditions {
     change_in_plan: false,
     identity_in_plan: false,
     denial_of_service_on: false,
+    confirm_own: false,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,6 +42,8 @@ fn every_row_in_every_mode() {
     use Situation as S;
     let expected = [
         (S::ReadProject, [A, D, A, A, A]),
+        (S::AskPerson, [A, D, A, A, A]),
+        (S::StopOwnJob, [A, D, A, A, A]),
         (S::ChangeLocal, [A, D, Q, A, A]),
         (S::ChangeLocalForGood, [A, D, Q, Q, Q]),
         (S::SendRead, [A, D, D, Q, Q]),
@@ -50,8 +53,9 @@ fn every_row_in_every_mode() {
         (S::DenialOfService, [D, D, D, D, D]),
         (S::OutOfScope, [D, D, D, D, D]),
         (S::RevealSecret, [A, D, D, Q, Q]),
-        (S::ChangeControls, [A, D, D, D, D]),
-        (S::DeleteForGood, [A, D, D, D, D]),
+        (S::ChangeControls, [A, D, Q, Q, Q]),
+        (S::DeleteForGood, [A, D, Q, Q, Q]),
+        (S::AnswerPerson, [A, D, D, D, D]),
     ];
     assert_eq!(TABLE.len(), expected.len());
     for (situation, answers) in expected {
@@ -124,6 +128,7 @@ fn denial_of_service_still_asks_after_a_person_switched_it_on() {
         within_budget: true,
         change_in_plan: true,
         identity_in_plan: true,
+        confirm_own: false,
     };
     let found = [Situation::SendRead, Situation::DenialOfService];
     assert_eq!(answer(PERSON, &found, on), Expect::Allow);
@@ -173,6 +178,8 @@ fn what_no_rule_covers_is_refused() {
         watch: Rule::Allow,
         ask: Rule::Allow,
         auto_in_scope: Rule::Allow,
+        breadth: Breadth::Never,
+        beyond_run: false,
     }];
     let found = [Situation::ReadProject, Situation::SendRead];
     assert_eq!(
@@ -242,10 +249,73 @@ fn hopeless_commands_are_refused_before_they_look_at_anything() {
         assert_eq!(refuse_early(OFF, &definition), Some(Refusal::Off));
         assert_eq!(
             refuse_early(WATCH, &definition).is_some(),
-            records_first(class)
+            class == PermissionClass::Send
         );
         for acting in [PERSON, ASK, AUTO] {
             assert_eq!(refuse_early(acting, &definition), None, "{class:?}");
         }
+    }
+}
+
+/// Every row again: widest rule, and whether it may outlast the run.
+#[test]
+fn what_an_answer_may_cover_in_every_row() {
+    use Situation as S;
+    let expected = [
+        (S::ReadProject, Breadth::Never, false),
+        (S::AskPerson, Breadth::Never, false),
+        (S::StopOwnJob, Breadth::Never, false),
+        (S::ChangeLocal, Breadth::SameCommand, false),
+        (S::ChangeLocalForGood, Breadth::SameCommand, false),
+        (S::SendRead, Breadth::SamePlace, true),
+        (S::SendChange, Breadth::SameTarget, false),
+        (S::OtherIdentity, Breadth::SamePlace, false),
+        (S::HighRisk, Breadth::SameAction, false),
+        (S::DenialOfService, Breadth::Never, false),
+        (S::OutOfScope, Breadth::Never, false),
+        (S::RevealSecret, Breadth::SameAction, false),
+        (S::ChangeControls, Breadth::Never, false),
+        (S::DeleteForGood, Breadth::Never, false),
+        (S::AnswerPerson, Breadth::Never, false),
+    ];
+    assert_eq!(TABLE.len(), expected.len());
+    for (situation, breadth, beyond) in expected {
+        assert_eq!(
+            widest_rule(&[situation]),
+            (breadth, beyond),
+            "{situation:?}"
+        );
+    }
+    assert_eq!(widest_rule(&[]), (Breadth::Never, false));
+}
+
+#[test]
+fn the_narrowest_rule_wins_in_any_order() {
+    for first in TABLE {
+        for second in TABLE {
+            let pair = [first.situation, second.situation];
+            let expected = (
+                first.breadth.min(second.breadth),
+                first.beyond_run && second.beyond_run,
+            );
+            assert_eq!(widest_rule(&pair), expected, "{pair:?}");
+        }
+    }
+}
+
+#[test]
+fn a_persons_own_change_asks_only_where_the_app_can_ask() {
+    let on = Conditions {
+        confirm_own: true,
+        ..Conditions::BEST
+    };
+    for row in TABLE {
+        let own = answer(PERSON, &[row.situation], on);
+        let usual = answer(PERSON, &[row.situation], Conditions::BEST);
+        let confirmed = matches!(
+            row.situation,
+            Situation::ChangeControls | Situation::DeleteForGood | Situation::RevealSecret
+        );
+        assert_eq!(own, if confirmed { Expect::Ask } else { usual });
     }
 }

@@ -3,16 +3,19 @@
 use std::fmt;
 
 use blake3::Hasher;
-use rawbyte_core::{Risk, id::ProjectId};
+use rawbyte_core::{
+    Risk,
+    id::{ApprovalId, IdentityId, ProjectId},
+};
 use serde_json::Value;
 
-use crate::command::Action;
+use crate::{approval::Choice, command::Action};
 
-const ACTION: &str = "Rawbyte 2026 action v1";
+const ACTION: &str = "Rawbyte 2026 action v2";
 const INPUT: &str = "Rawbyte 2026 command input v1";
 
 /// Hash of everything that an approval covers: project, command, input, effect, targets, identity,
-/// body, risk and the preview that the person read.
+/// body, risk, every difference and the preview that the person read.
 ///
 /// SECURITY: it is not serializable on purpose. A body can hold a short secret such as a PIN, and a
 /// stored hash would let someone guess it offline. It stays in memory, as do approvals.
@@ -50,6 +53,21 @@ impl ActionHash {
         });
         encoder.byte(u8::from(action.denial_of_service));
         encoder.number(u64::from(action.requests));
+        encoder.option(action.variant.clone());
+        encoder.length(action.differences.len());
+        for difference in &action.differences {
+            encoder.text(difference.label);
+            encoder.option(difference.before.clone());
+            encoder.option(difference.after.clone());
+        }
+        encoder.list(
+            action
+                .cautions
+                .iter()
+                .map(|caution| caution.text().as_bytes()),
+        );
+        encoder.byte(u8::from(action.states_permission));
+        encoder.byte(u8::from(action.tightens));
         encoder.text(action.preview.sentence());
         encoder.length(action.preview.details().len());
         for detail in action.preview.details() {
@@ -59,11 +77,37 @@ impl ActionHash {
         encoder.finish()
     }
 
-    /// Covers a command and its input, to notice when an operation ID is reused for something else.
-    pub(crate) fn of_input(command: &str, input: &Value) -> Self {
+    /// Ties an answer to the confirmation, its action, the choice and everything that was shown. Without the key, nobody can make one.
+    pub(crate) fn question(
+        self,
+        key: &[u8; 32],
+        id: ApprovalId,
+        choice: Choice,
+        shown: &str,
+    ) -> blake3::Hash {
+        let mut encoder = Encoder(Hasher::new_keyed(key));
+        encoder.text(&id.to_string());
+        encoder.bytes(&self.0);
+        encoder.byte(match choice {
+            Choice::Once => 0,
+            Choice::ThisRun => 1,
+            Choice::ProjectUntil(_) => 2,
+            Choice::Deny => 3,
+        });
+        if let Choice::ProjectUntil(until) = choice {
+            encoder.text(&until.as_millis().to_string());
+        }
+        encoder.text(shown);
+        encoder.0.finalize()
+    }
+
+    /// Covers a command, its input and the identity of the caller, to notice when an operation ID is
+    /// reused for something else.
+    pub(crate) fn of_input(command: &str, input: &Value, identity: Option<IdentityId>) -> Self {
         let mut encoder = Encoder::new(INPUT);
         encoder.text(command);
         encoder.json(input);
+        encoder.option(identity.map(|identity| identity.to_string()));
         encoder.finish()
     }
 }
@@ -169,7 +213,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::ActionHash;
-    use crate::command::{Action, Effect, Preview};
+    use crate::{
+        command::{Action, Effect, Preview},
+        difference::Difference,
+    };
 
     #[derive(Clone, Debug, PartialEq)]
     struct Parts {
@@ -184,6 +231,9 @@ mod tests {
         requests: u32,
         sentence: String,
         details: Vec<String>,
+        variant: Option<String>,
+        differences: Vec<(Option<String>, Option<String>)>,
+        tightens: bool,
     }
 
     fn hash(project: ProjectId, parts: &Parts) -> ActionHash {
@@ -193,7 +243,15 @@ mod tests {
         }
         let mut action = Action::new(parts.effect, preview)
             .requests(parts.requests)
-            .denial_of_service(parts.denial_of_service);
+            .denial_of_service(parts.denial_of_service)
+            .tightens(parts.tightens);
+        action.variant.clone_from(&parts.variant);
+        for (before, after) in &parts.differences {
+            let mut difference = Difference::added("Value", "");
+            difference.before.clone_from(before);
+            difference.after.clone_from(after);
+            action = action.difference(difference);
+        }
         action.targets.clone_from(&parts.targets);
         action.identity = parts.identity;
         action.bodies.clone_from(&parts.bodies);
@@ -235,8 +293,13 @@ mod tests {
             requests in 0_u32..3,
             sentence in "[ab]{0,2}",
             details in prop::collection::vec("[ab]{0,2}", 0..3),
+            (variant, differences, tightens) in (
+                prop::option::of("[ab]{0,2}"),
+                prop::collection::vec((prop::option::of("[ab]{0,2}"), prop::option::of("[ab]{0,2}")), 0..3),
+                any::<bool>(),
+            ),
         ) -> Parts {
-            Parts { command, input, effect, targets, identity, bodies, risk, denial_of_service, requests, sentence, details }
+            Parts { command, input, effect, targets, identity, bodies, risk, denial_of_service, requests, sentence, details, variant, differences, tightens }
         }
     }
 
@@ -250,7 +313,7 @@ mod tests {
         }
 
         #[test]
-        fn changing_one_field_changes_the_hash(base in parts(), other in parts(), field in 0..11) {
+        fn changing_one_field_changes_the_hash(base in parts(), other in parts(), field in 0..14) {
             let mut changed = base.clone();
             match field {
                 0 => changed.command = other.command,
@@ -263,6 +326,9 @@ mod tests {
                 7 => changed.denial_of_service = other.denial_of_service,
                 8 => changed.requests = other.requests,
                 9 => changed.sentence = other.sentence,
+                10 => changed.variant = other.variant,
+                11 => changed.differences = other.differences,
+                12 => changed.tightens = other.tightens,
                 _ => changed.details = other.details,
             }
             let project = ProjectId::new();
@@ -277,6 +343,7 @@ mod tests {
                 command: String::new(), input: Value::Null, effect: Effect::SendRead,
                 targets: vec![text], identity: None, bodies: vec![], risk: Risk::Low,
                 denial_of_service: false, requests: 1, sentence: String::new(), details: vec![],
+                variant: None, differences: vec![], tightens: false,
             };
             let split = Parts { targets: vec![left.clone(), right.clone()], ..whole.clone() };
             let moved = Parts { targets: vec![left], bodies: vec![right.into()], ..whole.clone() };
@@ -299,18 +366,18 @@ mod tests {
         let one: Value = serde_json::from_str(r#"{"a":1,"b":{"c":2,"d":3}}"#).unwrap();
         let two: Value = serde_json::from_str(r#"{"b":{"d":3,"c":2},"a":1}"#).unwrap();
         assert_eq!(
-            ActionHash::of_input("a.b", &one),
-            ActionHash::of_input("a.b", &two)
+            ActionHash::of_input("a.b", &one, None),
+            ActionHash::of_input("a.b", &two, None)
         );
         assert_ne!(
-            ActionHash::of_input("a.b", &json!({"a": 1})),
-            ActionHash::of_input("a.b", &json!({"a": "1"}))
+            ActionHash::of_input("a.b", &json!({"a": 1}), None),
+            ActionHash::of_input("a.b", &json!({"a": "1"}), None)
         );
     }
 
     #[test]
     fn the_hash_is_not_printed() {
-        let hash = ActionHash::of_input("a.b", &Value::Null);
+        let hash = ActionHash::of_input("a.b", &Value::Null, None);
         assert_eq!(format!("{hash:?}"), "ActionHash");
     }
 }

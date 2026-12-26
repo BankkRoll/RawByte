@@ -14,6 +14,10 @@ use crate::command::{Definition, Effect, Undo};
 pub enum Situation {
     /// Reads project data.
     ReadProject,
+    /// Asks the person a question. The answer allows nothing.
+    AskPerson,
+    /// Stops a job that the caller started itself.
+    StopOwnJob,
     /// Changes local data and can be undone.
     ChangeLocal,
     /// Changes local data and cannot be undone.
@@ -36,6 +40,8 @@ pub enum Situation {
     ChangeControls,
     /// Deletes data for good.
     DeleteForGood,
+    /// Answers a confirmation or a question.
+    AnswerPerson,
 }
 
 /// What the table says about one situation in one mode.
@@ -51,12 +57,31 @@ pub enum Rule {
     IdentityInPlan,
     /// A person decides.
     Ask,
+    /// It may happen, but once the app can ask, the person confirms it first.
+    ConfirmOwn,
     /// Refused until a person switches denial-of-service tests on. Then a person decides.
     BlockedByDefault,
     /// Refused.
     Blocked,
     /// Refused, because only a person may do it.
     PersonOnly,
+}
+
+/// How wide a rule may be that a person gives with "allow all of this kind". The order is from
+/// narrow to wide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Breadth {
+    /// No rule is offered. Every action gets its own answer.
+    Never,
+    /// The same action again, with nothing changed.
+    SameAction,
+    /// The same command and exact target. The content may differ.
+    SameTarget,
+    /// The same command on the same scheme, host and port.
+    SamePlace,
+    /// The same command on any item of the project.
+    SameCommand,
 }
 
 /// The rules for one situation.
@@ -74,6 +99,10 @@ pub struct Row {
     pub ask: Rule,
     /// Rule in Auto in scope mode.
     pub auto_in_scope: Rule,
+    /// Widest rule that "allow all of this kind" may give.
+    pub breadth: Breadth,
+    /// Whether such a rule may last beyond the run, until a date.
+    pub beyond_run: bool,
 }
 
 const fn row(situation: Situation, person: Rule, watch: Rule, ask: Rule, auto: Rule) -> Row {
@@ -84,23 +113,42 @@ const fn row(situation: Situation, person: Rule, watch: Rule, ask: Rule, auto: R
         watch,
         ask,
         auto_in_scope: auto,
+        breadth: Breadth::Never,
+        beyond_run: false,
+    }
+}
+
+impl Row {
+    const fn all_of_kind(mut self, breadth: Breadth) -> Self {
+        self.breadth = breadth;
+        self
+    }
+
+    const fn beyond_run(mut self) -> Self {
+        self.beyond_run = true;
+        self
     }
 }
 
 /// The decision table.
 pub const TABLE: &[Row] = &{
     use Rule::{
-        Allow, Ask, Blocked, BlockedByDefault, IdentityInPlan, InPlan, PersonOnly, WithinBudget,
+        Allow, Ask, Blocked, BlockedByDefault, ConfirmOwn, IdentityInPlan, InPlan, PersonOnly,
+        WithinBudget,
     };
     use Situation as S;
     [
         row(S::ReadProject, Allow, Allow, Allow, Allow),
-        row(S::ChangeLocal, Allow, Ask, Allow, Allow),
-        row(S::ChangeLocalForGood, Allow, Ask, Ask, Ask),
-        row(S::SendRead, Allow, Blocked, Ask, WithinBudget),
-        row(S::SendChange, Allow, Blocked, Ask, InPlan),
-        row(S::OtherIdentity, Allow, Blocked, Ask, IdentityInPlan),
-        row(S::HighRisk, Allow, Blocked, Ask, Ask),
+        row(S::AskPerson, Allow, Allow, Allow, Allow),
+        row(S::StopOwnJob, Allow, Allow, Allow, Allow),
+        row(S::ChangeLocal, Allow, Ask, Allow, Allow).all_of_kind(Breadth::SameCommand),
+        row(S::ChangeLocalForGood, Allow, Ask, Ask, Ask).all_of_kind(Breadth::SameCommand),
+        row(S::SendRead, Allow, Blocked, Ask, WithinBudget)
+            .all_of_kind(Breadth::SamePlace)
+            .beyond_run(),
+        row(S::SendChange, Allow, Blocked, Ask, InPlan).all_of_kind(Breadth::SameTarget),
+        row(S::OtherIdentity, Allow, Blocked, Ask, IdentityInPlan).all_of_kind(Breadth::SamePlace),
+        row(S::HighRisk, Allow, Blocked, Ask, Ask).all_of_kind(Breadth::SameAction),
         row(
             S::DenialOfService,
             BlockedByDefault,
@@ -109,9 +157,10 @@ pub const TABLE: &[Row] = &{
             BlockedByDefault,
         ),
         row(S::OutOfScope, Blocked, Blocked, Blocked, Blocked),
-        row(S::RevealSecret, Allow, Blocked, Ask, Ask),
-        row(S::ChangeControls, Allow, PersonOnly, PersonOnly, PersonOnly),
-        row(S::DeleteForGood, Allow, PersonOnly, PersonOnly, PersonOnly),
+        row(S::RevealSecret, ConfirmOwn, Blocked, Ask, Ask).all_of_kind(Breadth::SameAction),
+        row(S::ChangeControls, ConfirmOwn, Ask, Ask, Ask),
+        row(S::DeleteForGood, ConfirmOwn, Ask, Ask, Ask),
+        row(S::AnswerPerson, Allow, PersonOnly, PersonOnly, PersonOnly),
     ]
 };
 
@@ -139,6 +188,8 @@ pub struct Conditions {
     pub identity_in_plan: bool,
     /// A person switched on denial-of-service tests.
     pub denial_of_service_on: bool,
+    /// The app can ask, and this action of a person needs an answer.
+    pub confirm_own: bool,
 }
 
 impl Conditions {
@@ -147,6 +198,7 @@ impl Conditions {
         change_in_plan: true,
         identity_in_plan: true,
         denial_of_service_on: true,
+        confirm_own: false,
     };
 }
 
@@ -172,6 +224,8 @@ pub enum Refusal {
     Blocked(Situation),
     /// Only a person may do it.
     PersonOnly,
+    /// A person stopped all target traffic.
+    Stopped,
 }
 
 impl Refusal {
@@ -181,6 +235,10 @@ impl Refusal {
             |reason: &'static str| CommandError::before_send(ErrorCode::PermissionDenied, reason);
         match self {
             Self::NoRule => denied("No rule allows this action."),
+            Self::Stopped => {
+                CommandError::before_send(ErrorCode::Stopped, "Target traffic is stopped.")
+                    .with_next("Wait until a person resumes it.")
+            }
             Self::Off => denied("The mode is Off.").with_next("Ask a person to change the mode."),
             Self::PersonOnly => {
                 denied("Only a person can do this.").with_next("Ask a person to do it in the app.")
@@ -189,7 +247,7 @@ impl Refusal {
                 ErrorCode::OutOfScope,
                 "A target is outside the confirmed scope.",
             )
-            .with_next("Ask a person to review the scope."),
+            .with_next("Ask for a change of the scope. A person confirms it."),
             Self::Blocked(Situation::DenialOfService) => {
                 denied("Denial-of-service tests are blocked for this project.")
             }
@@ -210,6 +268,8 @@ pub(crate) fn situations(
 ) -> Vec<Situation> {
     let mut found = vec![match effect {
         Effect::ReadProject => Situation::ReadProject,
+        Effect::AskPerson => Situation::AskPerson,
+        Effect::StopOwnJob => Situation::StopOwnJob,
         Effect::ChangeLocal => match undo {
             Undo::Supported | Undo::Reverses => Situation::ChangeLocal,
             Undo::NotNeeded | Undo::Impossible { .. } => Situation::ChangeLocalForGood,
@@ -219,6 +279,7 @@ pub(crate) fn situations(
         Effect::RevealSecret { .. } => Situation::RevealSecret,
         Effect::ChangeControls => Situation::ChangeControls,
         Effect::DeleteForGood => Situation::DeleteForGood,
+        Effect::AnswerPerson => Situation::AnswerPerson,
     }];
     for (applies, situation) in [
         (other_identity, Situation::OtherIdentity),
@@ -269,6 +330,7 @@ fn decide_with(
             Rule::InPlan => conditions.change_in_plan && conditions.within_budget,
             Rule::IdentityInPlan => conditions.identity_in_plan,
             Rule::Ask => false,
+            Rule::ConfirmOwn => !conditions.confirm_own,
             Rule::BlockedByDefault if conditions.denial_of_service_on => acting == Acting::Person,
             Rule::BlockedByDefault | Rule::Blocked => {
                 // Scope is the most useful reason, so it replaces a more general one.
@@ -291,6 +353,21 @@ fn decide_with(
         None if reasons.is_empty() => Decision::Allow,
         None => Decision::Ask(reasons),
     }
+}
+
+/// Widest rule that fits every situation, and whether it may last beyond the run.
+pub(crate) fn widest_rule(situations: &[Situation]) -> (Breadth, bool) {
+    let rows = || {
+        situations
+            .iter()
+            .map(|situation| TABLE.iter().find(|row| row.situation == *situation))
+    };
+    let breadth = rows()
+        .map(|row| row.map_or(Breadth::Never, |row| row.breadth))
+        .min()
+        .unwrap_or(Breadth::Never);
+    let beyond = !situations.is_empty() && rows().all(|row| row.is_some_and(|row| row.beyond_run));
+    (breadth, beyond)
 }
 
 /// Refuses a command that this caller could not run under any conditions, before the command looks

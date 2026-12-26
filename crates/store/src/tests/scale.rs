@@ -124,6 +124,7 @@ fn sample(project: &Project, number: u64) -> NewExchange {
             in_scope: Some(!number.is_multiple_of(10)),
             ..Context::default()
         },
+        connection: None,
         request: message(&bodies, request.as_bytes()),
         response: Some(message(&bodies, response.as_bytes())),
     }

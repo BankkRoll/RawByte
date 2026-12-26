@@ -27,8 +27,8 @@ use rawbyte_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    Call, Caller, Definition, Executor, Limits, Outlook, Parts, Policy, Redact, RedactError,
-    Registry, Reply, Response, Shared, Undo,
+    Call, Caller, Definition, Effect, Executor, Limits, Outlook, Parts, Policy, Redact,
+    RedactError, Registry, Reply, Response, Shared, Undo,
     activity::{ActivitySink, Entry, Head, SinkError, Verifier},
     decision::records_first,
     history::Direction,
@@ -80,6 +80,8 @@ pub struct Fixture {
     pub registry: Registry,
     /// The state that those commands were created with.
     pub shared: Shared,
+    /// Project that every call is made for.
+    pub project: ProjectId,
     /// One case per command.
     pub cases: Vec<Case>,
 }
@@ -259,7 +261,7 @@ impl World {
             log,
             definition: definition.clone(),
             case,
-            project: ProjectId::new(),
+            project: fixture.project,
         })
     }
 
@@ -351,20 +353,24 @@ impl World {
             *lock(&self.policy.0) = mode;
             let forecast = self.executor.forecast(&self.call(self.agent())).await;
             let class = self.definition.class;
-            let fits = if self.definition.person_only {
+            let fits = if self.definition.person_only || self.definition.tool.is_none() {
                 forecast.is_err_and(|error| error.code == ErrorCode::UnknownCommand)
             } else {
+                let own_job = forecast
+                    .as_ref()
+                    .is_ok_and(|forecast| forecast.action.effect == Effect::StopOwnJob.name());
                 match (mode, forecast.map(|forecast| forecast.outlook)) {
                     (AgentMode::Off, result) => result.is_err(),
                     (_, Ok(Outlook::Allow)) => {
                         class == PermissionClass::Read
+                            || own_job
                             || (class == PermissionClass::Write
                                 && mode != AgentMode::Watch
                                 && !matches!(self.definition.undo, Undo::Impossible { .. }))
                     }
                     (_, Ok(Outlook::Ask { .. })) => {
                         class != PermissionClass::Read
-                            && (mode != AgentMode::Watch || class == PermissionClass::Write)
+                            && (mode != AgentMode::Watch || class != PermissionClass::Send)
                     }
                     (_, Ok(Outlook::Refuse { .. })) => records_first(class),
                     // An agent that changed nothing has nothing to undo. A class that the mode
@@ -410,6 +416,7 @@ impl World {
     }
 
     async fn activity(&self) -> Check {
+        let first = self.records_first().await?;
         let before = self.observe();
         let reply = self.succeed().await?;
         let changed = before != self.observe();
@@ -418,7 +425,7 @@ impl World {
             PermissionClass::Sensitive => {}
             _ => ensure(changed, "the case does not show any effect")?,
         }
-        let expected: &[&str] = if records_first(self.definition.class) {
+        let expected: &[&str] = if first {
             &["started", "finished"]
         } else {
             &["completed"]
@@ -440,6 +447,16 @@ impl World {
         Ok(())
     }
 
+    /// Whether the case needs an entry before it acts. Taking a permission back does not.
+    async fn records_first(&self) -> Result<bool, String> {
+        let forecast = self.executor.forecast(&self.call(self.person())).await;
+        let action = forecast.map_err(|error| error.to_string())?.action;
+        let takes_back = action.tightens
+            && [Effect::ChangeControls.name(), Effect::AnswerPerson.name()]
+                .contains(&action.effect);
+        Ok(records_first(self.definition.class) && !takes_back)
+    }
+
     fn phases(&self) -> Vec<String> {
         lock(&self.log.entries)
             .iter()
@@ -449,10 +466,11 @@ impl World {
     }
 
     async fn failing_record(&self) -> Check {
+        let first = self.records_first().await?;
         self.log.failing.store(true, Ordering::SeqCst);
         let before = self.observe();
         let result = self.executor.call(self.call(self.person())).await;
-        if records_first(self.definition.class) {
+        if first {
             ensure(result.is_err(), "it ran without an activity entry")?;
             ensure(
                 before == self.observe(),

@@ -23,12 +23,17 @@ export type Result<Name extends CommandName> = Omit<Reply, "data"> & {
 /** Identifier of a project. */
 export type ProjectId = Commands["project.open"]["input"]["id"]
 
+/** Identifier of a question to the person. */
+export type ApprovalId = Commands["approval.answer"]["input"]["id"]
+
 /** One call as the app's backend receives it. It cannot say who is calling. */
 export interface Request {
   readonly command: CommandName
   readonly input: unknown
   readonly project: ProjectId | null
   readonly operation: string | null
+  /** Number for {@link Bridge.cancel} and for the notice that the call asks the person. */
+  readonly ticket?: number
 }
 
 /**
@@ -41,6 +46,8 @@ export interface Bridge {
   call: (request: Request) => Promise<unknown>
   /** Describes what a command would do. Rejects with the engine's error. */
   forecast: (request: Request) => Promise<unknown>
+  /** Stops the call with this ticket, or does nothing when it has ended. */
+  cancel: (ticket: number) => void
   /** Reads the current state, in the form of a notice. */
   state: () => Promise<unknown>
   /** Hears every later notice until the returned function is called. */
@@ -53,7 +60,21 @@ export interface CallOptions {
   readonly project?: ProjectId
   /** Name of this attempt. Repeating a call with it returns the first result. */
   readonly operation?: string
+  /**
+   * Stops waiting at once and asks the engine to stop. The promise then rejects with the signal's
+   * reason. A change may already be done, and a call with `operation` goes on.
+   */
+  readonly signal?: AbortSignal | undefined
+  /**
+   * Hears which question the person has to answer before the call goes on. Read it with
+   * `approval.question` and answer it with `approval.answer`, for the same `project`. It is called
+   * again when the action changed in between, and the earlier question is then over.
+   */
+  readonly onAsked?: ((id: ApprovalId) => void) | undefined
 }
+
+/** Shared by every client of the page, so that no two running calls have the same ticket. */
+let lastTicket = 0
 
 /** A call that failed. */
 export class EngineError extends Error {
@@ -79,6 +100,7 @@ export class Client {
    * Runs a command.
    *
    * @throws {EngineError} When the command failed or its answer cannot be trusted.
+   * @throws The reason of `options.signal` when it stopped the call.
    * @example
    * const { data } = await client.call("traffic.search", { query: "status:500" }, { project })
    */
@@ -88,10 +110,57 @@ export class Client {
     options: CallOptions = {}
   ): Promise<Result<Name>> {
     const request = toRequest(command, input, options)
-    const answer = await this.#bridge.call(request).catch(fail)
+    const answer = await this.#send(request, options)
     const reply = read("Reply", answer) as Result<Name>
     read(facts[command].output, reply.data)
     return reply
+  }
+
+  async #send(request: Request, options: CallOptions): Promise<unknown> {
+    const { signal, onAsked } = options
+    if (signal === undefined && onAsked === undefined) {
+      return this.#bridge.call(request).catch(fail)
+    }
+    signal?.throwIfAborted()
+    lastTicket += 1
+    const ticket = lastTicket
+    if (onAsked === undefined) return this.#start(request, ticket, signal)
+    // Listening starts first, because the question can come at once.
+    const stop = await this.#bridge
+      .listen((value) => {
+        if (!matches("Notice", value)) return
+        const notice = value as Notice
+        if ("asking" in notice && notice.asking.ticket === ticket) {
+          onAsked(notice.asking.approval)
+        }
+      })
+      .catch(fail)
+    try {
+      signal?.throwIfAborted()
+      return await this.#start(request, ticket, signal)
+    } finally {
+      stop()
+    }
+  }
+
+  #start(
+    request: Request,
+    ticket: number,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    const answer = this.#bridge.call({ ...request, ticket }).catch(fail)
+    if (signal === undefined) return answer
+    return new Promise((resolve, reject) => {
+      const stop = () => {
+        this.#bridge.cancel(ticket)
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        reject(signal.reason)
+      }
+      signal.addEventListener("abort", stop, { once: true })
+      answer
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", stop))
+    })
   }
 
   /**

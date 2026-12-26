@@ -99,6 +99,7 @@ fn store(project: &mut Project, sample: &Sample) -> ExchangeId {
         started: Timestamp::from_millis(sample.started),
         duration: sample.duration.map(Duration::from_millis),
         context: sample.context.clone(),
+        connection: None,
         request: message(&bodies, sample.request.as_bytes()),
         response: sample
             .response
@@ -1007,7 +1008,35 @@ fn common_searches_read_an_index_in_order() {
         ),
         (
             "exchanges_status",
+            "e.status DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_status_up",
             "e.status ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_host",
+            "e.host_key DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_host_up",
+            "e.host_key ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_method",
+            "e.method_key DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_method_up",
+            "e.method_key ASC NULLS LAST, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_response_type_key",
+            "e.response_type_key DESC, e.started DESC, e.seq DESC",
+        ),
+        (
+            "exchanges_response_type_up",
+            "e.response_type_key ASC NULLS LAST, e.started DESC, e.seq DESC",
         ),
     ] {
         let plan: Vec<String> = reader

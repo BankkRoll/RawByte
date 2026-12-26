@@ -38,6 +38,7 @@ pub(crate) fn exchange(bodies: &Bodies, request: &[u8], response: Option<&[u8]>)
             port: Some(443),
             ..Context::default()
         },
+        connection: None,
         request: message(bodies, request),
         response: response.map(|response| message(bodies, response)),
     }

@@ -1,5 +1,8 @@
 //! Tests of the whole path. Each control has a test that fails when the control is removed.
 
+mod hardening;
+mod permissions;
+
 use std::{
     sync::{
         Arc, Mutex,
@@ -19,7 +22,7 @@ use crate::{
     Action, Call, Caller, Definition, Effect, ErrorReply, Limits, OnAsk, Outlook, Preview, Reply,
     Response,
     activity::Verifier,
-    approval::Choice,
+    approval::{Answer, Choice},
     grant::{Plan, PlannedChange, RUN_LIFETIME},
     job::JobState,
     lock,
@@ -52,7 +55,9 @@ async fn waiting(world: &World, call: &Call) -> ApprovalId {
 
 /// Waits until a question is open.
 async fn question(world: &World) -> ApprovalId {
+    let started = std::time::Instant::now();
     loop {
+        assert!(started.elapsed() < Duration::from_secs(10), "nobody asked");
         if let Some(request) = world
             .executor
             .shared()
@@ -67,12 +72,12 @@ async fn question(world: &World) -> ApprovalId {
 }
 
 fn answer(world: &World, id: ApprovalId, choice: Choice) {
-    world
-        .executor
-        .shared()
-        .approvals
-        .answer(&Actor::User, id, choice)
-        .unwrap();
+    let approvals = &world.executor.shared().approvals;
+    let mut answer = Answer::new(choice);
+    if choice != Choice::Deny {
+        answer = answer.to(approvals.question(id, choice).unwrap().fingerprint);
+    }
+    approvals.answer(&Actor::User, id, answer).unwrap();
 }
 
 fn approve_plan(world: &World, caller: &Caller, plan: Plan) {
@@ -353,36 +358,6 @@ async fn a_plan_must_name_changes_and_identities_and_never_covers_high_risk() {
 }
 
 #[tokio::test]
-async fn deleting_and_changing_controls_is_for_people() {
-    for (class, effect) in [
-        (PermissionClass::Destructive, Effect::DeleteForGood),
-        (PermissionClass::Sensitive, Effect::ChangeControls),
-    ] {
-        let probe = Probe::new(
-            Definition::new("test.control", "Works.", class, Risk::Low),
-            move |_| Action::new(effect, Preview::new("Work.")),
-        );
-        let world = world(&probe);
-        for mode in [AgentMode::Ask, AgentMode::AutoInScope] {
-            world.set_mode(mode);
-            let error = world
-                .executor
-                .call(call(&world.agent(), &probe, "{}"))
-                .await
-                .unwrap_err();
-            assert_eq!(error.code, ErrorCode::PermissionDenied);
-        }
-        done(
-            world
-                .executor
-                .call(call(&world.person(), &probe, "{}"))
-                .await,
-        );
-        assert_eq!(probe.runs(), 1);
-    }
-}
-
-#[tokio::test]
 async fn revealing_a_secret_asks_and_names_its_type() {
     let probe = Probe::new(
         Definition::new(
@@ -396,7 +371,7 @@ async fn revealing_a_secret_asks_and_names_its_type() {
                 Effect::RevealSecret {
                     kind: "session cookie",
                 },
-                Preview::new("Show one value to the agent."),
+                Preview::new("Show one value to the agent.").detail("Name", "login"),
             )
         },
     );
@@ -484,9 +459,9 @@ async fn an_approval_does_not_fit_another_input() {
     assert_eq!(probe.runs(), 0);
 }
 
-/// The draft changes while the person reads. The person approved the old bytes, so nothing is sent.
+/// The draft changes while the person reads. The person approved the old bytes, so it asks again.
 #[tokio::test]
-async fn a_draft_that_changes_during_the_wait_is_not_sent() {
+async fn a_draft_that_changes_during_the_wait_asks_again() {
     let draft = Arc::new(Mutex::new("harmless".to_owned()));
     let mut probe = Probe::send();
     let stored = Arc::clone(&draft);
@@ -503,9 +478,18 @@ async fn a_draft_that_changes_during_the_wait_is_not_sent() {
     let id = question(&world).await;
     "harmful".clone_into(&mut lock(&draft));
     answer(&world, id, Choice::Once);
-    let error = job.result().await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::ApprovalInvalid);
+    let second = loop {
+        let next = question(&world).await;
+        if next != id {
+            break next;
+        }
+    };
     assert_eq!(probe.runs(), 0);
+    let asked = &world.executor.shared().approvals.open(world.project)[0];
+    assert!(asked.renewed);
+    answer(&world, second, Choice::Once);
+    done(job.result().await);
+    assert_eq!(probe.runs(), 1);
 }
 
 #[tokio::test]
@@ -556,24 +540,6 @@ async fn scope_that_closes_while_the_entry_is_stored_stops_the_action() {
     assert_eq!(error.code, ErrorCode::OutOfScope);
     assert_eq!(probe.runs(), 0);
     assert_eq!(world.sink.phases(), ["started", "finished"]);
-}
-
-#[tokio::test]
-async fn a_run_approval_covers_only_the_same_action_until_the_run_ends() {
-    let probe = Probe::send();
-    let world = world(&probe);
-    let agent = world.agent();
-    let mut first = call(&agent, &probe, "{}");
-    let id = waiting(&world, &first).await;
-    answer(&world, id, Choice::ThisRun);
-    first.approval = Some(id);
-    done(world.executor.call(first).await);
-    done(world.executor.call(call(&agent, &probe, "{}")).await);
-    assert_eq!(world.sink.bodies()[2]["decision"], "approved_for_run");
-    waiting(&world, &call(&agent, &probe, r#"{"text":"b"}"#)).await;
-    waiting(&world, &call(&world.agent(), &probe, "{}")).await;
-    world.executor.end_run(agent.run().unwrap());
-    waiting(&world, &call(&agent, &probe, "{}")).await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -90,6 +90,19 @@ fn refuses_empty_and_large_values() {
 }
 
 #[test]
+fn names_are_listed_without_reading_a_value() {
+    let (_folder, _, vault) = vault();
+    let log = Log::default();
+    assert_eq!(vault.names().unwrap(), []);
+    vault.set(&name("b"), &secret(b"two"), &log).unwrap();
+    vault.set(&name("a"), &secret(b"one"), &log).unwrap();
+    assert_eq!(vault.names().unwrap(), [name("a"), name("b")]);
+    assert_eq!(value(&vault, "a").unwrap(), b"one", "listing keeps entries");
+    vault.remove(&name("a")).unwrap();
+    assert_eq!(vault.names().unwrap(), [name("b")]);
+}
+
+#[test]
 fn a_locked_vault_gives_nothing() {
     let (_folder, path, vault) = vault();
     let log = Log::default();
@@ -104,6 +117,7 @@ fn a_locked_vault_gives_nothing() {
         Err(KeychainError::Locked)
     );
     assert_eq!(vault.remove(&name("a")), Err(KeychainError::Locked));
+    assert_eq!(vault.names(), Err(KeychainError::Locked));
     assert!(matches!(
         vault.unlock(&secret(b"wrong horse battery"), &log),
         Err(VaultError::WrongPassphrase)

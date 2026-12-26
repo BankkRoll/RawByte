@@ -124,6 +124,55 @@ impl Rule {
         &self.text
     }
 
+    /// What this rule opens as an inclusion, in words for a person.
+    ///
+    /// The path itself is not repeated, because it can be long and stands in [`Rule::text`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use rawbyte_gate::Rule;
+    ///
+    /// let rule: Rule = "https://*.example.com".parse()?;
+    /// assert_eq!(
+    ///     rule.reach(),
+    ///     "every name below example.com, but not example.com itself; https on port 443; every path"
+    /// );
+    /// # Ok::<(), rawbyte_gate::RuleError>(())
+    /// ```
+    pub fn reach(&self) -> String {
+        let hosts = match &self.host {
+            HostPattern::Exact(name) => format!("only {name}"),
+            HostPattern::Below(name) => {
+                format!("every name below {name}, but not {name} itself")
+            }
+            HostPattern::Range { first, last } if first == last => format!("only {first}"),
+            HostPattern::Range { first, last } => format!("every address from {first} to {last}"),
+        };
+        let ports = match self.ports {
+            None => "every port".to_owned(),
+            Some((first, last)) if first == last => format!("port {first}"),
+            Some((first, last)) => format!("ports {first} to {last}"),
+        };
+        let protocol = match (self.scheme, &self.path) {
+            // The gate cannot see the paths of a raw connection.
+            (Some(Scheme::Tcp), Some(_)) => {
+                return "nothing, because raw connections have no path".to_owned();
+            }
+            (Some(Scheme::Tcp), None) => "raw connections",
+            (Some(Scheme::Http), _) => "http",
+            (Some(Scheme::Https), _) => "https",
+            (None, Some(_)) => "http and https",
+            (None, None) => "any protocol",
+        };
+        let paths = if self.path.is_some() {
+            "only the path in the rule and below it"
+        } else {
+            "every path"
+        };
+        format!("{hosts}; {protocol} on {ports}; {paths}")
+    }
+
     fn covers_port(&self, port: u16) -> bool {
         self.ports
             .is_none_or(|(first, last)| (first..=last).contains(&port))
@@ -804,6 +853,43 @@ mod tests {
             ("a.test/x/../y", RuleError::Path),
         ] {
             assert_eq!(text.parse::<Rule>(), Err(error), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_describes_what_it_opens() {
+        for (rule, expected) in [
+            (
+                "*.example.com",
+                "every name below example.com, but not example.com itself; any protocol on every port; every path",
+            ),
+            (
+                "https://API.example.com./v2",
+                "only api.example.com; https on port 443; only the path in the rule and below it",
+            ),
+            (
+                "ws://example.com",
+                "only example.com; http on port 80; every path",
+            ),
+            (
+                "10.0.0.0/24:8000-8100",
+                "every address from 10.0.0.0 to 10.0.0.255; any protocol on ports 8000 to 8100; every path",
+            ),
+            ("[::1]:22", "only ::1; any protocol on port 22; every path"),
+            (
+                "example.com/a",
+                "only example.com; http and https on every port; only the path in the rule and below it",
+            ),
+            (
+                "tcp://db.example.com",
+                "only db.example.com; raw connections on every port; every path",
+            ),
+            (
+                "tcp://db.example.com/x",
+                "nothing, because raw connections have no path",
+            ),
+        ] {
+            assert_eq!(rule.parse::<Rule>().unwrap().reach(), expected, "{rule}");
         }
     }
 

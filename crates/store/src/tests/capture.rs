@@ -94,6 +94,7 @@ fn context_and_labels_are_kept() {
         tenant: Some("one".into()),
         run: Some(RunId::new()),
         in_scope: Some(true),
+        redirected_from: Some(rawbyte_core::id::ExchangeId::new()),
     };
     let new = NewExchange {
         context: context.clone(),
@@ -386,6 +387,22 @@ fn damage_is_named_by_the_full_check() {
         4,
         "a wrong key would sort it wrongly"
     );
+    for wrong in ["host_key", "method_key", "response_type_key"] {
+        project
+            .connection
+            .execute_batch(&format!(
+                "UPDATE exchanges SET path_key = '/', {wrong} = 'forged'"
+            ))
+            .unwrap();
+        assert_eq!(project.verify().unwrap().problem_count, 4, "{wrong}");
+        project
+            .connection
+            .execute_batch(
+                "UPDATE exchanges SET host_key = lower(host), method_key = lower(method),
+                    response_type_key = lower(response_type)",
+            )
+            .unwrap();
+    }
 
     // The index still goes on past a lost body.
     add(&mut project, b"GET /next HTTP/1.1\r\n\r\n", None);

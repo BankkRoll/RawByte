@@ -19,6 +19,10 @@ impl Entries {
         self.0.remove(name)
     }
 
+    pub(crate) fn names(&self) -> Vec<EntryName> {
+        self.0.keys().cloned().collect()
+    }
+
     pub(crate) fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         // Growing would leave copies behind that nobody wipes.
         let size = self.0.iter().fold(0_usize, |size, (name, value)| {

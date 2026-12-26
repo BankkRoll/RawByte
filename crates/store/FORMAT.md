@@ -110,11 +110,24 @@ One row per request. `seq` gives the order of storage and is never used twice.
 | `started`, `duration_ms` | Time of the request, and time until the end of the response |
 | `scheme`, `host`, `port`, `protocol`, `tls`, `ip` | The connection as the engine opened it. A `Host` header may differ |
 | `process`, `device`, `source`, `identity`, `role`, `tenant`, `run`, `in_scope` | Who and what caused it |
+| `redirected_from` | `id` of the exchange whose response redirected here, or NULL. That exchange may have been removed |
+| `connection` | How the exchange was carried, see below, or NULL |
 | `color` | Set by a person |
 | `method`, `path`, `query`, `request_type`, `request_size`, `auth`, `grpc_method` | Computed from the request |
 | `status`, `response_type`, `response_size`, `redirect` | Computed from the response |
-| `path_key` | `path` after folding, as described under the search index. An empty text when there is no path. It exists for sorting |
+| `host_key`, `method_key`, `path_key`, `response_type_key` | `host`, `method`, `path` and `response_type` after folding, as described under the search index. They exist for sorting and comparing |
 | `title` | Computed from an HTML response when the exchange is indexed |
+
+`connection` is a JSON object of at most 32768 bytes. No query uses it. A missing field means that nobody recorded the fact, never "no".
+
+| Field | Meaning |
+| --- | --- |
+| `is_reused` | Whether an earlier request had already used the connection |
+| `timings` | Object with `connected`, `secured`, `first_sent`, `last_sent`, `first_received` and `finished`: milliseconds from `started` to each step |
+| `tls` | Object with `cipher`, `key_exchange`, `protocol` (agreed with the server, such as `h2`), `sent_name` (whether the handshake carried the server name) and `certificate`. The version is in the column `tls` |
+| `tls.certificate` | Object with `subject`, `names` (hosts and addresses that it is for), `issuer`, `valid_from` and `valid_until` (milliseconds since 1970), `problems` and `accepted_by_choice` (whether a person accepts any certificate of this host). `problems` is a list of texts. An empty list means that the certificate was checked and nothing was wrong |
+
+Each text in it has at most 256 bytes, and `names` and `problems` at most 16 entries each. A longer text is cut and ends with `…`, and control characters are replaced by U+FFFD, because a server chooses what its certificate says.
 
 Computed columns never replace the exact bytes and can be computed again from them. Bytes that are not valid UTF-8 appear in them as U+FFFD.
 

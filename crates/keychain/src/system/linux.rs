@@ -54,6 +54,30 @@ pub(super) fn remove(name: &str) -> Result<(), KeychainError> {
     })
 }
 
+/// Names of all entries. Attributes can be read while a collection is locked.
+pub(super) fn names() -> Result<Vec<String>, KeychainError> {
+    run(async |service| {
+        let found = service
+            .search_items(HashMap::from([("application", SERVICE)]))
+            .await
+            .map_err(translate)?;
+        let mut names = Vec::new();
+        for item in found.unlocked.iter().chain(&found.locked) {
+            let mut attributes = item.get_attributes().await.map_err(translate)?;
+            let is_ours = attributes
+                .get("application")
+                .is_some_and(|name| name == SERVICE);
+            if is_ours && let Some(name) = attributes.remove("entry") {
+                names.push(name);
+            }
+        }
+        // The same name can be in several collections.
+        names.sort_unstable();
+        names.dedup();
+        Ok(names)
+    })
+}
+
 /// Connects and makes one call on a thread of its own.
 ///
 /// The library is asynchronous and needs a Tokio runtime. Entering one panics on a thread that

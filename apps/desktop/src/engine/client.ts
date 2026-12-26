@@ -10,6 +10,10 @@ const shell: Bridge = {
   call: (request) => invoke("engine_call", { request }),
   forecast: (request) => invoke("engine_forecast", { request }),
   state: () => invoke("engine_state"),
+  cancel: (ticket) => {
+    // The call itself reports how it ended.
+    invoke("engine_cancel", { ticket }).catch(() => undefined)
+  },
   listen: (hear) => listen(NOTICE, ({ payload }) => hear(payload)),
 }
 

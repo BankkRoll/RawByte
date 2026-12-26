@@ -736,7 +736,7 @@ impl Command for DeleteForever {
             PermissionClass::Destructive,
             Risk::High,
         )
-        .person_only()
+        .tool("project_delete_forever")
     }
 
     async fn prepare(
@@ -752,28 +752,26 @@ impl Command for DeleteForever {
         }
         let preview = Preview::new(
             "Remove a project from the disk with all of its traffic, evidence and activity.",
-        )
-        .detail("Name", &info.name);
+        );
+        let action = Action::new(Effect::DeleteForGood, preview)
+            .difference(Difference::removed("Project", &info.name))
+            .body(id.to_string());
         let output = ProjectOutput {
             id,
             name: info.name,
         };
-        Ok((
-            Action::new(Effect::DeleteForGood, preview).body(id.to_string()),
-            output,
-        ))
+        Ok((action, output))
     }
 
     async fn run(
         &self,
         output: ProjectOutput,
-        context: Context,
+        _: Context,
     ) -> Result<Outcome<ProjectOutput>, CommandError> {
-        let (id, engine) = (output.id, Arc::clone(&self.0));
-        let actor = context.caller().actor().clone();
+        let (id, name, engine) = (output.id, output.name.clone(), Arc::clone(&self.0));
         to_the_end(async move {
             let _changing = engine.changing.lock().await;
-            engine.erase_project(id, actor).await
+            engine.erase_project(id, name, CONFIRMED_BY).await
         })
         .await?;
         Ok(Outcome::new(output, "Removed the project from the disk."))

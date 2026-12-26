@@ -8,21 +8,28 @@
 //! | --- | --- |
 //! | `start` | Start order, life cycle and shutdown |
 //! | `instance` | One engine per user |
+//! | `ending` | Asking the running engine to end, for the installer |
 //! | `server` | Handshake, roles, calls, events and their limits |
 //! | `controls` | The only holder of the gate's controls |
 //! | `policy` | Grants, scope answers and known secrets for the command layer |
 //! | `commands` | Every command |
 //! | `engine` | Shared state, opening and closing projects |
+//! | `find` | Text and regular expressions in one message, within a time limit |
 //! | `record`, `heads` | Activity records and their last entries outside the project |
 //! | `storage` | Threads of an open project |
 //! | `settings` | Confirmed scope and limits |
+//! | `leftovers` | What Rawbyte keeps on this computer, and removing it |
 
+mod allowed;
 mod commands;
 mod controls;
+mod ending;
 mod engine;
 mod files;
+mod find;
 mod heads;
 mod instance;
+mod leftovers;
 mod log;
 mod policy;
 mod record;
@@ -30,5 +37,8 @@ mod server;
 mod settings;
 mod start;
 mod storage;
+#[cfg(test)]
+mod testing;
 
+pub use ending::{Ended, end};
 pub use start::run;

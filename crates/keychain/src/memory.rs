@@ -75,6 +75,10 @@ impl Keychain for MemoryKeychain {
             .map(drop)
             .ok_or(KeychainError::Missing)
     }
+
+    fn names(&self) -> Result<Vec<EntryName>, KeychainError> {
+        Ok(self.state()?.entries.keys().cloned().collect())
+    }
 }
 
 impl fmt::Debug for MemoryKeychain {

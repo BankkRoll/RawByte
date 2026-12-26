@@ -30,6 +30,7 @@ brotli-decompressor = "6.4.2"
 flate2 = "1.1.11"
 memchr = "2.8.4"
 regex = "1.13.1"
+regex-automata = { version = "0.4.14", default-features = false, features = ["hybrid", "std", "syntax"] }
 regex-syntax = "0.8.12"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache", "functions", "hooks", "limits"] }
 serde = { version = "1.0.228", features = ["derive"] }
@@ -95,6 +96,7 @@ tonic = { version = "0.14.2", default-features = false }
 tonic-build = { version = "0.14.2", default-features = false }
 tonic-prost = "0.14.2"
 getrandom = "0.4.4"
+unicode-segmentation = "1.14.0"
 interprocess = { version = "2.4.11", default-features = false, features = ["tokio"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 widestring = "1.2.1"

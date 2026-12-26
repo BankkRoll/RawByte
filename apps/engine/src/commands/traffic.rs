@@ -15,14 +15,14 @@ use rawbyte_core::{
     Actor, Timestamp, Untrusted,
     id::{EvidenceId, ExchangeId},
 };
-use rawbyte_query::{Area, parse};
+use rawbyte_query::{Area, Field, SortKey, parse};
 use rawbyte_store::{
     Cancel, Completeness, LabelKind, Message, Project, Reader, SearchOptions, Side, StoreError,
 };
 
 use super::{
     prelude::*,
-    shapes::{self, Bytes, NOTE, Row, TAG, labels_of},
+    shapes::{self, Bytes, FoundRow, NOTE, Row, TAG, labels_of},
 };
 use crate::storage::{Storage, StorageError};
 
@@ -30,6 +30,8 @@ const MAX_ROWS: u32 = 500;
 const DEFAULT_ROWS: u32 = 100;
 /// A search in bodies returns what it has after this time, with a cursor to go on.
 const SEARCH_TIME: Duration = Duration::from_secs(2);
+/// A count delays the page it belongs to, so it gives up early.
+const COUNT_TIME: Duration = Duration::from_millis(250);
 
 // Searching
 
@@ -43,13 +45,83 @@ pub(crate) struct SearchInput {
     cursor: Option<String>,
     /// Rows to return, at most 500 for a person and 100 for others.
     limit: Option<u32>,
+    /// An order that replaces the one in the query. Send it again with every cursor.
+    sort: Option<SortInput>,
+    /// Matches to pass over after the cursor.
+    skip: Option<u64>,
+    /// Whether to count every match too.
+    #[serde(default)]
+    count: bool,
+}
+
+/// An order of the rows.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SortInput {
+    /// What decides the order.
+    field: SortField,
+    /// Whether the largest or latest comes first. Rows without a value always come last.
+    #[serde(default)]
+    descending: bool,
+}
+
+/// A column that can be sorted, by its name in the query language.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+pub(crate) enum SortField {
+    #[serde(rename = "time")]
+    Time,
+    #[serde(rename = "method")]
+    Method,
+    #[serde(rename = "host")]
+    Host,
+    #[serde(rename = "path")]
+    Path,
+    #[serde(rename = "status")]
+    Status,
+    #[serde(rename = "response.type")]
+    ResponseType,
+    #[serde(rename = "response.size")]
+    ResponseSize,
+    #[serde(rename = "duration")]
+    Duration,
+}
+
+impl From<SortInput> for SortKey {
+    fn from(sort: SortInput) -> Self {
+        Self {
+            field: match sort.field {
+                SortField::Time => Field::Time,
+                SortField::Method => Field::Method,
+                SortField::Host => Field::Host,
+                SortField::Path => Field::Path,
+                SortField::Status => Field::Status,
+                SortField::ResponseType => Field::ResponseType,
+                SortField::ResponseSize => Field::ResponseSize,
+                SortField::Duration => Field::Duration,
+            },
+            descending: sort.descending,
+        }
+    }
+}
+
+/// How many exchanges match.
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+pub(crate) struct Total {
+    /// Matches that were counted.
+    count: u64,
+    /// Whether that is all of them. Otherwise there are at least that many.
+    is_exact: bool,
 }
 
 /// One page of rows.
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct SearchOutput {
     /// Matching exchanges in order.
-    rows: Vec<Row>,
+    rows: Vec<FoundRow>,
+    /// Matches in the whole project, when the input asked for it.
+    total: Option<Total>,
+    /// Whether later exchanges enter at the start of this order.
+    newest_first: bool,
     /// Exchanges that could not be checked because a body is damaged. They may match too.
     unreadable: Vec<ExchangeId>,
     /// Whether the search index still catches up. The rows are complete either way.
@@ -59,7 +131,7 @@ pub(crate) struct SearchOutput {
 pub(crate) struct Search(pub(crate) Arc<Engine>);
 
 /// Stops a search when the command that waits for it is dropped.
-struct CancelOnDrop(Cancel);
+pub(super) struct CancelOnDrop(pub(super) Cancel);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -69,7 +141,7 @@ impl Drop for CancelOnDrop {
 
 impl Command for Search {
     type Input = SearchInput;
-    type Work = (rawbyte_query::Query, SearchOptions);
+    type Work = (rawbyte_query::Query, SearchOptions, bool);
     type Output = SearchOutput;
 
     fn definition(&self) -> Definition {
@@ -102,21 +174,26 @@ impl Command for Search {
         let options = SearchOptions {
             page_size: input.limit.unwrap_or(DEFAULT_ROWS).clamp(1, most),
             cursor,
+            sort: input.sort.map(Into::into),
+            skip: input.skip.unwrap_or_default(),
             budget: Some(SEARCH_TIME),
-            sort: None,
-            skip: 0,
             cancel: Cancel::new(),
         };
-        Ok((reading("Search the stored traffic."), (query, options)))
+        let work = (query, options, input.count);
+        Ok((reading("Search the stored traffic."), work))
     }
 
     async fn run(
         &self,
-        (query, options): Self::Work,
+        (query, options, counts): Self::Work,
         context: Context,
     ) -> Result<Outcome<SearchOutput>, CommandError> {
         let project = self.0.project(context.caller())?;
         let _stop = CancelOnDrop(options.cancel.clone());
+        let first = options
+            .sort
+            .or_else(|| query.sort.first().map(|key| key.value));
+        let newest_first = first.is_none_or(|key| key.field == Field::Time && key.descending);
         let search = project.storage.read(move |reader| {
             let page = reader.search(&query, &options)?;
             let rows = page
@@ -124,12 +201,22 @@ impl Command for Search {
                 .into_iter()
                 .map(|exchange| {
                     let labels = reader.labels(exchange.id)?;
-                    Ok(Row::new(exchange, &labels))
+                    Ok(FoundRow::new(exchange, &labels))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
-            Ok((rows, page.next, page.unreadable, !page.index.is_current()))
+            let total = if counts {
+                let count = reader.count(&query, Some(COUNT_TIME), &options.cancel)?;
+                Some(Total {
+                    count: count.found,
+                    is_exact: count.is_exact,
+                })
+            } else {
+                None
+            };
+            let indexing = !page.index.is_current();
+            Ok((rows, total, page.next, page.unreadable, indexing))
         });
-        let (rows, next, unreadable, indexing) = tokio::select! {
+        let (rows, total, next, unreadable, indexing) = tokio::select! {
             found = search => {
                 found.map_err(|error| self.0.failed("the traffic cannot be searched", &error))?
             }
@@ -143,6 +230,8 @@ impl Command for Search {
         let summary = format!("Found {} exchanges on this page.", rows.len());
         let output = SearchOutput {
             rows,
+            total,
+            newest_first,
             unreadable,
             indexing,
         };
@@ -160,7 +249,7 @@ impl Command for Search {
 const MAX_PART: u64 = 256 * 1024;
 const MAX_PART_OTHERS: u64 = 32 * 1024;
 /// Decoding always starts at the beginning, so a place far inside a large body is refused.
-const MAX_DECODED: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_DECODED: u64 = 16 * 1024 * 1024;
 
 /// One of the two messages.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
@@ -168,6 +257,15 @@ const MAX_DECODED: u64 = 16 * 1024 * 1024;
 pub(crate) enum SideInput {
     Request,
     Response,
+}
+
+impl From<SideInput> for Side {
+    fn from(side: SideInput) -> Self {
+        match side {
+            SideInput::Request => Self::Request,
+            SideInput::Response => Self::Response,
+        }
+    }
 }
 
 /// Names a part of a body.

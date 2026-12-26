@@ -128,6 +128,43 @@ pub(crate) struct RowText {
     grpc_method: Option<String>,
 }
 
+/// What the engine recorded about an exchange beside its bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub(crate) struct RowContext {
+    /// Place in the order of capture. It is no count, because a cleanup leaves gaps.
+    number: u64,
+    /// Who caused it, such as `browser`, `user` or `agent`.
+    source: Option<String>,
+    /// Identity that was used.
+    identity: Option<String>,
+    /// Whether the target was in scope. Null when nobody recorded it.
+    in_scope: Option<bool>,
+}
+
+/// A row of a search.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub(crate) struct FoundRow {
+    #[serde(flatten)]
+    row: Row,
+    /// The texts can come from a file that somebody imported.
+    context: Untrusted<RowContext>,
+}
+
+impl FoundRow {
+    pub(crate) fn new(exchange: Exchange, labels: &[(String, String)]) -> Self {
+        let context = RowContext {
+            number: exchange.number,
+            source: exchange.context.source.clone(),
+            identity: exchange.context.identity.clone(),
+            in_scope: exchange.context.in_scope,
+        };
+        Self {
+            row: Row::new(exchange, labels),
+            context: Untrusted::new(context),
+        }
+    }
+}
+
 pub(crate) const TAG: &str = "tag";
 pub(crate) const NOTE: &str = "comment";
 

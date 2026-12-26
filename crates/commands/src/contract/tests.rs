@@ -8,7 +8,10 @@ use std::{
     },
 };
 
-use rawbyte_core::{CommandError, ErrorCode, PermissionClass, Risk, id::FindingId};
+use rawbyte_core::{
+    CommandError, ErrorCode, PermissionClass, Risk,
+    id::{FindingId, ProjectId},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -17,6 +20,7 @@ use super::{Case, Fixture, Violation, verify};
 use crate::{
     Action, BoxFuture, Caller, Command, Context, Definition, Effect, ObjectId, Outcome, Preview,
     Registry, Shared,
+    difference::Difference,
     history::{
         Change, Direction, ItemChange, RedoCommand, ReverseError, Reversible, UndoCommand, Version,
     },
@@ -141,10 +145,10 @@ impl Command for Sample {
             Fault::EmptyPreview => Preview::new(" "),
             _ => Preview::new("Act.").detail("Text", &input.text),
         };
-        ready(Ok((
-            Action::new(effect, preview).target("in"),
-            input.text.clone(),
-        )))
+        let action = Action::new(effect, preview)
+            .target("in")
+            .difference(Difference::changed("Text", "", &input.text));
+        ready(Ok((action, input.text.clone())))
     }
 
     async fn run(&self, text: String, context: Context) -> Result<Outcome<Output>, CommandError> {
@@ -231,6 +235,7 @@ fn fixture(faulty: PermissionClass, fault: Fault) -> Fixture {
     Fixture {
         registry,
         shared,
+        project: ProjectId::new(),
         cases,
     }
 }

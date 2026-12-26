@@ -7,9 +7,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appearance;
-mod confirm;
 mod engine;
 mod pages;
+mod removal;
 mod window;
 
 use tauri::RunEvent;
@@ -17,14 +17,16 @@ use tauri::RunEvent;
 fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default()
         .manage(appearance::Store::default())
-        .manage(confirm::Confirmations::default())
         .manage(engine::Leaving::default())
+        .manage(removal::Pending::default())
         .invoke_handler(tauri::generate_handler![
             appearance::save_appearance,
             engine::engine_call,
+            engine::engine_cancel,
             engine::engine_forecast,
             engine::engine_retry,
             engine::engine_state,
+            engine::quit_answer,
             pages::open_page,
         ])
         .setup(|app| {

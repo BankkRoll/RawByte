@@ -1,6 +1,9 @@
 //! Messages after the handshake.
 
-use rawbyte_core::{CommandError, id::ProjectId};
+use rawbyte_core::{
+    CommandError,
+    id::{ApprovalId, ProjectId},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -58,8 +61,20 @@ pub enum EngineMessage {
     Reply(Reply),
     /// A call failed.
     Failed(Failed),
+    /// A call waits for the person.
+    Asking(Asking),
     /// Something happened.
     Event(Event),
+}
+
+/// Says which confirmation a call waits for. The call goes on after the answer.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asking {
+    /// The call's identifier.
+    pub id: u64,
+    /// The confirmation.
+    pub approval: ApprovalId,
 }
 
 /// The result of a call.
@@ -119,8 +134,10 @@ pub enum Topic {
     Traffic,
     /// The activity record.
     Activity,
-    /// Open questions.
+    /// Open confirmations.
     Approvals,
+    /// What a person allowed for all actions of a kind.
+    Rules,
     /// Running jobs.
     Jobs,
 }

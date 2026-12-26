@@ -6,18 +6,27 @@ use std::{
     time::Duration,
 };
 
-use rawbyte_commands::{Caller, Shared};
-use rawbyte_core::{Actor, CommandError, ErrorCode, id::ProjectId};
+use rawbyte_commands::{Caller, Shared, events::Event as Change};
+use rawbyte_core::{
+    Actor, CommandError, ErrorCode,
+    id::{ProjectId, RunId},
+};
+use rawbyte_keychain::Keychain;
 use rawbyte_protocol::message::{Event, Topic};
 use rawbyte_store::{
     Project, StoreError,
     library::{self, FoundProject, ProjectInfo},
 };
-use tokio::{sync::broadcast, time::timeout};
+use tokio::{
+    sync::broadcast::{self, error::RecvError},
+    time::timeout,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    allowed::AllowedFolder,
     controls::Controls,
+    leftovers::Places,
     log::Log,
     record::{OpenProject, Slot},
     settings::{Confirmed, SettingsFolder},
@@ -46,8 +55,19 @@ impl Folders {
         self.data.join("scopes")
     }
 
+    pub(crate) fn allowed(&self) -> PathBuf {
+        self.data.join("allowed")
+    }
+
     pub(crate) fn installation(&self) -> PathBuf {
         self.data.join("installation")
+    }
+
+    pub(crate) fn leftovers(&self) -> Places {
+        Places {
+            authority: self.data.join("authority"),
+            projects: self.projects.clone(),
+        }
     }
 }
 
@@ -57,17 +77,16 @@ pub(crate) struct Engine {
     pub(crate) installation: Arc<OpenProject>,
     pub(crate) open: Slot,
     pub(crate) settings: SettingsFolder,
+    allowed: AllowedFolder,
     pub(crate) folders: Folders,
     pub(crate) log: Arc<Log>,
+    pub(crate) keychain: Arc<dyn Keychain>,
     /// Held by every step that opens, closes, moves or renames a project or changes its scope, so
     /// two of them never overlap.
     pub(crate) changing: tokio::sync::Mutex<()>,
     /// Cancelled when the engine should end.
     pub(crate) quit: CancellationToken,
     events: broadcast::Sender<Event>,
-    /// The contract checks call every command for a project of their own invention.
-    #[cfg(test)]
-    pub(crate) accepts_any_project: bool,
 }
 
 /// Runs a change to its end, also when the command that waits for it is stopped. Half a change
@@ -105,26 +124,67 @@ impl Engine {
         controls: Arc<Controls>,
         installation: Arc<OpenProject>,
         log: Arc<Log>,
+        keychain: Arc<dyn Keychain>,
     ) -> Self {
+        let shared = Shared::default();
+        // Nobody can answer before the app has connected.
+        shared.set_attended(false);
         Self {
             controls,
-            shared: Shared::default(),
+            shared,
             installation,
             open: Arc::new(RwLock::new(None)),
             settings: SettingsFolder(folders.settings()),
+            allowed: AllowedFolder::new(folders.allowed()),
             folders,
             log,
+            keychain,
             changing: tokio::sync::Mutex::new(()),
             quit: CancellationToken::new(),
             events: broadcast::channel(EVENTS).0,
-            #[cfg(test)]
-            accepts_any_project: false,
         }
     }
 
     pub(crate) fn announce(&self, topic: Topic) {
         // Nobody listens while no app is connected.
         let _ = self.events.send(Event::Changed { topic });
+    }
+
+    /// Passes on what the command layer reports about confirmations and rules, until it is gone.
+    pub(crate) async fn relay(self: Arc<Self>) {
+        let mut changes = self.shared.events.subscribe();
+        loop {
+            let (approvals, rules) = match changes.recv().await {
+                Ok(Change::Approvals(_)) => (true, false),
+                Ok(Change::Rules(_)) => (false, true),
+                // Every call is a job. The connection reports those that matter, because a client
+                // that lists the jobs after each report would cause the next one.
+                Ok(Change::Jobs(_) | Change::Questions(_)) => (false, false),
+                Err(RecvError::Lagged(_)) => (true, true),
+                Err(RecvError::Closed) => return,
+            };
+            if approvals {
+                self.announce(Topic::Approvals);
+            }
+            if rules {
+                self.announce(Topic::Rules);
+                self.keep_rules().await;
+            }
+        }
+    }
+
+    async fn keep_rules(self: &Arc<Self>) {
+        let Some(open) = self.current() else { return };
+        let engine = Arc::clone(self);
+        // It cannot fail: a problem is in the log.
+        let _ = blocking(move || {
+            let is_closed = || open.closing.is_cancelled();
+            engine
+                .allowed
+                .save(open.id(), &engine.shared.rules, &engine.log, is_closed);
+            Ok(())
+        })
+        .await;
     }
 
     pub(crate) fn listen(&self) -> broadcast::Receiver<Event> {
@@ -159,32 +219,10 @@ impl Engine {
 
     /// The open project, when the call is about it.
     pub(crate) fn project(&self, caller: &Caller) -> Result<Arc<OpenProject>, CommandError> {
-        #[cfg(test)]
-        let accepts_any = self.accepts_any_project;
-        #[cfg(not(test))]
-        let accepts_any = false;
         self.current()
-            .filter(|open| accepts_any || open.id() == caller.project())
+            .filter(|open| open.id() == caller.project())
             .filter(|open| !open.closing.is_cancelled())
             .ok_or_else(|| conflict("This project is not open.").with_next("Open the project."))
-    }
-
-    /// The caller as approvals and jobs know it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            clippy::unused_self,
-            reason = "only the contract checks change the caller"
-        )
-    )]
-    pub(crate) fn own(&self, caller: &Caller) -> Caller {
-        #[cfg(test)]
-        if self.accepts_any_project
-            && let Some(open) = self.current()
-        {
-            return Caller::new(caller.actor().clone(), open.id());
-        }
-        caller.clone()
     }
 
     /// The record that a caller's actions go to.
@@ -232,13 +270,19 @@ impl Engine {
 
     /// Whether a command runs, so that the engine is needed without an app.
     pub(crate) fn is_working(&self) -> bool {
+        self.is_working_besides(None)
+    }
+
+    /// Whether a command other than this one runs.
+    pub(crate) fn is_working_besides(&self, own: Option<RunId>) -> bool {
         let open = self.current().map(|open| open.id());
         [Some(self.installation.id()), open]
             .into_iter()
             .flatten()
             .any(|project| {
                 let everyone = Caller::new(Actor::User, project);
-                !self.shared.jobs.active(&everyone).is_empty()
+                let jobs = self.shared.jobs.active(&everyone);
+                jobs.iter().any(|job| Some(job.id()) != own)
             })
     }
 
@@ -275,12 +319,16 @@ impl Engine {
                 &engine.log,
             )
             .map_err(|error| engine.failed("the project cannot be opened", &error))?;
+            // Another project of the same name could take the place of this one until now.
+            if open.id() != id {
+                return Err(conflict("The project changed while it was opened."));
+            }
+            engine
+                .allowed
+                .restore(id, &engine.shared.rules, &engine.log);
             Ok((open, engine.settings.load(id)))
         })
         .await?;
-        if open.id() != id {
-            return Err(conflict("The project changed while it was opened."));
-        }
         let mut problem = None;
         let confirmed = confirmed.unwrap_or_else(|error| {
             self.log.write("the confirmed scope cannot be read", &error);
@@ -310,7 +358,7 @@ impl Engine {
     }
 
     /// Closes the open project after its commands have stopped.
-    pub(crate) async fn close_project(&self, id: ProjectId) -> Result<(), CommandError> {
+    pub(crate) async fn close_project(self: &Arc<Self>, id: ProjectId) -> Result<(), CommandError> {
         let open = self
             .current()
             .filter(|open| open.id() == id)
@@ -320,6 +368,7 @@ impl Engine {
         open.closing.cancel();
         self.shared.jobs.cancel_project(id);
         self.shared.approvals.close_project(id);
+        self.shared.questions.close_project(id);
         self.shared.grants.close_project(id);
         let everyone = Caller::new(Actor::User, id);
         for job in self.shared.jobs.active(&everyone) {
@@ -327,6 +376,15 @@ impl Engine {
                 self.log
                     .write("a command did not stop in time", &job.command());
             }
+        }
+        // Last, because a command that just ended could still have added one.
+        let engine = Arc::clone(self);
+        let kept = blocking(move || {
+            engine.allowed.close(id, &engine.shared.rules, &engine.log);
+            Ok(())
+        });
+        if let Err(error) = kept.await {
+            self.log.write("the allowed rules were not kept", &error);
         }
         self.shared.history.close_project(id);
         self.set_current(None);
@@ -405,27 +463,38 @@ impl Engine {
     pub(crate) async fn erase_project(
         self: &Arc<Self>,
         id: ProjectId,
+        expected: String,
         actor: Actor,
     ) -> Result<(), CommandError> {
         let engine = Arc::clone(self);
         blocking(move || {
-            let (folder, _) = engine.find(id, true)?;
+            let (folder, info) = engine.find(id, true)?;
+            if info.name != expected {
+                return Err(conflict("Another project took its place."));
+            }
             library::delete_forever(&folder, &actor)
                 .map_err(|error| engine.store_failed("the project cannot be deleted", error))?;
-            // A project of the same identity can still exist as an active copy.
-            if engine.find(id, false).is_err() {
-                for result in [
-                    engine.settings.remove(id),
-                    crate::files::remove(&engine.folders.heads().join(id.to_string())),
-                ] {
-                    if let Err(error) = result {
-                        engine.log.write("a kept file cannot be removed", &error);
-                    }
-                }
-            }
+            engine.forget(id);
             Ok(())
         })
         .await
+    }
+
+    /// Removes everything the engine kept about a project that is gone from the disk.
+    pub(crate) fn forget(&self, id: ProjectId) {
+        // A project of the same identity can still exist as an active copy.
+        if self.find(id, false).is_ok() {
+            return;
+        }
+        for result in [
+            self.settings.remove(id),
+            self.allowed.remove(id),
+            crate::files::remove(&self.folders.heads().join(id.to_string())),
+        ] {
+            if let Err(error) = result {
+                self.log.write("a kept file cannot be removed", &error);
+            }
+        }
     }
 }
 

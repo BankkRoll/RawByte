@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use rawbyte_core::{CommandError, ErrorCode, RetrySafety, SentState};
+use rawbyte_core::{CommandError, ErrorCode, RetrySafety, SentState, id::ApprovalId};
 use serde_json::value::RawValue;
 use thiserror::Error;
 use tokio::{
@@ -79,14 +79,20 @@ impl Identity {
     }
 }
 
-type Answered = oneshot::Sender<Result<Box<RawValue>, CommandError>>;
+/// Tells the caller which confirmation its call waits for. Only the latest one counts.
+pub type AskingSender = watch::Sender<Option<ApprovalId>>;
+
+struct Waiter {
+    answer: oneshot::Sender<Result<Box<RawValue>, CommandError>>,
+    asking: Option<AskingSender>,
+}
 
 /// Calls that wait for an answer. `None` once the connection is closed.
 #[derive(Clone)]
-struct Waiting(Arc<Mutex<Option<HashMap<u64, Answered>>>>);
+struct Waiting(Arc<Mutex<Option<HashMap<u64, Waiter>>>>);
 
 impl Waiting {
-    fn lock(&self) -> MutexGuard<'_, Option<HashMap<u64, Answered>>> {
+    fn lock(&self) -> MutexGuard<'_, Option<HashMap<u64, Waiter>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -94,7 +100,15 @@ impl Waiting {
         let waiting = self.lock().as_mut().and_then(|calls| calls.remove(&id));
         if let Some(waiting) = waiting {
             // The caller may have stopped waiting.
-            let _ = waiting.send(result);
+            let _ = waiting.answer.send(result);
+        }
+    }
+
+    fn asking(&self, id: u64, approval: ApprovalId) {
+        let calls = self.lock();
+        let waiter = calls.as_ref().and_then(|calls| calls.get(&id));
+        if let Some(asking) = waiter.and_then(|waiter| waiter.asking.as_ref()) {
+            asking.send_replace(Some(approval));
         }
     }
 }
@@ -143,21 +157,29 @@ impl Connection {
     }
 
     /// Sends a call and waits for its answer. Dropping the future stops the call.
-    pub async fn call(&self, call: Call) -> Result<Box<RawValue>, CommandError> {
-        self.exchange(call, ClientMessage::Call).await
+    ///
+    /// `asking` hears which confirmation the call waits for, if any.
+    pub async fn call(
+        &self,
+        call: Call,
+        asking: Option<AskingSender>,
+    ) -> Result<Box<RawValue>, CommandError> {
+        self.exchange(call.id, ClientMessage::Call(call), asking)
+            .await
     }
 
     /// Asks what a call would do.
     pub async fn forecast(&self, call: Call) -> Result<Box<RawValue>, CommandError> {
-        self.exchange(call, ClientMessage::Forecast).await
+        self.exchange(call.id, ClientMessage::Forecast(call), None)
+            .await
     }
 
     async fn exchange(
         &self,
-        call: Call,
-        message: fn(Call) -> ClientMessage,
+        id: u64,
+        message: ClientMessage,
+        asking: Option<AskingSender>,
     ) -> Result<Box<RawValue>, CommandError> {
-        let id = call.id;
         let (answered, answer) = oneshot::channel();
         match self.waiting.lock().as_mut().map(|calls| calls.entry(id)) {
             None => return Err(unreachable()),
@@ -168,14 +190,17 @@ impl Connection {
                 ));
             }
             Some(Entry::Vacant(free)) => {
-                free.insert(answered);
+                free.insert(Waiter {
+                    answer: answered,
+                    asking,
+                });
             }
         }
         let mut cancel = CancelOnDrop {
             connection: self,
             id: Some(id),
         };
-        if self.outgoing.send(message(call)).await.is_err() {
+        if self.outgoing.send(message).await.is_err() {
             return Err(unreachable());
         }
         let result = answer.await.unwrap_or_else(|_| Err(lost()));
@@ -265,6 +290,7 @@ async fn read_all(
         match message {
             EngineMessage::Reply(reply) => waiting.answer(reply.id, Ok(reply.result)),
             EngineMessage::Failed(failed) => waiting.answer(failed.id, Err(failed.error)),
+            EngineMessage::Asking(asking) => waiting.asking(asking.id, asking.approval),
             EngineMessage::Event(event) => events(event),
         }
     }
@@ -342,6 +368,6 @@ fn refusal(answer: &Answer) -> ConnectError {
             engine: refused.protocol,
         },
         Answer::Refused(refused) => ConnectError::Refused(refused.reason),
-        Answer::Challenge(_) | Answer::Welcome(_) => ConnectError::Imposter,
+        Answer::Challenge(_) | Answer::Welcome(_) | Answer::Ending {} => ConnectError::Imposter,
     }
 }

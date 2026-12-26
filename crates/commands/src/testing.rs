@@ -20,6 +20,7 @@ use crate::{
     Preview, Redact, RedactError, Registry, Shared,
     activity::{ActivitySink, Entry, Head, SinkError},
     lock,
+    rule::Place,
 };
 
 pub(crate) const SECRET: &str = "hunter2-secret";
@@ -58,6 +59,8 @@ pub(crate) struct TestPolicy {
     pub(crate) scope_open: AtomicBool,
     pub(crate) revoked: AtomicBool,
     pub(crate) denial_of_service: AtomicBool,
+    pub(crate) stopped: AtomicBool,
+    pub(crate) asks_person: AtomicBool,
     pub(crate) hidden: Mutex<Vec<&'static str>>,
 }
 
@@ -76,6 +79,23 @@ impl Policy for TestPolicy {
 
     fn allows_denial_of_service(&self, _: ProjectId) -> bool {
         self.denial_of_service.load(Ordering::SeqCst)
+    }
+
+    fn place(&self, target: &str) -> Option<Place> {
+        let host = target.split('/').next()?;
+        format!("https://{host}:443").parse().ok()
+    }
+
+    fn reach(&self, rule: &str) -> Option<String> {
+        (!rule.contains(' ')).then(|| format!("reach of {rule}"))
+    }
+
+    fn is_stopped(&self, _: ProjectId) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    fn confirms_own_changes(&self) -> bool {
+        self.asks_person.load(Ordering::SeqCst)
     }
 }
 
@@ -157,6 +177,8 @@ impl World {
             scope_open: AtomicBool::new(true),
             revoked: AtomicBool::new(false),
             denial_of_service: AtomicBool::new(false),
+            stopped: AtomicBool::new(false),
+            asks_person: AtomicBool::new(false),
             hidden: Mutex::default(),
         });
         let redactor = Arc::new(TestRedactor {
@@ -253,6 +275,10 @@ impl Probe {
         definition: Definition,
         describe: impl Fn(&ProbeInput) -> Action + Send + Sync + 'static,
     ) -> Self {
+        let mut definition = definition;
+        if definition.tool.is_none() && !definition.person_only {
+            definition.tool = Some(definition.name.replace('.', "_").leak());
+        }
         Self {
             definition,
             describe: Arc::new(describe),

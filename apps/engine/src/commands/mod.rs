@@ -10,7 +10,9 @@
 
 mod activity;
 mod approval;
+mod data;
 mod engine;
+mod inspect;
 mod job;
 mod project;
 mod query;
@@ -27,7 +29,9 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rawbyte_commands::{
     Command, Registry, RegistryError,
+    approval::WaitForPerson,
     history::{RedoCommand, UndoCommand},
+    rule::{ListRules, RevokeRule},
 };
 use rawbyte_protocol::message::Topic;
 
@@ -62,7 +66,10 @@ pub(crate) struct Catalog {
     outputs: BTreeMap<&'static str, serde_json::Value>,
 }
 
-struct Builder(Catalog);
+struct Builder {
+    catalog: Catalog,
+    is_wanted: fn(Place) -> bool,
+}
 
 impl Builder {
     fn add<C: Command>(
@@ -71,11 +78,14 @@ impl Builder {
         place: Place,
         topics: &'static [Topic],
     ) -> Result<(), RegistryError> {
+        if !(self.is_wanted)(place) {
+            return Ok(());
+        }
         let name = command.definition().name;
-        self.0.registry.register(command)?;
-        self.0.routes.insert(name, Route { place, topics });
+        self.catalog.registry.register(command)?;
+        self.catalog.routes.insert(name, Route { place, topics });
         #[cfg(test)]
-        self.0
+        self.catalog
             .outputs
             .insert(name, typescript::written_schema::<C::Output>());
         Ok(())
@@ -84,17 +94,28 @@ impl Builder {
 
 /// Registers every command.
 pub(crate) fn catalog(engine: &Arc<Engine>) -> Result<Catalog, RegistryError> {
+    catalog_of(engine, |_| true)
+}
+
+/// Registers the commands of some places only.
+fn catalog_of(
+    engine: &Arc<Engine>,
+    is_wanted: fn(Place) -> bool,
+) -> Result<Catalog, RegistryError> {
     use Place::{Either, Installation, Project};
-    use Topic::{Approvals, Engine as Status, Jobs, Projects, Scope, Traffic};
+    use Topic::{Approvals, Engine as Status, Jobs, Projects, Rules, Scope, Traffic};
 
     use crate::engine::Step;
 
-    let mut list = Builder(Catalog {
-        registry: Registry::new(),
-        routes: BTreeMap::new(),
-        #[cfg(test)]
-        outputs: BTreeMap::new(),
-    });
+    let mut list = Builder {
+        catalog: Catalog {
+            registry: Registry::new(),
+            routes: BTreeMap::new(),
+            #[cfg(test)]
+            outputs: BTreeMap::new(),
+        },
+        is_wanted,
+    };
     let with = || Arc::clone(engine);
 
     list.add(engine::Status(with()), Either, &[])?;
@@ -125,6 +146,12 @@ pub(crate) fn catalog(engine: &Arc<Engine>) -> Result<Catalog, RegistryError> {
     }
     list.add(project::DeleteForever(with()), Installation, &[Projects])?;
     list.add(project::Status(with()), Project, &[])?;
+    list.add(data::Find(with()), Installation, &[])?;
+    list.add(
+        data::Remove(with()),
+        Installation,
+        &[Status, Projects, Scope, Traffic, Approvals],
+    )?;
 
     list.add(scope::Show(with()), Project, &[])?;
     list.add(scope::Set(with()), Project, &[Scope])?;
@@ -133,13 +160,23 @@ pub(crate) fn catalog(engine: &Arc<Engine>) -> Result<Catalog, RegistryError> {
 
     list.add(traffic::Search(with()), Project, &[])?;
     list.add(traffic::Get(with()), Project, &[])?;
+    list.add(inspect::Details(with()), Project, &[])?;
+    list.add(inspect::Headers(with()), Project, &[])?;
+    list.add(inspect::Find(with()), Project, &[])?;
     list.add(traffic::Annotate(with()), Project, &[Traffic])?;
     list.add(traffic::Pin(with()), Project, &[Traffic])?;
     list.add(traffic::Unpin(with()), Project, &[Traffic])?;
 
     list.add(activity::Search(with()), Either, &[])?;
     list.add(approval::List(with()), Either, &[])?;
+    list.add(approval::Read(with()), Either, &[])?;
     list.add(approval::Answer(with()), Either, &[Approvals])?;
+    let waiting = WaitForPerson::new(Arc::clone(&engine.shared.approvals));
+    list.add(waiting, Either, &[])?;
+    let rules = &engine.shared.rules;
+    list.add(ListRules::new(Arc::clone(rules)), Either, &[])?;
+    list.add(RevokeRule::new(Arc::clone(rules)), Either, &[Rules])?;
+    list.add(approval::EndAll(with()), Either, &[Rules])?;
     list.add(job::List(with()), Either, &[])?;
     list.add(job::Cancel(with()), Either, &[Jobs])?;
     let everything = &[Projects, Status, Scope, Traffic];
@@ -152,7 +189,7 @@ pub(crate) fn catalog(engine: &Arc<Engine>) -> Result<Catalog, RegistryError> {
     list.add(transform::List::default(), Either, &[])?;
     list.add(transform::Run::default(), Either, &[])?;
     list.add(transform::Suggest, Either, &[])?;
-    Ok(list.0)
+    Ok(list.catalog)
 }
 
 /// Imports that every command needs.
@@ -162,8 +199,9 @@ mod prelude {
 
     pub(super) use rawbyte_commands::{
         Action, Caller, Command, Context, Definition, Effect, Outcome, Preview,
+        difference::Difference,
     };
-    pub(super) use rawbyte_core::{CommandError, ErrorCode, PermissionClass, Risk};
+    pub(super) use rawbyte_core::{Actor, CommandError, ErrorCode, PermissionClass, Risk};
     pub(super) use schemars::JsonSchema;
     pub(super) use serde::{Deserialize, Serialize};
 
@@ -190,6 +228,14 @@ mod prelude {
             }
         }
     }
+
+    /// Who stands behind a change of controls or a deletion for good.
+    ///
+    /// SECURITY: the gate and the store accept only a person. The command layer runs such an
+    /// action only after a person has confirmed exactly it, whoever asked for it, and no rule or
+    /// plan can replace that answer. The activity record names the caller and the answer. Use this
+    /// nowhere else.
+    pub(super) const CONFIRMED_BY: Actor = Actor::User;
 
     pub(super) fn invalid(reason: impl Into<std::borrow::Cow<'static, str>>) -> CommandError {
         CommandError::before_send(ErrorCode::InvalidInput, reason)

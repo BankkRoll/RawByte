@@ -24,6 +24,41 @@ pub(crate) enum Ended {
     Refused,
 }
 
+/// What came out of a question to the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Answered {
+    /// Allowed one time.
+    AllowedOnce,
+    /// Allowed together with all further actions of this kind.
+    AllowedKind,
+    /// The person said no, or closed the question.
+    Declined,
+    /// Nobody answered in time, or the action changed or was withdrawn in between.
+    Expired,
+}
+
+impl Answered {
+    fn from_record(get: impl Fn(&'static str) -> Option<String>) -> Option<Self> {
+        let is = |pointer, value| get(pointer).as_deref() == Some(value);
+        if is("/decision", "approved_once") {
+            Some(Self::AllowedOnce)
+        } else if is("/decision", "approved_kind") {
+            Some(Self::AllowedKind)
+        } else if is("/phase", "refused") && is("/result/code", "approval_invalid") {
+            let is_person = get("/result/reason")
+                .is_some_and(|reason| reason.starts_with("A person did not allow"));
+            Some(if is_person {
+                Self::Declined
+            } else {
+                Self::Expired
+            })
+        } else {
+            None
+        }
+    }
+}
+
 /// Input of an activity search. Every given condition must match.
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +71,9 @@ pub(crate) struct SearchInput {
     actor: Option<String>,
     /// How it ended.
     ended: Option<Ended>,
+    /// Only actions that a person was asked about, each of them once.
+    #[serde(default)]
+    asked: bool,
     /// Only entries before this number, which is how the next page is read.
     before: Option<u64>,
     /// Entries to return, at most 200.
@@ -74,6 +112,8 @@ pub(crate) struct EntryOutput {
     targets: Vec<String>,
     /// What allowed or refused it.
     decision: String,
+    /// What the person answered, when they were asked about it.
+    answered: Option<Answered>,
     /// `ok` or `error`, when it has ended.
     status: Option<String>,
     /// Result in plain words.
@@ -112,6 +152,7 @@ impl From<ActivityEntry> for EntryOutput {
                 .filter_map(|target| Some(target.as_str()?.to_owned()))
                 .collect(),
             decision: get("/decision").unwrap_or_default(),
+            answered: Answered::from_record(get),
             status: get("/result/status"),
             result: get("/result/summary").or_else(|| get("/result/reason")),
         }
@@ -132,8 +173,10 @@ impl SearchInput {
             Ended::Error => entry.status.as_deref() == Some("error") && entry.phase != "refused",
             Ended::Refused => entry.phase == "refused",
         });
+        let asked = !self.asked || (entry.answered.is_some() && entry.phase != "finished");
         named
             && ended
+            && asked
             && self
                 .actor
                 .as_deref()

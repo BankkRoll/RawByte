@@ -2,8 +2,8 @@
 
 use security_framework::{
     base::Error,
-    passwords::PasswordOptions,
-    passwords::{delete_generic_password, generic_password, set_generic_password},
+    item::{ItemClass, ItemSearchOptions, Limit, SearchResult},
+    passwords::{PasswordOptions, delete_generic_password, generic_password, set_generic_password},
 };
 use zeroize::Zeroizing;
 
@@ -34,6 +34,28 @@ pub(super) fn set(name: &str, value: &[u8]) -> Result<(), KeychainError> {
 
 pub(super) fn remove(name: &str) -> Result<(), KeychainError> {
     delete_generic_password(SERVICE, name).map_err(translate)
+}
+
+/// Names of all entries. It asks only for attributes, so macOS has nothing to unlock or allow.
+pub(super) fn names() -> Result<Vec<String>, KeychainError> {
+    let found = ItemSearchOptions::new()
+        .class(ItemClass::generic_password())
+        .service(SERVICE)
+        .load_attributes(true)
+        .limit(Limit::All)
+        .search();
+    match found.map_err(translate) {
+        Ok(items) => Ok(items.iter().filter_map(name_of).collect()),
+        Err(KeychainError::Missing) => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn name_of(item: &SearchResult) -> Option<String> {
+    let mut attributes = item.simplify_dict()?;
+    // Values of `kSecAttrService` and `kSecAttrAccount`.
+    let is_ours = attributes.get("svce").is_some_and(|name| name == SERVICE);
+    is_ours.then(|| attributes.remove("acct")).flatten()
 }
 
 fn translate(error: Error) -> KeychainError {

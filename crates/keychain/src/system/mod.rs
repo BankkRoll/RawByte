@@ -62,4 +62,12 @@ impl Keychain for SystemKeychain {
     fn remove(&self, name: &EntryName) -> Result<(), KeychainError> {
         native::remove(name.as_str())
     }
+
+    fn names(&self) -> Result<Vec<EntryName>, KeychainError> {
+        // A name that Rawbyte could not have written belongs to another program.
+        Ok(native::names()?
+            .iter()
+            .filter_map(|name| EntryName::new(name).ok())
+            .collect())
+    }
 }

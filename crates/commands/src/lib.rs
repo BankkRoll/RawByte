@@ -8,7 +8,8 @@
 //!    exactly like one that does not exist.
 //! 2. [`command`]: the command states what it is about to do, without doing it.
 //! 3. [`decision`]: a table decides between allow, ask and refuse.
-//! 4. [`approval`] and [`grant`]: a person's answer covers one exact action.
+//! 4. [`approval`], [`rule`] and [`grant`]: a person's answer covers one exact action, a rule in
+//!    words that the engine derived from it, or a plan. [`question`] is apart from all of this.
 //! 5. [`activity`]: the record is written before anything that sends, reveals or destroys.
 //! 6. [`job`] and [`operation`]: progress, cancellation, time limits and safe repeats.
 //! 7. [`history`]: undo and redo for local changes.
@@ -23,14 +24,20 @@ pub mod command;
 #[cfg(any(test, feature = "contract"))]
 pub mod contract;
 pub mod decision;
+pub mod difference;
+pub mod events;
 mod executor;
 mod fingerprint;
 pub mod grant;
 pub mod history;
 pub mod job;
 pub mod operation;
+mod pace;
 mod policy;
+pub mod question;
 pub mod registry;
+pub mod rule;
+mod size;
 mod supervise;
 #[cfg(test)]
 mod testing;
@@ -50,7 +57,7 @@ pub use executor::Executor;
 pub use fingerprint::ActionHash;
 pub use policy::{Policy, Redact, RedactError};
 pub use registry::{Registry, RegistryError};
-pub use text::{Redacted, visible};
+pub use text::{Part, Redacted, Value, visible};
 
 /// A boxed future, used where a trait must work behind a pointer.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

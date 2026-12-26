@@ -6,18 +6,18 @@
 use std::{
     env, io,
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{Mutex, PoisonError},
     time::Duration,
 };
 
 use rawbyte_core::CommandError;
-use rawbyte_protocol::client::{Engine, Launch, Notice, Request};
+use rawbyte_protocol::client::{Engine, Launch, Notice, Request, Unfinished};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use tauri::{AppHandle, Emitter, Manager, State, async_runtime};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
-use crate::confirm::{self, Confirmations};
+use crate::removal::{self, Pending};
 
 /// The event that carries a [`Notice`] to the interface.
 const NOTICE: &str = "engine";
@@ -32,9 +32,58 @@ const PROGRAM: &str = if cfg!(windows) {
     "rawbyte-engine"
 };
 
-/// Set once the person has decided to quit, so that the work of quitting starts only once.
+/// A double click on the close button is one decision and not two.
+const SECOND_CLOSE: Duration = Duration::from_secs(1);
+
+/// How far the app is on its way to the end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Staying,
+    /// It looks whether commands run.
+    Looking,
+    /// The interface asks the person since then.
+    Asking(Instant),
+    Closing,
+}
+
+impl Phase {
+    /// What closing the window leads to.
+    fn after_close(self, now: Instant) -> Self {
+        match self {
+            Self::Staying => Self::Looking,
+            // The interface may be broken and show no question, and the person must get out.
+            Self::Asking(since) if now.saturating_duration_since(since) >= SECOND_CLOSE => {
+                Self::Closing
+            }
+            Self::Looking | Self::Asking(_) | Self::Closing => self,
+        }
+    }
+
+    /// What the answer of the person leads to. Without a question it means nothing.
+    const fn after_answer(self, quit: bool) -> Self {
+        match self {
+            Self::Asking(_) if quit => Self::Closing,
+            Self::Asking(_) => Self::Staying,
+            Self::Staying | Self::Looking | Self::Closing => self,
+        }
+    }
+}
+
+/// Remembers the way to the end, so that each step happens once.
 #[derive(Default)]
-pub(crate) struct Leaving(AtomicBool);
+pub(crate) struct Leaving(Mutex<Phase>);
+
+impl Leaving {
+    /// Goes to the next phase, and returns it when it is a new one.
+    fn go(&self, next: impl FnOnce(Phase) -> Phase) -> Option<Phase> {
+        let mut phase = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let new = next(*phase);
+        let is_new = new != *phase;
+        *phase = new;
+        is_new.then_some(new)
+    }
+}
 
 /// Starts the engine, or finds the one that a crashed app left running.
 pub(crate) fn start(app: &AppHandle) -> tauri::Result<()> {
@@ -67,20 +116,30 @@ fn program() -> io::Result<PathBuf> {
     Ok(env::current_exe()?.with_file_name(PROGRAM))
 }
 
-/// Runs a command. Some commands ask the person first, in a dialog that the page cannot draw,
-/// change or answer.
+/// Runs a command. When a person has to confirm it, the interface hears a notice with the question
+/// and the ticket of this call.
 #[tauri::command]
 pub(crate) async fn engine_call(
-    app: AppHandle,
     engine: State<'_, Engine>,
-    confirmations: State<'_, Confirmations>,
+    removal: State<'_, Pending>,
     request: Request,
 ) -> Result<Box<RawValue>, CommandError> {
-    if confirm::is_needed(&request) {
-        let forecast = engine.forecast(request.clone()).await?;
-        confirmations.ask(&app, &forecast).await?;
-    }
-    engine.call(request).await
+    let command = request.command.clone();
+    let reply = engine.call(request).await?;
+    removal.note(&command, reply.get());
+    Ok(reply)
+}
+
+/// Stops a call of the interface by the ticket that it came with.
+///
+/// It reaches only calls that this app made. Work of other callers has no ticket here.
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands command arguments over by value"
+)]
+pub(crate) fn engine_cancel(engine: State<'_, Engine>, ticket: u64) {
+    engine.cancel(ticket);
 }
 
 /// Describes what a command would do, without doing it.
@@ -112,29 +171,74 @@ pub(crate) fn engine_retry(engine: State<'_, Engine>) {
     engine.retry();
 }
 
-/// Closes the engine and then the app. Asks first when work is still running.
+/// Takes the person's answer to [`Notice::Leaving`].
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands command arguments over by value"
+)]
+pub(crate) fn quit_answer(app: AppHandle, leaving: State<'_, Leaving>, quit: bool) {
+    if leaving.go(|phase| phase.after_answer(quit)) == Some(Phase::Closing) {
+        close(&app);
+    }
+}
+
+/// Closes the app because the person closed its window. Asks first when work is still running, and
+/// a second close goes without an answer.
 ///
 /// Only a decision of the person leads here. After a crash the engine keeps its work.
 pub(crate) fn leave(app: &AppHandle) {
-    if app.state::<Leaving>().0.swap(true, Ordering::SeqCst) {
-        return;
+    let next = app
+        .state::<Leaving>()
+        .go(|phase| phase.after_close(Instant::now()));
+    match next {
+        Some(Phase::Looking) => {
+            async_runtime::spawn(look(app.clone()));
+        }
+        Some(Phase::Closing) => close(app),
+        _ => {}
     }
+}
+
+async fn look(app: AppHandle) {
+    let engine = app.state::<Engine>().inner().clone();
+    let running = timeout(LOOK_LIMIT, running_work(&engine))
+        .await
+        .unwrap_or_default();
+    let is_asking = running > 0
+        && app
+            .emit_to("main", NOTICE, &Notice::Leaving(Unfinished { running }))
+            .is_ok();
+    let next = if is_asking {
+        Phase::Asking(Instant::now())
+    } else {
+        Phase::Closing
+    };
+    app.state::<Leaving>().go(|_| next);
+    if !is_asking {
+        close(&app);
+    }
+}
+
+/// Closes the engine and then the app.
+fn close(app: &AppHandle) {
     let app = app.clone();
     async_runtime::spawn(async move {
-        let engine = app.state::<Engine>().inner().clone();
-        let running = timeout(LOOK_LIMIT, running_work(&engine))
-            .await
-            .unwrap_or_default();
-        if running > 0 && !confirm::quit(&app, running).await {
-            app.state::<Leaving>().0.store(false, Ordering::SeqCst);
-            return;
-        }
         if let Some(window) = app.get_webview_window("main") {
             // Closing files can take a moment, and a window that ignores the person looks broken.
             let _ = window.hide();
         }
+        let engine = app.state::<Engine>().inner().clone();
         // An engine that does not confirm ends by itself once nothing needs it.
-        let _ = timeout(QUIT_LIMIT, engine.quit()).await;
+        let has_ended = matches!(timeout(QUIT_LIMIT, engine.quit()).await, Ok(Ok(())));
+        if has_ended && app.state::<Pending>().is_set() {
+            if let Some(window) = app.get_webview_window("main") {
+                // It would otherwise write its settings again.
+                let _ = window.destroy();
+            }
+            let own = app.clone();
+            let _ = async_runtime::spawn_blocking(move || removal::remove_settings(&own)).await;
+        }
         app.exit(0);
     });
 }
@@ -164,6 +268,7 @@ async fn running_work(engine: &Engine) -> usize {
         input,
         project: None,
         operation: None,
+        ticket: None,
     };
     engine
         .call(request)
@@ -180,7 +285,27 @@ fn count_jobs(reply: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{PROGRAM, count_jobs, program};
+    use tokio::time::Instant;
+
+    use super::{Leaving, PROGRAM, Phase, SECOND_CLOSE, count_jobs, program};
+
+    #[test]
+    fn closing_twice_quits_and_an_answer_needs_a_question() {
+        let start = Instant::now();
+        let leaving = Leaving::default();
+        assert_eq!(leaving.go(|phase| phase.after_answer(true)), None);
+        let looking = leaving.go(|phase| phase.after_close(start));
+        assert_eq!(looking, Some(Phase::Looking));
+        assert_eq!(leaving.go(|phase| phase.after_close(start)), None);
+        assert_eq!(leaving.go(|phase| phase.after_answer(true)), None);
+
+        let asking = Phase::Asking(start);
+        assert_eq!(asking.after_close(start), asking, "a double click");
+        assert_eq!(asking.after_close(start + SECOND_CLOSE), Phase::Closing);
+        assert_eq!(asking.after_answer(true), Phase::Closing);
+        assert_eq!(asking.after_answer(false), Phase::Staying);
+        assert_eq!(Phase::Closing.after_answer(false), Phase::Closing);
+    }
 
     #[test]
     fn the_engine_is_only_looked_for_beside_the_app() {

@@ -5,6 +5,11 @@ use rawbyte_core::{
     id::{IdentityId, ProjectId, RunId},
 };
 
+use crate::{Redact, RedactError, Redacted};
+
+/// Longest shown name of a script or pack, in characters.
+const SHOWN_NAME: usize = 200;
+
 /// The source of a call and where it applies.
 ///
 /// SECURITY: the engine builds this from the connection a call arrived on. It cannot be
@@ -79,6 +84,19 @@ impl Caller {
             project: self.project,
             run,
             actor: self.actor.clone(),
+        })
+    }
+
+    /// The actor for a record or a question. Script and pack names come from files, so they are
+    /// treated like any other outside text.
+    pub(crate) fn shown_actor(&self, redactor: &dyn Redact) -> Result<Actor, RedactError> {
+        let clean = |name: &str| {
+            Redacted::short(redactor, self.project, name, SHOWN_NAME).map(Redacted::into_string)
+        };
+        Ok(match &self.actor {
+            Actor::Script { name } => Actor::Script { name: clean(name)? },
+            Actor::Pack { name } => Actor::Pack { name: clean(name)? },
+            other => other.clone(),
         })
     }
 

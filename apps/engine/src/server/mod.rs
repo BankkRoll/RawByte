@@ -44,7 +44,7 @@ impl Server {
         secrets: Arc<KnownSecrets>,
     ) -> Self {
         Self {
-            door: Arc::new(Door::new(credential, secrets)),
+            door: Arc::new(Door::new(credential, secrets, Arc::clone(&engine))),
             session: Arc::new(Session::new(engine, executor, routes)),
             tasks: TaskTracker::new(),
             closing: CancellationToken::new(),
@@ -85,7 +85,7 @@ impl Server {
                 let admitted = timeout(HANDSHAKE_LIMIT, door.admit(stream)).await;
                 drop(place);
                 if let Ok(Some(admitted)) = admitted {
-                    let Admitted { read, write, guest } = admitted;
+                    let Admitted { read, write, guest } = *admitted;
                     session.serve(read, write, &guest, &closing).await;
                 }
             });

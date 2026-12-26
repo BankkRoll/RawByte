@@ -578,8 +578,33 @@ fn choices(test: &Test) -> Option<Vec<&Choice>> {
     }
 }
 
+/// The column that holds the folded text of another one. It has an index.
+fn key_of(column: &str) -> Option<&'static str> {
+    Some(match column {
+        "e.host" => "e.host_key",
+        "e.method" => "e.method_key",
+        "e.path" => "e.path_key",
+        "e.response_type" => "e.response_type_key",
+        _ => return None,
+    })
+}
+
 /// Compares folded text. For the case-sensitive form, the text itself.
 fn equals(column: &'static str, text: &str, case: Case) -> Condition {
+    if let Some(key) = key_of(column) {
+        let mut condition = Condition::new("(");
+        condition.push(key);
+        condition.push(" = ");
+        condition.bind(folded(text));
+        if case == Case::Sensitive {
+            condition.push(" AND ");
+            condition.push(column);
+            condition.push(" = ");
+            condition.bind(text.to_owned());
+        }
+        condition.push(")");
+        return condition;
+    }
     // The index on the column ignores ASCII case only, and stops at a zero character. The second
     // half makes the comparison exact.
     let mut condition = Condition::new("(");
@@ -608,14 +633,19 @@ fn equals(column: &'static str, text: &str, case: Case) -> Condition {
 
 fn contains(column: &'static str, text: &str, case: Case) -> Condition {
     let mut condition = Condition::new("(instr(");
-    match case {
-        Case::Ignore => {
+    match (case, key_of(column)) {
+        (Case::Ignore, Some(key)) => {
+            condition.push(key);
+            condition.push(", ");
+            condition.bind(folded(text));
+        }
+        (Case::Ignore, None) => {
             condition.push("fold(");
             condition.push(column);
             condition.push("), ");
             condition.bind(folded(text));
         }
-        Case::Sensitive => {
+        (Case::Sensitive, _) => {
             condition.push(column);
             condition.push(", ");
             condition.bind(text.to_owned());
@@ -755,12 +785,12 @@ pub(crate) fn order(target: Target, keys: impl IntoIterator<Item = SortKey>) -> 
             (Field::Identity, _) if target == Target::Message => "fold(s.identity)",
             (Field::Event, _) => "fold(m.kind)",
             (Field::Ip, _) => "address_key(e.ip)",
-            (Field::Method, _) => "fold(e.method)",
+            (Field::Method, _) => "e.method_key",
             (Field::Scheme, _) => "fold(e.scheme)",
-            (Field::Host, _) => "fold(e.host)",
+            (Field::Host, _) => "e.host_key",
             (Field::Path, _) => "e.path_key",
             (Field::RequestType, _) => "fold(e.request_type)",
-            (Field::ResponseType, _) => "fold(e.response_type)",
+            (Field::ResponseType, _) => "e.response_type_key",
             (Field::Title, _) => "fold(e.title)",
             (Field::Redirect, _) => "fold(e.redirect)",
             (Field::Protocol, _) => "fold(e.protocol)",
@@ -794,12 +824,21 @@ pub(crate) fn order(target: Target, keys: impl IntoIterator<Item = SortKey>) -> 
 
 /// The index that reads rows in this order, or nearly so. `None` when the rows must be sorted.
 pub(crate) fn index_in_order(target: Target, order: &[Order]) -> Option<&'static str> {
-    let value = order.first()?.value;
+    let first = order.first()?;
     if target == Target::Message {
         // The order of the exchanges says little about the order of their messages.
-        return (value == "m.time").then_some("stream_messages_time");
+        return (first.value == "m.time").then_some("stream_messages_time");
     }
-    Some(match value {
+    // PERF: equal rows follow from new to old. In an ascending order, the usual index would have
+    // them the other way round, and half of a project can have the same method or status.
+    Some(match first.value {
+        "e.host_key" if first.descending => "exchanges_host",
+        "e.host_key" => "exchanges_host_up",
+        "e.method_key" if first.descending => "exchanges_method",
+        "e.method_key" => "exchanges_method_up",
+        "e.response_type_key" if first.descending => "exchanges_response_type_key",
+        "e.response_type_key" => "exchanges_response_type_up",
+        "e.status" if !first.descending => "exchanges_status_up",
         "e.started" => "exchanges_started",
         "e.path_key" => "exchanges_path",
         "e.duration_ms" => "exchanges_duration",

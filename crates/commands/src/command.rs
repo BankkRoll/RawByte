@@ -11,7 +11,11 @@ use rawbyte_core::{
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{BoxFuture, Caller, history::Change};
+use crate::{
+    BoxFuture, Caller,
+    difference::{Caution, Difference, ScopeText, scope_change},
+    history::Change,
+};
 
 pub use crate::job::Context;
 
@@ -155,6 +159,10 @@ impl Definition {
 pub enum Effect {
     /// Reads project data.
     ReadProject,
+    /// Asks the person a question.
+    AskPerson,
+    /// Stops a job of the caller itself. For any other job use [`Effect::ChangeLocal`].
+    StopOwnJob,
     /// Changes local data.
     ChangeLocal,
     /// Sends traffic that should not change anything on the target.
@@ -162,6 +170,9 @@ pub enum Effect {
     /// Sends traffic that can change something on the target.
     SendChange,
     /// Shows a secret to the caller.
+    ///
+    /// The preview needs a detail with the label of the secret, because a person decides by it.
+    /// Put the version of the secret in a body, so that a new value under the same label asks again.
     RevealSecret {
         /// Exact type of value, such as "session cookie". A person sees it when asked.
         kind: &'static str,
@@ -170,24 +181,32 @@ pub enum Effect {
     ChangeControls,
     /// Deletes local data for good.
     DeleteForGood,
+    /// Gives a person's answer to a confirmation or question.
+    AnswerPerson,
 }
 
 impl Effect {
     /// Every effect, with an example value where it carries one.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::ReadProject,
+        Self::AskPerson,
+        Self::StopOwnJob,
         Self::ChangeLocal,
         Self::SendRead,
         Self::SendChange,
         Self::RevealSecret { kind: "secret" },
         Self::ChangeControls,
         Self::DeleteForGood,
+        Self::AnswerPerson,
     ];
 
     /// Stable name used in the activity record.
     pub const fn name(self) -> &'static str {
         match self {
             Self::ReadProject => "read_project",
+            Self::AskPerson => "ask_person",
+            Self::StopOwnJob => "stop_own_job",
+            Self::AnswerPerson => "answer_person",
             Self::ChangeLocal => "change_local",
             Self::SendRead => "send_read",
             Self::SendChange => "send_change",
@@ -215,15 +234,15 @@ impl Effect {
     pub const fn fits(self, class: PermissionClass) -> bool {
         matches!(
             (self, class),
-            (Self::ReadProject, PermissionClass::Read)
-                | (Self::ChangeLocal, PermissionClass::Write)
+            (Self::ReadProject | Self::AskPerson, PermissionClass::Read)
+                | (Self::ChangeLocal | Self::StopOwnJob, PermissionClass::Write)
                 | (Self::SendRead, PermissionClass::Send)
                 | (
                     Self::SendChange,
                     PermissionClass::Send | PermissionClass::Destructive
                 )
                 | (
-                    Self::RevealSecret { .. } | Self::ChangeControls,
+                    Self::RevealSecret { .. } | Self::ChangeControls | Self::AnswerPerson,
                     PermissionClass::Sensitive
                 )
                 | (Self::DeleteForGood, PermissionClass::Destructive)
@@ -232,7 +251,7 @@ impl Effect {
 }
 
 /// One labeled value in a preview.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Detail {
     /// Fixed label from the command.
     pub label: &'static str,
@@ -244,17 +263,63 @@ pub struct Detail {
 ///
 /// SECURITY: a person decides by reading this. The sentence must be written by the command and may
 /// include counts, but never text that a target or agent controls. That text belongs in a detail.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Preview {
     sentence: Cow<'static, str>,
+    origin: Origin,
     details: Vec<Detail>,
+}
+
+/// Where the sentence of a preview comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    /// Text from the source code, with nothing but numbers added.
+    Fixed,
+    /// Text built while running. It is checked for text of others.
+    Built,
+    /// The summary of the command, because the built text was not usable.
+    Replaced,
 }
 
 impl Preview {
     /// Starts a preview with the command's own sentence.
+    ///
+    /// Use fixed text, or [`Preview::with_numbers`]. A sentence that is built in another way is
+    /// checked: when it repeats text of the input or a target, nobody can confirm the action.
     pub fn new(sentence: impl Into<Cow<'static, str>>) -> Self {
+        let sentence = sentence.into();
         Self {
-            sentence: sentence.into(),
+            origin: match sentence {
+                Cow::Borrowed(_) => Origin::Fixed,
+                Cow::Owned(_) => Origin::Built,
+            },
+            sentence,
+            details: Vec::new(),
+        }
+    }
+
+    /// Starts a preview with a fixed sentence in which each `{}` becomes the next number.
+    ///
+    /// ```
+    /// # use rawbyte_commands::Preview;
+    /// let preview = Preview::with_numbers("Send {} requests with {} payloads.", &[20, 4]);
+    /// assert_eq!(preview.sentence(), "Send 20 requests with 4 payloads.");
+    /// ```
+    pub fn with_numbers(sentence: &'static str, numbers: &[u64]) -> Self {
+        let mut text = String::with_capacity(sentence.len());
+        let mut numbers = numbers.iter();
+        for (index, piece) in sentence.split("{}").enumerate() {
+            if index > 0 {
+                match numbers.next() {
+                    Some(number) => text.push_str(&number.to_string()),
+                    None => text.push_str("{}"),
+                }
+            }
+            text.push_str(piece);
+        }
+        Self {
+            sentence: text.into(),
+            origin: Origin::Fixed,
             details: Vec::new(),
         }
     }
@@ -278,13 +343,44 @@ impl Preview {
     pub fn details(&self) -> &[Detail] {
         &self.details
     }
+
+    pub(crate) fn is_built(&self) -> bool {
+        self.origin == Origin::Built
+    }
+
+    /// Whether the command's own sentence was not usable.
+    pub(crate) fn is_replaced(&self) -> bool {
+        self.origin == Origin::Replaced
+    }
+
+    pub(crate) fn replace(&mut self, summary: &'static str) {
+        self.sentence = summary.into();
+        self.origin = Origin::Replaced;
+    }
+}
+
+impl fmt::Debug for Detail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Detail")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Preview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Preview")
+            .field("origin", &self.origin)
+            .field("details", &self.details)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Exactly what a command is about to do. Everything here is covered by an approval.
 ///
 /// It must depend only on the action itself. A clock value, for example, would make every approval
 /// fail, because the action is described again after a person answers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Action {
     /// What it does.
     pub effect: Effect,
@@ -292,7 +388,7 @@ pub struct Action {
     pub targets: Vec<String>,
     /// Identity whose session is used.
     pub identity: Option<IdentityId>,
-    /// Exact bytes it sends or stores, when they are not already part of the input.
+    /// Exact bytes it sends, stores or replaces, when they are not already part of the input.
     pub bodies: Vec<Vec<u8>>,
     /// Risk of this action. The definition's risk applies when it is higher.
     pub risk: Risk,
@@ -300,6 +396,17 @@ pub struct Action {
     pub denial_of_service: bool,
     /// Number of requests it will send.
     pub requests: u32,
+    /// What tells uses of the same command apart, such as the HTTP method. A rule covers only the
+    /// same variant.
+    pub variant: Option<String>,
+    /// What would change, for a change of controls or a deletion.
+    pub differences: Vec<Difference>,
+    /// What a person should notice.
+    pub cautions: Vec<Caution>,
+    /// Testing would be allowed somewhere new, so the answer states that the person may test there.
+    pub states_permission: bool,
+    /// It only reduces what is allowed.
+    pub tightens: bool,
     /// Description for a person.
     pub preview: Preview,
 }
@@ -316,6 +423,11 @@ impl Action {
             risk: Risk::Passive,
             denial_of_service: false,
             requests: u32::from(effect.sends()),
+            variant: None,
+            differences: Vec::new(),
+            cautions: Vec::new(),
+            states_permission: false,
+            tightens: false,
             preview,
         }
     }
@@ -355,11 +467,89 @@ impl Action {
         self
     }
 
+    /// Names the variant of the command, such as the HTTP method.
+    ///
+    /// SECURITY: a command that can change something on a target must set it. Without one, "allow
+    /// all of this kind" covers only the unchanged action.
+    #[must_use]
+    pub fn variant(mut self, variant: impl Into<String>) -> Self {
+        self.variant = Some(variant.into());
+        self
+    }
+
+    /// Adds one value that would change.
+    ///
+    /// SECURITY: take it from the stored state and the state that would be stored, never from a
+    /// description by the caller. Pass the old state on as part of the work, and refuse with
+    /// [`rawbyte_core::ErrorCode::Conflict`] when it is no longer the stored one while writing.
+    #[must_use]
+    pub fn difference(mut self, difference: Difference) -> Self {
+        self.differences.push(difference);
+        self
+    }
+
+    /// Adds something that a person should notice.
+    #[must_use]
+    pub fn caution(mut self, caution: Caution) -> Self {
+        self.cautions.push(caution);
+        self
+    }
+
+    /// Declares that the action only reduces what is allowed, such as a lower limit, a stop or a
+    /// refusal.
+    ///
+    /// SECURITY: a change of controls or an answer that tightens runs even when the activity record
+    /// cannot be written, so never declare it for one that allows anything.
+    #[must_use]
+    pub const fn tightens(mut self, applies: bool) -> Self {
+        self.tightens = applies;
+        self
+    }
+
+    /// Describes a change of scope: every added and removed rule, what a new rule opens, and what
+    /// to be careful about.
+    #[must_use]
+    pub fn scope_change(mut self, before: &ScopeText, after: &ScopeText) -> Self {
+        let change = scope_change(before, after);
+        self.differences.extend(change.differences);
+        self.cautions.extend(change.cautions);
+        self.tightens = change.tightens;
+        self.states_permission = !change.tightens;
+        // The answer belongs to both whole scopes. Another change during the wait asks again, even
+        // when it touches other rules than this one.
+        self.bodies.extend([before.to_bytes(), after.to_bytes()]);
+        self
+    }
+
+    /// Whether it takes something back that was allowed, or refuses. Nothing may hold that up, not
+    /// even a full disk.
+    pub(crate) const fn takes_back(&self) -> bool {
+        self.tightens && matches!(self.effect, Effect::ChangeControls | Effect::AnswerPerson)
+    }
+
     /// Sets the number of requests.
     #[must_use]
     pub const fn requests(mut self, count: u32) -> Self {
         self.requests = count;
         self
+    }
+}
+
+/// SECURITY: bodies, targets and other values can hold secrets, so only their number is printed.
+impl fmt::Debug for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Action")
+            .field("effect", &self.effect)
+            .field("targets", &self.targets.len())
+            .field("identity", &self.identity)
+            .field("bodies", &self.bodies.len())
+            .field("risk", &self.risk)
+            .field("requests", &self.requests)
+            .field("differences", &self.differences)
+            .field("cautions", &self.cautions)
+            .field("tightens", &self.tightens)
+            .field("preview", &self.preview)
+            .finish_non_exhaustive()
     }
 }
 
@@ -503,13 +693,19 @@ mod tests {
         for class in PermissionClass::ALL {
             assert!(Effect::ALL.iter().any(|effect| effect.fits(class)));
         }
-        for effect in Effect::ALL {
-            if effect.fits(PermissionClass::Read) {
-                assert_eq!(effect, Effect::ReadProject);
-            }
-            if effect.fits(PermissionClass::Write) {
-                assert_eq!(effect, Effect::ChangeLocal);
-            }
-        }
+        let of = |class| {
+            Effect::ALL
+                .into_iter()
+                .filter(move |effect| effect.fits(class))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(PermissionClass::Read),
+            [Effect::ReadProject, Effect::AskPerson]
+        );
+        assert_eq!(
+            of(PermissionClass::Write),
+            [Effect::StopOwnJob, Effect::ChangeLocal]
+        );
     }
 }

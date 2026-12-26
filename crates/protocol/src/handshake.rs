@@ -3,7 +3,8 @@
 //! 1. The client sends an [`Opening`]: its version, what it is and a random value.
 //! 2. The engine sends an [`Answer::Challenge`] with its own random value and proof, or refuses.
 //! 3. The client checks that proof, then sends its own [`Proof`].
-//! 4. The engine sends an [`Answer::Welcome`] or refuses.
+//! 4. The engine sends an [`Answer::Welcome`] or refuses. A client that only wants the engine to
+//!    end receives [`Answer::Ending`] in place of a welcome.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -26,6 +27,8 @@ pub enum ClientKind {
     CommandLine,
     /// The server for MCP clients. Not accepted yet.
     Mcp,
+    /// The engine's own program, started to end the engine. It can do nothing else.
+    Ending,
 }
 
 /// How a client proves itself.
@@ -98,6 +101,8 @@ pub enum Answer {
     Challenge(Challenge),
     /// The connection is ready.
     Welcome(Welcome),
+    /// The engine ends now. Nothing more follows.
+    Ending {},
     /// The engine closes the connection.
     Refused(Refused),
 }
@@ -130,6 +135,8 @@ pub enum Refusal {
     NotAllowed,
     /// An app is already connected.
     InUse,
+    /// No app is connected, but work runs that ending would destroy.
+    Working,
     /// The first messages were wrong or too slow.
     Protocol,
     /// The engine is closing.

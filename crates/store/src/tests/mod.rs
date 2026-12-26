@@ -2,6 +2,7 @@
 
 mod capture;
 mod cleanup;
+mod connection;
 mod crash;
 mod folders;
 mod migration;

@@ -1,6 +1,6 @@
 //! What goes into the executor and what comes out.
 
-use std::{sync::Arc, time::Duration};
+use std::{fmt, sync::Arc, time::Duration};
 
 use rawbyte_core::{
     CommandError,
@@ -14,10 +14,13 @@ use crate::{
     activity::ActivitySink,
     approval::{Approvals, Description},
     decision::Situation,
+    events::Events,
     grant::Grants,
     history::History,
     job::Jobs,
     operation::OperationId,
+    question::Questions,
+    rule::Rules,
 };
 
 /// Time limits of the path around a command. The command's own limit is in its definition.
@@ -46,16 +49,50 @@ impl Default for Limits {
 
 /// State that some commands need as well, such as the ones that answer approvals, list jobs or
 /// undo. Clones share it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Shared {
-    /// Open questions.
+    /// Confirmations that wait for a person.
     pub approvals: Arc<Approvals>,
-    /// Plans and permissions for runs.
+    /// Questions of agents to the person.
+    pub questions: Arc<Questions>,
+    /// What a person allowed for all actions of a kind.
+    pub rules: Arc<Rules>,
+    /// Plans for runs.
     pub grants: Arc<Grants>,
     /// Local changes.
     pub history: Arc<History>,
     /// Running and recent calls.
     pub jobs: Arc<Jobs>,
+    /// Tells the interface what to read again.
+    pub events: Events,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        let events = Events::default();
+        Self {
+            approvals: Arc::new(Approvals::with_events(events.clone())),
+            questions: Arc::new(Questions::with_events(events.clone())),
+            rules: Arc::new(Rules::with_events(events.clone())),
+            grants: Arc::default(),
+            history: Arc::default(),
+            jobs: Arc::new(Jobs::with_events(events.clone())),
+            events,
+        }
+    }
+}
+
+impl Shared {
+    /// Says whether an app is connected that can ask the person. Call it with `true` when one
+    /// connects and with `false` when it leaves. An app that is minimized still counts as
+    /// connected.
+    ///
+    /// Without an app every open confirmation counts as refused, answers that nothing used yet end,
+    /// and a call that needs a person fails at once with the advice to open Rawbyte.
+    pub fn set_attended(&self, attended: bool) {
+        self.approvals.set_attended(attended);
+        self.questions.set_attended(attended);
+    }
 }
 
 /// Everything an executor is made of.
@@ -80,12 +117,13 @@ pub enum OnAsk {
     /// Keep the call open until there is an answer.
     #[default]
     Wait,
-    /// Return the approval's identifier. The caller repeats the call with it later.
+    /// Return the approval's identifier. The caller repeats the same call later, with or without
+    /// the identifier, and then gets the result or the refusal.
     Return,
 }
 
 /// One request to run a command.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Call {
     /// Who is calling. The engine sets it and never copies it from the message.
     pub caller: Caller,
@@ -99,6 +137,19 @@ pub struct Call {
     pub approval: Option<ApprovalId>,
     /// What to do when a person has to decide.
     pub on_ask: OnAsk,
+}
+
+impl fmt::Debug for Call {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Call")
+            .field("caller", &self.caller)
+            .field("command", &self.command)
+            .field("input", &self.input.len())
+            .field("operation", &self.operation)
+            .field("approval", &self.approval)
+            .field("on_ask", &self.on_ask)
+            .finish()
+    }
 }
 
 impl Call {

@@ -11,14 +11,18 @@ publish.workspace = true
 [dependencies]
 blake3.workspace = true
 data-encoding.workspace = true
+jiff.workspace = true
 rawbyte-commands.workspace = true
 rawbyte-core = { workspace = true, features = ["schema"] }
 rawbyte-gate.workspace = true
+rawbyte-keychain.workspace = true
 rawbyte-protocol = { workspace = true, features = ["schema"] }
 rawbyte-query.workspace = true
 rawbyte-secrets.workspace = true
 rawbyte-store.workspace = true
 rawbyte-transform.workspace = true
+regex-automata.workspace = true
+regex-syntax.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -28,6 +32,8 @@ tokio-util = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 rawbyte-commands = { workspace = true, features = ["contract"] }
+proptest.workspace = true
+regex.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process"] }
 

@@ -17,6 +17,8 @@ mod connection;
 mod launch;
 mod supervisor;
 
-pub use connection::{ConnectError, Connection, Identity};
+pub use connection::{AskingSender, ConnectError, Connection, Identity};
 pub use launch::{Launch, LaunchError};
-pub use supervisor::{Engine, MAX_RESTARTS, Notice, RESTART_WINDOW, Request, State};
+pub use supervisor::{
+    Asked, Engine, MAX_RESTARTS, Notice, RESTART_WINDOW, Request, State, Unfinished,
+};

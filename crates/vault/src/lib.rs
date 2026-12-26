@@ -296,4 +296,8 @@ impl Keychain for Vault {
             Err(KeychainError::Missing)
         }
     }
+
+    fn names(&self) -> Result<Vec<EntryName>, KeychainError> {
+        Ok(self.with_entries(|_, entries| Ok(entries.names()))?)
+    }
 }

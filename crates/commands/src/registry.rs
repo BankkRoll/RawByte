@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rawbyte_core::{CommandError, ErrorCode, PermissionClass, Risk};
+use rawbyte_core::{Actor, CommandError, ErrorCode, PermissionClass, Risk};
 use serde::Deserialize as _;
 use serde_json::Value;
 use thiserror::Error;
@@ -83,7 +83,12 @@ impl Registered {
         if input.len() > self.definition.max_input {
             return Err(too_large(self.definition.max_input));
         }
-        let value = serde_json::from_slice(input).map_err(|error| invalid(&error))?;
+        let value: Value = serde_json::from_slice(input).map_err(|error| invalid(&error))?;
+        // Serde also builds a struct from a list. An empty one would pass for an input whose
+        // fields are all optional.
+        if !value.is_object() {
+            return Err(invalid(&"expected an object"));
+        }
         Arc::clone(&self.command).decode(value)
     }
 }
@@ -166,8 +171,17 @@ impl Registry {
     }
 }
 
+/// SECURITY: agents and MCP clients only get what is meant to be a tool. A policy that grants too
+/// much must not open the rest.
 pub(crate) fn may_see(definition: &Definition, caller: &Caller, policy: &dyn Policy) -> bool {
-    caller.is_person() || (!definition.person_only && policy.may_use(caller, definition))
+    let needs_tool = matches!(
+        caller.actor(),
+        Actor::Agent { .. } | Actor::McpClient { .. }
+    );
+    caller.is_person()
+        || (!definition.person_only
+            && (definition.tool.is_some() || !needs_tool)
+            && policy.may_use(caller, definition))
 }
 
 pub(crate) fn unknown_command() -> CommandError {
@@ -185,7 +199,7 @@ pub(crate) fn too_large(limit: usize) -> CommandError {
     )
 }
 
-fn invalid(error: &serde_json::Error) -> CommandError {
+fn invalid(error: &dyn std::fmt::Display) -> CommandError {
     CommandError::before_send(
         ErrorCode::InvalidInput,
         format!("The input does not match the command: {error}"),

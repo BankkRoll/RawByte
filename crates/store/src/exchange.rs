@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::{
     bodies::{BodyHash, BodyRef, StoredBody},
+    connection::ConnectionDetails,
     derive::{RequestFields, ResponseFields, request_fields, response_fields},
     error::{Result, StoreError},
     message::{Completeness, Head, Message, StoredMessage},
@@ -50,6 +51,8 @@ pub struct Context {
     pub run: Option<RunId>,
     /// Whether the target was in scope.
     pub in_scope: Option<bool>,
+    /// Exchange whose response redirected here. It may have been removed since.
+    pub redirected_from: Option<ExchangeId>,
 }
 
 /// An exchange to be stored.
@@ -61,6 +64,9 @@ pub struct NewExchange {
     pub duration: Option<Duration>,
     /// What the engine knows about it.
     pub context: Context,
+    /// How it was carried, when that is known. See
+    /// [`Project::set_connection`](crate::Project::set_connection).
+    pub connection: Option<ConnectionDetails>,
     /// The request.
     pub request: StoredMessage,
     /// The response, when it is already known. See
@@ -251,9 +257,9 @@ fn body_wire_size(message: &StoredMessage) -> i64 {
     to_i64(message.wire_size.saturating_sub(head))
 }
 
-/// The form of a path that sorts as the query language defines.
-fn path_key(path: &str) -> String {
-    String::from_utf8_lossy(&rawbyte_query::matching::fold(path.as_bytes())).into_owned()
+/// The form of a text that sorts and compares as the query language defines.
+fn key(text: &str) -> String {
+    String::from_utf8_lossy(&rawbyte_query::matching::fold(text.as_bytes())).into_owned()
 }
 
 /// Adds an exchange and queues it for indexing. Returns its position.
@@ -265,6 +271,11 @@ pub(crate) fn insert(
 ) -> Result<i64> {
     let context = &exchange.context;
     context.check()?;
+    let connection = exchange
+        .connection
+        .as_ref()
+        .map(ConnectionDetails::stored)
+        .transpose()?;
     let now = Timestamp::now().as_millis();
     let request = request_fields(Head::new(&exchange.request.head));
     transaction
@@ -272,9 +283,10 @@ pub(crate) fn insert(
             "INSERT INTO exchanges (
                 id, created, changed, actor, started, duration_ms, scheme, host, port, protocol,
                 tls, ip, process, device, source, identity, role, tenant, run, in_scope,
-                method, path, query, request_type, request_size, auth, grpc_method, path_key
+                method, path, query, request_type, request_size, auth, grpc_method, path_key,
+                redirected_from, connection, host_key, method_key
              ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)",
         )?
         .execute(params![
             id.to_string(),
@@ -303,7 +315,11 @@ pub(crate) fn insert(
             body_wire_size(&exchange.request),
             request.has_credentials,
             request.grpc_method,
-            path_key(&request.path),
+            key(&request.path),
+            context.redirected_from.map(|id| id.to_string()),
+            connection,
+            context.host.as_deref().map(key),
+            key(&request.method),
         ])?;
     let seq = transaction.last_insert_rowid();
     insert_message(
@@ -358,14 +374,15 @@ fn add_response(
     transaction
         .prepare_cached(
             "UPDATE exchanges SET status = ?2, response_type = ?3, response_size = ?4,
-                redirect = ?5 WHERE seq = ?1",
+                redirect = ?5, response_type_key = ?6 WHERE seq = ?1",
         )?
         .execute(params![
             seq,
             fields.status,
             fields.content_type,
             body_wire_size(response),
-            fields.redirect
+            fields.redirect,
+            fields.content_type.as_deref().map(key),
         ])?;
     Ok(())
 }
@@ -484,13 +501,14 @@ pub(crate) const COLUMNS: &str = "e.seq, e.id, e.created, e.changed, e.actor, e.
     e.duration_ms, e.scheme, e.host, e.port, e.protocol, e.tls, e.ip, e.process, e.device, \
     e.source, e.identity, e.role, e.tenant, e.run, e.in_scope, e.color, e.method, e.path, \
     e.query, e.request_type, e.request_size, e.auth, e.grpc_method, e.status, e.response_type, \
-    e.response_size, e.redirect, e.title";
+    e.response_size, e.redirect, e.title, e.redirected_from";
 
 pub(crate) fn from_row(row: &Row<'_>) -> Result<(i64, Exchange)> {
     let damaged = |what: &str| StoreError::Damaged(format!("{what} of an exchange cannot be read"));
     let id: String = row.get(1)?;
     let ip: Option<String> = row.get(12)?;
     let run: Option<String> = row.get(19)?;
+    let redirected_from: Option<String> = row.get(34)?;
     let exchange = Exchange {
         id: id.parse().map_err(|_| damaged("the identifier"))?,
         number: to_u64(row.get(0)?),
@@ -520,6 +538,9 @@ pub(crate) fn from_row(row: &Row<'_>) -> Result<(i64, Exchange)> {
                 .map(|run| run.parse().map_err(|_| damaged("the run")))
                 .transpose()?,
             in_scope: row.get(20)?,
+            redirected_from: redirected_from
+                .map(|id| id.parse().map_err(|_| damaged("the redirect")))
+                .transpose()?,
         },
         color: row.get(21)?,
         method: row.get(22)?,
@@ -592,9 +613,18 @@ pub(crate) fn check_derived(connection: &Connection, seq: i64) -> Result<Option<
     let Some(request) = load_message(connection, seq, Side::Request)? else {
         return Ok(Some("has no request"));
     };
-    let has_right_key = connection
-        .prepare_cached("SELECT 1 FROM exchanges WHERE seq = ?1 AND path_key = ?2")?
-        .exists(params![seq, path_key(&exchange.path)])?;
+    let has_right_keys = connection
+        .prepare_cached(
+            "SELECT 1 FROM exchanges WHERE seq = ?1 AND path_key = ?2 AND method_key = ?3
+                AND host_key IS ?4 AND response_type_key IS ?5",
+        )?
+        .exists(params![
+            seq,
+            key(&exchange.path),
+            key(&exchange.method),
+            exchange.context.host.as_deref().map(key),
+            exchange.response_type.as_deref().map(key),
+        ])?;
     let response = load_message(connection, seq, Side::Response)?;
     let body_size = |message: &Message| {
         let head = u64::try_from(message.head.len()).unwrap_or(u64::MAX);
@@ -619,6 +649,6 @@ pub(crate) fn check_derived(connection: &Connection, seq: i64) -> Result<Option<
     let is_same = request_fields(request.parsed()) == stored_request
         && answered == stored_response
         && sizes == stored_sizes
-        && has_right_key;
+        && has_right_keys;
     Ok((!is_same).then_some("has parsed fields that differ from its exact bytes"))
 }

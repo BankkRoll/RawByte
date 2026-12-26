@@ -3,24 +3,32 @@
 use std::{sync::Arc, time::Duration};
 
 use rawbyte_commands::{
-    Call, Caller, Command, Context, Definition, Executor, Limits, Outcome, Parts, Policy, Response,
+    Action, Call, Caller, Command, Context, Definition, Effect, Executor, Limits, OnAsk, Outcome,
+    Parts, Policy, Preview, Response,
+    approval::{Answer, Choice},
     contract::{Case, Fixture, verify},
 };
 use rawbyte_core::{
     Actor, AgentMode, CommandError, ErrorCode, PermissionClass, Risk, Timestamp,
     id::{ApprovalId, ExchangeId, ProjectId, RunId},
 };
+use rawbyte_keychain::{EntryName, Keychain as _, MemoryKeychain};
+use rawbyte_secrets::{AccessLog, AccessReason, Label, Secret};
 use rawbyte_store::{NewExchange, Project};
 use serde_json::{Value, json};
 use tokio::{runtime::Handle, task::block_in_place};
 
-use super::{catalog, prelude::NoInput};
+mod data;
+mod inspect;
+
+use super::{Place, catalog, catalog_of, prelude::NoInput};
 use crate::{
     controls::Controls,
     engine::{Engine, Folders},
     log::Log,
     policy::KnownSecrets,
     record::{ActivityFiles, OpenProject},
+    testing::Folder,
 };
 
 const PASSWORD: &str = "a-password-that-only-the-target-knows";
@@ -30,7 +38,30 @@ pub(crate) struct World {
     pub(crate) engine: Arc<Engine>,
     pub(crate) project: ProjectId,
     pub(crate) exchange: ExchangeId,
-    _folder: tempfile::TempDir,
+    keychain: Arc<MemoryKeychain>,
+    // The last field: the folder goes after everything that holds a file in it.
+    _folder: Folder,
+}
+
+impl Drop for World {
+    /// Closes every file, because a command of the test can hold the engine for longer than this.
+    fn drop(&mut self) {
+        let engine = &self.engine;
+        engine.shared.approvals.close_all();
+        wait(async {
+            // A test may have closed them already.
+            if let Some(open) = engine.current() {
+                let _ = open.storage.close().await;
+            }
+            let _ = engine.installation.storage.close().await;
+        });
+    }
+}
+
+struct Quiet;
+
+impl AccessLog for Quiet {
+    fn record(&self, _: &Label, _: AccessReason) {}
 }
 
 fn add(project: &mut Project, request: &[u8], response: &[u8]) -> ExchangeId {
@@ -47,6 +78,7 @@ fn add(project: &mut Project, request: &[u8], response: &[u8]) -> ExchangeId {
             port: Some(443),
             ..Default::default()
         },
+        connection: None,
         request: sent.finish(true).unwrap(),
         response: Some(received.finish(true).unwrap()),
     };
@@ -54,9 +86,8 @@ fn add(project: &mut Project, request: &[u8], response: &[u8]) -> ExchangeId {
 }
 
 impl World {
-    /// `accepts_any_project` lets the contract checks use a project identity of their own.
-    pub(crate) async fn new(accepts_any_project: bool) -> Self {
-        let folder = tempfile::tempdir().unwrap();
+    pub(crate) async fn new() -> Self {
+        let folder = Folder::new();
         let folders = Folders {
             data: folder.path().join("data"),
             projects: folder.path().join("projects"),
@@ -64,6 +95,7 @@ impl World {
         for path in [
             &folders.heads(),
             &folders.settings(),
+            &folders.allowed(),
             &folders.installation(),
             &folders.projects,
         ] {
@@ -84,8 +116,21 @@ impl World {
         .await
         .unwrap();
         let controls = Arc::new(Controls::start(&folders.data).unwrap());
-        let mut engine = Engine::new(folders.clone(), controls, Arc::new(installation), log);
-        engine.accepts_any_project = accepts_any_project;
+        let keychain = Arc::new(MemoryKeychain::new());
+        for name in ["authority-key", "openai"] {
+            let secret = Secret::new(Label::new("test", "value").unwrap(), b"x".to_vec());
+            keychain
+                .set(&EntryName::new(name).unwrap(), &secret, &Quiet)
+                .unwrap();
+        }
+        let engine = Engine::new(
+            folders.clone(),
+            controls,
+            Arc::new(installation),
+            log,
+            Arc::<MemoryKeychain>::clone(&keychain),
+        );
+        engine.shared.set_attended(true);
         let engine = Arc::new(engine);
 
         let mut project = Project::create(&folders.projects, "First").unwrap();
@@ -106,6 +151,7 @@ impl World {
             engine,
             project: id,
             exchange,
+            keychain,
             _folder: folder,
         }
     }
@@ -140,14 +186,35 @@ impl World {
     }
 }
 
+/// Runs a command, and answers yes when the person has to confirm it.
 pub(crate) async fn call(
     executor: &Executor,
     caller: Caller,
     command: &str,
     input: Value,
 ) -> Result<Value, CommandError> {
-    let call = Call::new(caller, command, input.to_string());
-    match executor.call(call).await? {
+    let (project, approvals) = (caller.project(), &executor.shared().approvals);
+    let mut changes = executor.shared().events.subscribe();
+    let result = executor.call(Call::new(caller, command, input.to_string()));
+    let confirming = async {
+        loop {
+            for request in approvals.open(project) {
+                if request.actor.is_person() {
+                    let Ok(asked) = approvals.question(request.id, Choice::Once) else {
+                        continue;
+                    };
+                    let answer = Answer::new(Choice::Once).to(asked.fingerprint);
+                    let _ = approvals.answer(&Actor::User, request.id, answer);
+                }
+            }
+            let _ = changes.recv().await;
+        }
+    };
+    let response = tokio::select! {
+        response = result => response,
+        () = confirming => unreachable!(),
+    };
+    match response? {
         Response::Done(reply) => Ok(serde_json::to_value(&*reply).unwrap()),
         Response::Waiting(id) => panic!("a question was returned: {id}"),
     }
@@ -190,11 +257,13 @@ fn state_of(engine: &Arc<Engine>) -> Value {
         .as_ref()
         .map(|open| serde_json::to_value(engine.settings.load(open.id()).unwrap()).unwrap());
     json!({
+        "rules": open.as_ref().map(|open| engine.shared.rules.list(open.id()).len()),
         "questions": open.as_ref().map(|open| engine.shared.approvals.open(open.id()).len()),
         "stopped": engine.controls.is_stopped(),
         "quit": engine.quit.is_cancelled(),
         "open": open.map(|open| open.name()),
         "projects": list(false),
+        "secrets": engine.keychain.names().unwrap().len(),
         "deleted": list(true),
         "marks": marks,
         "settings": settings,
@@ -216,9 +285,18 @@ impl Policy for Asking {
     fn in_scope(&self, _: ProjectId, _: &str) -> bool {
         true
     }
+
+    fn place(&self, target: &str) -> Option<rawbyte_commands::rule::Place> {
+        Controls::place(target)
+    }
+
+    fn reach(&self, _: &str) -> Option<String> {
+        None
+    }
 }
 
-struct Ask;
+/// An agent's action, on the project or on a target.
+struct Ask(Effect);
 
 impl Command for Ask {
     type Input = NoInput;
@@ -226,20 +304,24 @@ impl Command for Ask {
     type Output = crate::commands::tests::Nothing;
 
     fn definition(&self) -> Definition {
-        Definition::new("test.ask", "Ask.", PermissionClass::Write, Risk::Passive)
+        let (class, risk) = if self.0.sends() {
+            (PermissionClass::Send, Risk::Low)
+        } else {
+            (PermissionClass::Write, Risk::Passive)
+        };
+        Definition::new("test.ask", "Ask.", class, risk)
             .cannot_undo("Test.")
+            .tool("test_ask")
     }
 
-    async fn prepare(
-        &self,
-        _: &NoInput,
-        _: &Caller,
-    ) -> Result<(rawbyte_commands::Action, ()), CommandError> {
+    async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, ()), CommandError> {
+        let action = Action::new(self.0, Preview::new("Do something."));
         Ok((
-            rawbyte_commands::Action::new(
-                rawbyte_commands::Effect::ChangeLocal,
-                rawbyte_commands::Preview::new("Do something."),
-            ),
+            if self.0.sends() {
+                action.target("https://app.example/a").requests(1)
+            } else {
+                action
+            },
             (),
         ))
     }
@@ -253,9 +335,13 @@ impl Command for Ask {
 struct Nothing {}
 
 /// Starts an agent's action that waits for a person. The returned executor keeps it alive.
-fn ask(engine: &Arc<Engine>, project: ProjectId) -> (Executor, RunId, ApprovalId) {
+pub(crate) fn ask(
+    engine: &Arc<Engine>,
+    project: ProjectId,
+    effect: Effect,
+) -> (Executor, RunId, ApprovalId) {
     let mut registry = rawbyte_commands::Registry::new();
-    registry.register(Ask).unwrap();
+    registry.register(Ask(effect)).unwrap();
     let executor = Executor::new(Parts {
         registry,
         shared: engine.shared.clone(),
@@ -283,18 +369,252 @@ fn ask(engine: &Arc<Engine>, project: ProjectId) -> (Executor, RunId, ApprovalId
     (executor, job.id(), approval)
 }
 
+/// Waits for a question in a project.
+async fn question_in(engine: &Engine, project: ProjectId) -> ApprovalId {
+    let asked = async {
+        loop {
+            if let Some(request) = engine.shared.approvals.open(project).pop() {
+                return request.id;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), asked)
+        .await
+        .expect("nothing was asked")
+}
+
+/// A rule for the built-in agent that outlasts its run.
+fn allow_for_an_hour(engine: &Engine, project: ProjectId) -> ApprovalId {
+    let rule = ApprovalId::new();
+    let kept = json!({
+        "id": rule, "holder": { "kind": "agent" }, "command": "http.send",
+        "places": ["https://app.example:443"], "variant": null, "identity": null,
+        "max_risk": "low", "most_requests": 1, "limit": 10, "used": 0,
+        "created": Timestamp::now(),
+        "until": Timestamp::now().saturating_add(Duration::from_hours(1)),
+    });
+    let kept = vec![serde_json::from_value(kept).unwrap()];
+    assert_eq!(engine.shared.rules.restore(project, kept), 1);
+    rule
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_person_allowed_is_kept_until_they_end_it() {
+    let world = World::new().await;
+    let (engine, executor) = (&world.engine, world.executor());
+    let relay = tokio::spawn(Arc::clone(engine).relay());
+    let id = json!({ "id": world.project });
+    let reopen = || async {
+        for command in ["project.close", "project.open"] {
+            call(&executor, world.library(), command, id.clone())
+                .await
+                .unwrap();
+        }
+        engine.shared.rules.list(world.project)
+    };
+    let rule = allow_for_an_hour(engine, world.project);
+    assert_eq!(reopen().await[0].id, rule);
+
+    let file = engine
+        .folders
+        .allowed()
+        .join(format!("{}.json", world.project));
+    assert!(file.exists());
+    let end = json!({ "rule": rule });
+    call(&executor, world.person(), "rule.end_allowed", end)
+        .await
+        .unwrap();
+    // It is gone from the disk too, so a crash cannot bring it back.
+    for _ in 0..500 {
+        if !file.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!file.exists());
+    assert_eq!(reopen().await, []);
+
+    // The rule was ended, but the new list cannot be written: the old one must not come back.
+    std::fs::write(&file, "old").unwrap();
+    let blocked = file.with_extension("json.new");
+    std::fs::create_dir(&blocked).unwrap();
+    allow_for_an_hour(engine, world.project);
+    call(&executor, world.library(), "project.close", id.clone())
+        .await
+        .unwrap();
+    assert!(!file.exists());
+    std::fs::remove_dir(&blocked).unwrap();
+    call(&executor, world.library(), "project.open", id.clone())
+        .await
+        .unwrap();
+
+    for damaged in ["{", "[1]", r#"[{"id":"apr_x"}]"#] {
+        call(&executor, world.library(), "project.close", id.clone())
+            .await
+            .unwrap();
+        std::fs::write(&file, damaged).unwrap();
+        call(&executor, world.library(), "project.open", id.clone())
+            .await
+            .unwrap();
+        assert_eq!(engine.shared.rules.list(world.project), []);
+    }
+    relay.abort();
+}
+
+/// Each of the three answers has words of its own, and the answer counts for those words only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_offers_all_of_a_kind_for_a_run_and_until_a_date() {
+    let world = World::new().await;
+    let (engine, executor) = (&world.engine, world.executor());
+    let use_it = |command: &'static str, input| call(&executor, world.person(), command, input);
+    let hours = |hours| Timestamp::now().saturating_add(Duration::from_hours(hours));
+    let choices = [
+        json!("once"),
+        json!("this_run"),
+        json!({ "project_until": hours(24) }),
+    ];
+    for (choice, rules) in choices.iter().zip([0, 1, 1]) {
+        let (_asking, _, id) = block_in_place(|| ask(engine, world.project, Effect::SendRead));
+        let read =
+            |choice: &Value| use_it("approval.question", json!({ "id": id, "choice": choice }));
+        let question = read(choice).await.unwrap()["data"].take();
+        assert_eq!(question["rule"].is_string(), rules == 1);
+        let given = &question["fingerprint"];
+        for other in choices.iter().filter(|other| *other != choice) {
+            let words = read(other).await.unwrap()["data"].take();
+            assert_ne!(words["rule"], question["rule"]);
+            let swapped = json!({ "id": id, "choice": other, "fingerprint": given });
+            let error = use_it("approval.answer", swapped).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::Conflict);
+        }
+        let too_late = json!({ "project_until": hours(24 * 31) });
+        let error = read(&too_late).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+
+        let before = engine.shared.rules.list(world.project).len();
+        let answer = json!({ "id": id, "choice": choice, "fingerprint": given });
+        use_it("approval.answer", answer).await.unwrap();
+        for _ in 0..500 {
+            if engine.shared.rules.list(world.project).len() == before + rules {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let now = engine.shared.rules.list(world.project).len();
+        assert_eq!(now, before + rules, "{choice}");
+    }
+    let ended = use_it("rule.end_all_allowed", json!({})).await.unwrap();
+    assert_eq!(ended["data"]["ended"], 2);
+    assert_eq!(engine.shared.rules.list(world.project), []);
+}
+
+/// A yes that nothing has used yet must not let anything through after a stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_takes_back_an_unused_yes() {
+    let world = World::new().await;
+    let (engine, person) = (&world.engine, world.executor());
+    for is_stopped in [false, true] {
+        let effect = Effect::ChangeLocal;
+        let (agents, _, other) = block_in_place(|| ask(engine, ProjectId::new(), effect));
+        engine.shared.approvals.close(other);
+        let agent = Caller::new(Actor::Agent { run: RunId::new() }, world.project);
+        let mut action = Call::new(agent, "test.ask", "{}");
+        action.on_ask = OnAsk::Return;
+        let Response::Waiting(id) = agents.call(action.clone()).await.unwrap() else {
+            panic!("nothing was asked");
+        };
+        let asked = engine.shared.approvals.question(id, Choice::Once).unwrap();
+        let yes = Answer::new(Choice::Once).to(asked.fingerprint);
+        engine
+            .shared
+            .approvals
+            .answer(&Actor::User, id, yes)
+            .unwrap();
+        if is_stopped {
+            call(&person, world.library(), "traffic.stop", json!({}))
+                .await
+                .unwrap();
+        }
+        action.approval = Some(id);
+        let result = agents.call(action).await;
+        if is_stopped {
+            assert_eq!(result.unwrap_err().code, ErrorCode::ApprovalInvalid);
+        } else {
+            assert!(matches!(result, Ok(Response::Done(_))), "{result:?}");
+        }
+    }
+}
+
+/// The only way to an answer is closed to everybody but the person.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_else_can_answer_or_read_a_question() {
+    let world = World::new().await;
+    let (engine, executor) = (&world.engine, world.executor());
+    let (_asking, _, id) = block_in_place(|| ask(engine, world.project, Effect::ChangeLocal));
+    let asked = engine.shared.approvals.question(id, Choice::Once).unwrap();
+    let fingerprint = data_encoding::HEXLOWER.encode(&asked.fingerprint.to_bytes());
+    let answer = json!({ "id": id, "choice": "once", "fingerprint": fingerprint });
+    for actor in [
+        Actor::Agent { run: RunId::new() },
+        Actor::Script { name: "x".into() },
+        Actor::Pack { name: "x".into() },
+        Actor::McpClient {
+            client: rawbyte_core::id::ClientId::new(),
+        },
+    ] {
+        let caller = Caller::new(actor.clone(), world.project);
+        for (command, input) in [
+            ("approval.question", json!({ "id": id, "choice": "once" })),
+            ("approval.answer", answer.clone()),
+            ("rule.end_all_allowed", json!({})),
+        ] {
+            let error = call(&executor, caller.clone(), command, input).await;
+            assert_eq!(error.unwrap_err().code, ErrorCode::UnknownCommand);
+        }
+        let given = Answer::new(Choice::Once).to(asked.fingerprint);
+        engine
+            .shared
+            .approvals
+            .answer(&actor, id, given)
+            .unwrap_err();
+    }
+    assert_eq!(engine.shared.approvals.open(world.project).len(), 1);
+    // A question of another project is out of reach from this one.
+    let (_asking, _, hidden) =
+        block_in_place(|| ask(engine, ProjectId::new(), Effect::ChangeLocal));
+    for command in ["approval.question", "approval.answer"] {
+        let input = if command == "approval.answer" {
+            json!({ "id": hidden, "choice": "deny" })
+        } else {
+            json!({ "id": hidden, "choice": "once" })
+        };
+        let error = call(&executor, world.person(), command, input).await;
+        assert_eq!(error.unwrap_err().code, ErrorCode::ApprovalInvalid);
+    }
+    call(&executor, world.person(), "approval.answer", answer)
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn every_command_keeps_its_contract() {
-    let result = verify(|| wait(fixture())).await;
-    if let Err(violations) = result {
-        let list: Vec<_> = violations.iter().map(ToString::to_string).collect();
-        panic!("{}", list.join("\n"));
+    let places: [fn(Place) -> bool; 2] = [
+        |place| place == Place::Installation,
+        |place| place != Place::Installation,
+    ];
+    for is_here in places {
+        let result = verify(|| wait(fixture(is_here))).await;
+        if let Err(violations) = result {
+            let list: Vec<_> = violations.iter().map(ToString::to_string).collect();
+            panic!("{}", list.join("\n"));
+        }
     }
 }
 
 #[expect(clippy::too_many_lines, reason = "one line per command")]
-async fn fixture() -> Fixture {
-    let world = Arc::new(World::new(true).await);
+async fn fixture(is_here: fn(Place) -> bool) -> Fixture {
+    let world = Arc::new(World::new().await);
     let engine = Arc::clone(&world.engine);
     let (first, exchange) = (world.project, world.exchange);
     let make = |name: &str| {
@@ -327,7 +647,7 @@ async fn fixture() -> Fixture {
         }
     };
     let case = |command, input| Case::new(command, input, observe.clone());
-    let (asking, job, question) = ask(&engine, first);
+    let (asking, job, question) = ask(&engine, first, Effect::ChangeLocal);
     let soon = {
         let observe = observe.clone();
         move || {
@@ -337,13 +657,13 @@ async fn fixture() -> Fixture {
             observe()
         }
     };
+    let rule = allow_for_an_hour(&engine, first);
+    let asked = engine.shared.approvals.question(question, Choice::Once);
+    let fingerprint = data_encoding::HEXLOWER.encode(&asked.unwrap().fingerprint.to_bytes());
     let first_only = json!({ "id": first });
     let content = json!({ "text": "aGVsbG8=" });
-    let cases = vec![
-        case("engine.status", json!({})),
+    let about_projects = vec![
         case("engine.quit", json!({})),
-        case("traffic.stop", json!({})),
-        case("traffic.resume", json!({})).after("traffic.stop", json!({})),
         case("project.list", json!({})),
         case("project.create", json!({ "name": "New" })),
         case("project.open", json!({ "id": other })).after("project.close", first_only.clone()),
@@ -358,6 +678,13 @@ async fn fixture() -> Fixture {
             "project.delete_forever",
             json!({ "id": deleted, "name": "Deleted" }),
         ),
+        case("data.find", json!({})),
+        case("data.remove", json!({ "kinds": ["secrets", "projects"] })),
+    ];
+    let about_one = vec![
+        case("engine.status", json!({})),
+        case("traffic.stop", json!({})),
+        case("traffic.resume", json!({})).after("traffic.stop", json!({})),
         case("project.status", json!({})),
         case("scope.show", json!({})),
         case("scope.set", json!({ "include": ["app.example"] })),
@@ -366,7 +693,27 @@ async fn fixture() -> Fixture {
             json!({ "per_second": 1, "at_once": 1, "connections": 1 }),
         ),
         case("scope.explain", json!({ "url": "https://app.example/" })),
-        case("traffic.search", json!({ "query": "path~login" })),
+        case(
+            "traffic.search",
+            json!({
+                "query": "path~login",
+                "sort": { "field": "host" },
+                "skip": 0,
+                "count": true,
+            }),
+        ),
+        case("traffic.details", json!({ "id": exchange })),
+        case(
+            "traffic.headers",
+            json!({
+                "exchanges": [exchange],
+                "columns": [{ "side": "request", "name": "host" }],
+            }),
+        ),
+        case(
+            "traffic.find",
+            json!({ "id": exchange, "side": "request", "pattern": "login" }),
+        ),
         case(
             "traffic.get",
             json!({ "id": exchange, "body": { "side": "response" } }),
@@ -387,9 +734,17 @@ async fn fixture() -> Fixture {
         case("approval.list", json!({})),
         Case::new(
             "approval.answer",
-            json!({ "id": question, "choice": "once" }),
+            json!({ "id": question, "choice": "once", "fingerprint": fingerprint }),
             soon.clone(),
         ),
+        case(
+            "approval.question",
+            json!({ "id": question, "choice": "this_run" }),
+        ),
+        case("approval.wait", json!({ "approval": question })),
+        case("rule.list_allowed", json!({})),
+        case("rule.end_allowed", json!({ "rule": rule })),
+        case("rule.end_all_allowed", json!({})),
         case("job.list", json!({})),
         Case::new("job.cancel", json!({ "id": job }), soon),
         case("history.undo", json!({})).after(
@@ -411,16 +766,25 @@ async fn fixture() -> Fixture {
         ),
         case("transform.suggest", json!({ "input": content })),
     ];
+    // The installation is where a call without a project runs.
+    let (project, cases) = if is_here(Place::Installation) {
+        // Data is only removed when no other work runs.
+        engine.shared.approvals.close_all();
+        (engine.installation.id(), about_projects)
+    } else {
+        (first, about_one)
+    };
     Fixture {
-        registry: catalog(&engine).unwrap().registry,
+        registry: catalog_of(&engine, is_here).unwrap().registry,
         shared: engine.shared.clone(),
+        project,
         cases,
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scope_is_enforced_saved_and_never_taken_from_the_project() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let (engine, executor) = (&world.engine, world.executor());
     let project = world.project;
     assert!(!engine.controls.in_scope(project, "https://app.example/"));
@@ -490,7 +854,7 @@ async fn a_scope_is_enforced_saved_and_never_taken_from_the_project() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scope_that_cannot_be_saved_is_not_used() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     // A folder in place of the file makes every write fail.
     let settings = world.engine.folders.settings();
@@ -510,7 +874,7 @@ async fn a_scope_that_cannot_be_saved_is_not_used() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_works_without_a_record_and_only_a_person_resumes() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     let scope = json!({ "include": ["127.0.0.1"] });
     call(&executor, world.person(), "scope.set", scope)
@@ -536,7 +900,7 @@ async fn stop_works_without_a_record_and_only_a_person_resumes() {
     assert_eq!(error.code, ErrorCode::Internal, "resuming needs a record");
     assert!(world.engine.controls.is_stopped());
     let agent = Actor::Agent { run: RunId::new() };
-    assert!(world.engine.controls.resume(&agent).is_err());
+    assert!(world.engine.controls.resume(&agent, 1).is_err());
     call(&executor, world.person(), "traffic.resume", json!({}))
         .await
         .unwrap();
@@ -545,7 +909,7 @@ async fn stop_works_without_a_record_and_only_a_person_resumes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn callers_other_than_the_person_get_nothing() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     for actor in [
         Actor::Agent { run: RunId::new() },
@@ -567,7 +931,7 @@ async fn callers_other_than_the_person_get_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shortened_or_changed_record_is_noticed() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let (engine, executor) = (&world.engine, world.executor());
     let copy = |from: &std::path::Path, to: &std::path::Path| {
         std::fs::create_dir_all(to).unwrap();
@@ -632,7 +996,7 @@ async fn a_shortened_or_changed_record_is_noticed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_never_overwrites_a_later_change() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     let mark = |change: Value| {
         let mut input = json!({ "exchanges": [world.exchange] });
@@ -665,7 +1029,7 @@ async fn undo_never_overwrites_a_later_change() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_mark_changes_no_exchange() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     // The first tag is stored, the second one is too long.
     let input = json!({
@@ -694,7 +1058,7 @@ async fn a_failed_mark_changes_no_exchange() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bodies_are_read_in_parts() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     let part = |offset: u64, length: u64, decoded: bool| {
         let body = json!({
@@ -734,7 +1098,7 @@ async fn bodies_are_read_in_parts() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_activity_is_read_back_page_by_page() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     for _ in 0..7 {
         call(&executor, world.person(), "project.status", json!({}))
@@ -767,11 +1131,41 @@ async fn the_activity_is_read_back_page_by_page() {
         .await
         .unwrap();
     assert_eq!(page["data"]["entries"].as_array().unwrap().len(), 2);
+
+    let wider = json!({ "include": ["b.example"] }).to_string();
+    let job = executor
+        .start(Call::new(world.person(), "scope.set", wider))
+        .unwrap();
+    let approvals = &world.engine.shared.approvals;
+    let id = question_in(&world.engine, world.project).await;
+    let no = Answer::new(Choice::Deny).message("Later.");
+    approvals.answer(&Actor::User, id, no).unwrap();
+    job.result().await.unwrap_err();
+    let page = call(
+        &executor,
+        world.person(),
+        "activity.search",
+        json!({ "asked": true }),
+    )
+    .await
+    .unwrap();
+    let entries = page["data"]["entries"].as_array().unwrap();
+    let shown: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry["command"].as_str().unwrap(), &entry["answered"]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("scope.set", &json!("declined")),
+            ("scope.set", &json!("allowed_once"))
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_project_is_listed_and_a_twin_is_refused() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let (engine, executor) = (&world.engine, world.executor());
     let folder = engine.folders.projects.join("broken");
     std::fs::create_dir(&folder).unwrap();
@@ -815,7 +1209,7 @@ async fn an_unusable_project_is_listed_and_a_twin_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_that_disappears_while_open_does_not_block_the_engine() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let (engine, executor) = (&world.engine, world.executor());
     let folder = engine.find(world.project, false).unwrap().0;
     // Windows keeps open files, other systems remove them.

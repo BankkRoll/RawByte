@@ -2818,7 +2818,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "objc2-quartz-core",
- "objc2-uniform-type-identifiers",
 ]
 
 [[package]]
@@ -2977,16 +2976,6 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "objc2-user-notifications",
-]
-
-[[package]]
-name = "objc2-uniform-type-identifiers"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
-dependencies = [
- "objc2",
- "objc2-foundation",
 ]
 
 [[package]]
@@ -3753,6 +3742,7 @@ name = "rawbyte-commands"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "getrandom 0.4.4",
  "proptest",
  "rawbyte-core",
  "rawbyte-secrets",
@@ -3762,6 +3752,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -3786,7 +3777,6 @@ dependencies = [
  "opener",
  "rawbyte-core",
  "rawbyte-protocol",
- "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -3801,14 +3791,20 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "data-encoding",
+ "jiff",
+ "proptest",
  "rawbyte-commands",
  "rawbyte-core",
  "rawbyte-gate",
+ "rawbyte-keychain",
  "rawbyte-protocol",
  "rawbyte-query",
  "rawbyte-secrets",
  "rawbyte-store",
  "rawbyte-transform",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -4218,33 +4214,6 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
  "hmac",
-]
-
-[[package]]
-name = "rfd"
-version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
-dependencies = [
- "block2",
- "dispatch2",
- "glib-sys",
- "gobject-sys",
- "gtk-sys",
- "js-sys",
- "libc",
- "log",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "objc2-uniform-type-identifiers",
- "percent-encoding",
- "raw-window-handle",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

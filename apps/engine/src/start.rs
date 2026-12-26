@@ -10,6 +10,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rawbyte_commands::{Executor, Limits, Parts};
+use rawbyte_keychain::SystemKeychain;
 use rawbyte_protocol::{
     PROTOCOL, frame,
     start::{MAX_START, Report, Start},
@@ -106,6 +107,7 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
             &own.data,
             &own.heads(),
             &own.settings(),
+            &own.allowed(),
             &own.installation(),
         ] {
             private_folder(folder).map_err(|_| "The data folder cannot be created.")?;
@@ -145,6 +147,7 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
         Arc::clone(&controls),
         Arc::clone(&installation),
         Arc::clone(&log),
+        Arc::new(SystemKeychain::new()),
     ));
     let catalog = catalog(&engine).map_err(|error| {
         log.write("a command cannot be registered", &error);
@@ -171,6 +174,7 @@ async fn prepare(start: Start) -> Result<Prepared, Reason> {
         "The data folder cannot be written."
     })?;
     tokio::spawn(installation.verify(Arc::clone(&log)));
+    tokio::spawn(Arc::clone(&engine).relay());
     let server = Server::new(
         start.credential,
         Arc::clone(&engine),

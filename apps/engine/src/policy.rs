@@ -2,8 +2,9 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
-use rawbyte_commands::{Caller, Definition, Policy, Redact, RedactError};
+use rawbyte_commands::{Caller, Definition, Policy, Redact, RedactError, rule::Place};
 use rawbyte_core::{AgentMode, id::ProjectId};
+use rawbyte_gate::Rule;
 use rawbyte_secrets::{AccessLog, AccessReason, Label, Redactor, Secret};
 
 use crate::controls::Controls;
@@ -25,6 +26,22 @@ impl Policy for EnginePolicy {
 
     fn in_scope(&self, project: ProjectId, target: &str) -> bool {
         self.0.in_scope(project, target)
+    }
+
+    fn place(&self, target: &str) -> Option<Place> {
+        Controls::place(target)
+    }
+
+    fn reach(&self, rule: &str) -> Option<String> {
+        Some(rule.parse::<Rule>().ok()?.reach())
+    }
+
+    fn is_stopped(&self, _: ProjectId) -> bool {
+        self.0.is_stopped()
+    }
+
+    fn confirms_own_changes(&self) -> bool {
+        true
     }
 }
 

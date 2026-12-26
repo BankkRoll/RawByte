@@ -24,6 +24,7 @@
 //!         started: Timestamp::now(),
 //!         duration: None,
 //!         context: Context::default(),
+//!         connection: None,
 //!         request: request.finish(true)?,
 //!         response: None,
 //!     },
@@ -41,6 +42,7 @@ mod activity;
 mod bodies;
 mod cleanup;
 mod compile;
+mod connection;
 mod database;
 mod decode;
 mod derive;
@@ -71,6 +73,10 @@ mod verify;
 pub use activity::ActivityEntry;
 pub use bodies::{Bodies, BodyHash, BodyReader, BodyRef, MAX_SMALL_BODY, Removal};
 pub use cleanup::{CleanupPreview, CleanupResult, CleanupRule};
+pub use connection::{
+    Certificate, ConnectionDetails, MAX_CERTIFICATE_ENTRIES, MAX_CONNECTION_TEXT, RedirectStep,
+    Timings, TlsFacts,
+};
 pub use decode::Decoded;
 pub use error::{Result, StoreError};
 pub use evidence::Evidence;

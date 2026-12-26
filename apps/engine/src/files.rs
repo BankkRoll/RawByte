@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn files_are_replaced_and_limited() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let path = folder.path().join("file");
         assert_eq!(load(&path, 10).unwrap(), None);
         save(&path, b"one").unwrap();

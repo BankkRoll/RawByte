@@ -1,6 +1,6 @@
-//! Permissions that a person gave for one run: an approved plan, and exact actions.
+//! The plan that a person approved for one run.
 //!
-//! They live in memory only. After a restart nothing is granted.
+//! It lives in memory only. After a restart nothing is granted.
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -17,7 +17,6 @@ use tokio::time::Instant;
 use crate::{
     caller::Holder,
     command::{Action, Effect},
-    fingerprint::ActionHash,
     lock,
 };
 
@@ -60,7 +59,6 @@ struct Approved {
 #[derive(Default)]
 struct RunGrants {
     plan: Option<Approved>,
-    exact: HashMap<ActionHash, Instant>,
 }
 
 #[derive(Default)]
@@ -69,7 +67,7 @@ struct State {
     versions: u64,
 }
 
-/// Every permission that is currently granted.
+/// Every approved plan.
 #[derive(Default)]
 pub struct Grants(Mutex<State>);
 
@@ -129,11 +127,13 @@ impl Grants {
             .retain(|holder, _| holder.project != project);
     }
 
+    /// `held` requests are already set aside for this action.
     pub(crate) fn coverage(
         &self,
         holder: Option<&Holder>,
         command: &str,
         action: &Action,
+        held: u32,
     ) -> Coverage {
         let state = lock(&self.0);
         let Some(approved) = holder
@@ -143,7 +143,7 @@ impl Grants {
             return Coverage::default();
         };
         Coverage {
-            within_budget: action.requests <= approved.left,
+            within_budget: action.requests <= approved.left.saturating_add(held),
             change: !action.targets.is_empty()
                 && action.targets.iter().all(|target| {
                     approved
@@ -186,20 +186,6 @@ impl Grants {
         })
     }
 
-    pub(crate) fn allow_exact(&self, holder: Holder, hash: ActionHash) {
-        let mut state = lock(&self.0);
-        let exact = &mut state.runs.entry(holder).or_default().exact;
-        let now = Instant::now();
-        exact.retain(|_, ends| *ends > now);
-        exact.insert(hash, deadline(RUN_LIFETIME));
-    }
-
-    pub(crate) fn has_exact(&self, holder: Option<&Holder>, hash: ActionHash) -> bool {
-        holder
-            .and_then(|holder| lock(&self.0).runs.get(holder)?.exact.get(&hash).copied())
-            .is_some_and(|ends| ends > Instant::now())
-    }
-
     fn refund(&self, holder: &Holder, version: u64, requests: u32) {
         if let Some(approved) = lock(&self.0)
             .runs
@@ -229,6 +215,19 @@ pub(crate) struct Reservation {
 }
 
 impl Reservation {
+    pub(crate) const fn requests(&self) -> u32 {
+        self.requests
+    }
+
+    /// Whether the plan that it was taken from still applies.
+    pub(crate) fn is_live(&self) -> bool {
+        lock(&self.grants.0)
+            .runs
+            .get(&self.holder)
+            .and_then(RunGrants::live_plan)
+            .is_some_and(|approved| approved.version == self.version)
+    }
+
     pub(crate) fn spend(mut self) {
         self.requests = 0;
     }
@@ -258,13 +257,11 @@ mod tests {
         Actor, ErrorCode,
         id::{IdentityId, ProjectId, RunId},
     };
-    use serde_json::Value;
 
     use super::{Grants, Plan, PlannedChange, RUN_LIFETIME};
     use crate::{
         caller::Holder,
         command::{Action, Effect, Preview},
-        fingerprint::ActionHash,
     };
 
     fn holder() -> Holder {
@@ -316,7 +313,7 @@ mod tests {
             .approve_plan(&Actor::User, holder.clone(), planned, RUN_LIFETIME)
             .unwrap();
         let cover =
-            |command: &str, action: &Action| grants.coverage(Some(&holder), command, action);
+            |command: &str, action: &Action| grants.coverage(Some(&holder), command, action, 0);
 
         assert!(cover("test.send", &send("a")).change);
         assert!(!cover("test.other", &send("a")).change);
@@ -326,7 +323,7 @@ mod tests {
         assert!(cover("test.send", &send("a").requests(2)).within_budget);
         assert!(!cover("test.send", &send("a").requests(3)).within_budget);
         assert_eq!(
-            grants.coverage(None, "test.send", &send("a")),
+            grants.coverage(None, "test.send", &send("a"), 0),
             super::Coverage::default()
         );
     }
@@ -357,21 +354,16 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn grants_end_with_time_run_and_project() {
-        let hash = ActionHash::of_input("a.b", &Value::Null);
         let give = || {
             let grants = Grants::default();
             let holder = holder();
-            grants.allow_exact(holder.clone(), hash);
             grants
                 .approve_plan(&Actor::User, holder.clone(), plan(1), Duration::MAX)
                 .unwrap();
-            assert!(grants.has_exact(Some(&holder), hash));
             assert_eq!(grants.requests_left(&holder), 1);
             (grants, holder)
         };
-        let ended = |grants: &Grants, holder: &Holder| {
-            !grants.has_exact(Some(holder), hash) && grants.requests_left(holder) == 0
-        };
+        let ended = |grants: &Grants, holder: &Holder| grants.requests_left(holder) == 0;
 
         let (grants, holder) = give();
         grants.end_run(RunId::new());
@@ -393,13 +385,13 @@ mod tests {
     async fn another_actor_in_the_same_run_has_nothing() {
         let grants = Grants::default();
         let holder = holder();
-        let hash = ActionHash::of_input("a.b", &Value::Null);
-        grants.allow_exact(holder.clone(), hash);
+        grants
+            .approve_plan(&Actor::User, holder.clone(), plan(1), RUN_LIFETIME)
+            .unwrap();
         let other = Holder {
             actor: Actor::Script { name: "x".into() },
             ..holder
         };
-        assert!(!grants.has_exact(Some(&other), hash));
-        assert!(!grants.has_exact(None, hash));
+        assert_eq!(grants.requests_left(&other), 0);
     }
 }

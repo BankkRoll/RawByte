@@ -11,11 +11,16 @@ use std::{
     time::Duration,
 };
 
-use rawbyte_commands::{Call as Request, Caller, Executor, Response, operation::OperationId};
+use rawbyte_commands::{
+    Call as Request, Caller, Executor, Response,
+    events::Event as Change,
+    job::{JobHandle, JobState},
+    operation::OperationId,
+};
 use rawbyte_core::{Actor, CommandError, ErrorCode, id::ProjectId};
 use rawbyte_protocol::{
     frame::{self, FrameError, MAX_MESSAGE},
-    message::{Call, ClientMessage, EngineMessage, Event, Failed, MAX_CALLS, Reply, Topic},
+    message::{Asking, Call, ClientMessage, EngineMessage, Event, Failed, MAX_CALLS, Reply, Topic},
     transport::{ReadHalf, WriteHalf},
 };
 use serde::Serialize;
@@ -36,9 +41,14 @@ use crate::{
     engine::Engine,
 };
 
-/// Places that ordinary calls cannot take, so that stopping always finds a free one.
+/// Places that ordinary calls cannot take, so that stopping and answering always find a free one.
 const RESERVED: usize = 4;
-const RESERVED_FOR: [&str; 2] = ["traffic.stop", "job.cancel"];
+const RESERVED_FOR: [&str; 4] = [
+    "traffic.stop",
+    "job.cancel",
+    "approval.question",
+    "approval.answer",
+];
 
 /// How long the system may refuse to take the bytes of one message.
 const WRITE_LIMIT: Duration = Duration::from_secs(30);
@@ -50,6 +60,26 @@ const FAREWELL: Duration = Duration::from_secs(2);
 struct Outgoing {
     message: EngineMessage,
     _place: Option<OwnedSemaphorePermit>,
+}
+
+/// What a client wants to know or do.
+enum Task {
+    Run(Call),
+    Forecast(Call),
+}
+
+impl Task {
+    const fn call(&self) -> &Call {
+        match self {
+            Self::Run(call) | Self::Forecast(call) => call,
+        }
+    }
+
+    /// Whether it may use a reserved place. Calls that wait for the person would otherwise keep
+    /// the answer out.
+    fn is_urgent(&self) -> bool {
+        RESERVED_FOR.contains(&self.call().command.as_str())
+    }
 }
 
 /// Calls of one connection, with a way to stop each.
@@ -121,8 +151,6 @@ impl Session {
         for (_, call) in running.lock().drain() {
             call.cancel();
         }
-        // Without a window nobody can answer, and an unanswered question is a refusal.
-        self.engine.shared.approvals.close_all();
     }
 
     /// Takes messages until the client closes the connection or sends something wrong.
@@ -135,9 +163,9 @@ impl Session {
     ) {
         let places = Arc::new(Semaphore::new(MAX_CALLS));
         loop {
-            let (call, is_forecast) = match frame::receive(&mut stream, MAX_MESSAGE).await {
-                Ok(ClientMessage::Call(call)) => (call, false),
-                Ok(ClientMessage::Forecast(call)) => (call, true),
+            let task = match frame::receive(&mut stream, MAX_MESSAGE).await {
+                Ok(ClientMessage::Call(call)) => Task::Run(call),
+                Ok(ClientMessage::Forecast(call)) => Task::Forecast(call),
                 Ok(ClientMessage::Cancel(cancel)) => {
                     if let Some(call) = running.lock().get(&cancel.id) {
                         call.cancel();
@@ -153,17 +181,13 @@ impl Session {
                     return;
                 }
             };
-            let id = call.id;
-            let refusal = match accept(&places, &call, running) {
+            let id = task.call().id;
+            let refusal = match accept(&places, &task, running) {
                 Ok((place, cancel)) => {
                     let (session, answers) = (Arc::clone(self), answers.clone());
                     let running = running.clone();
                     calls.spawn(async move {
-                        let result = if is_forecast {
-                            session.forecast(call, &cancel).await
-                        } else {
-                            session.run(call, &cancel).await
-                        };
+                        let result = session.perform(task, &cancel, &answers).await;
                         running.lock().remove(&id);
                         let outgoing = Outgoing {
                             message: answer(id, result),
@@ -183,6 +207,18 @@ impl Session {
             if answers.send(outgoing).await.is_err() {
                 return;
             }
+        }
+    }
+
+    async fn perform(
+        &self,
+        task: Task,
+        cancel: &CancellationToken,
+        answers: &mpsc::Sender<Outgoing>,
+    ) -> Result<Box<RawValue>, CommandError> {
+        match task {
+            Task::Run(call) => self.run(call, cancel, answers).await,
+            Task::Forecast(call) => self.forecast(call, cancel).await,
         }
     }
 
@@ -227,8 +263,11 @@ impl Session {
         &self,
         call: Call,
         cancel: &CancellationToken,
+        answers: &mpsc::Sender<Outgoing>,
     ) -> Result<Box<RawValue>, CommandError> {
+        let id = call.id;
         let (request, route) = self.request(call)?;
+        let events = self.engine.shared.events.subscribe();
         let continues = request.operation.is_some();
         let job = self.executor.start(request)?;
         let changes = route.is_some_and(|route| !route.topics.is_empty());
@@ -237,6 +276,7 @@ impl Session {
         }
         let result = tokio::select! {
             result = job.result() => result,
+            () = tell_questions(id, &job, events, answers) => job.result().await,
             () = cancel.cancelled() => {
                 // A named operation goes on, so that repeating it returns its result.
                 if !continues {
@@ -279,30 +319,58 @@ impl Session {
     }
 }
 
+/// Tells the client each time the call starts to wait for the person. It completes only when the
+/// client or the command layer is gone.
+async fn tell_questions(
+    id: u64,
+    job: &JobHandle,
+    mut events: broadcast::Receiver<Change>,
+    answers: &mpsc::Sender<Outgoing>,
+) {
+    let mut told = None;
+    loop {
+        if let JobState::WaitingForPerson(approval) = job.state()
+            && told != Some(approval)
+        {
+            told = Some(approval);
+            let outgoing = Outgoing {
+                message: EngineMessage::Asking(Asking { id, approval }),
+                _place: None,
+            };
+            if answers.send(outgoing).await.is_err() {
+                return;
+            }
+        }
+        // The state is read again after every change, so missed events do not matter.
+        if matches!(events.recv().await, Err(RecvError::Closed)) {
+            return;
+        }
+    }
+}
+
 /// Reserves a place for a call, or says why there is none.
 fn accept(
     places: &Arc<Semaphore>,
-    call: &Call,
+    task: &Task,
     running: &Running,
 ) -> Result<(OwnedSemaphorePermit, CancellationToken), CommandError> {
-    let is_reserved = RESERVED_FOR.contains(&call.command.as_str());
     let busy = || {
         CommandError::before_send(ErrorCode::LimitReached, "Too many calls are running.")
             .with_next("Wait for a call to finish.")
     };
-    if !is_reserved && places.available_permits() <= RESERVED {
+    if !task.is_urgent() && places.available_permits() <= RESERVED {
         return Err(busy());
     }
     let place = Arc::clone(places).try_acquire_owned().map_err(|_| busy())?;
     let mut calls = running.lock();
-    if calls.contains_key(&call.id) {
+    if calls.contains_key(&task.call().id) {
         return Err(CommandError::before_send(
             ErrorCode::Conflict,
             "A running call has the same number.",
         ));
     }
     let cancel = CancellationToken::new();
-    calls.insert(call.id, cancel.clone());
+    calls.insert(task.call().id, cancel.clone());
     Ok((place, cancel))
 }
 
@@ -396,12 +464,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_client_that_does_not_read_is_told_what_it_missed() {
         const EVENTS: u64 = 200_000;
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let listener = Listener::bind(folder.path()).unwrap();
         let (client, server) = tokio::join!(connect(listener.address()), listener.accept());
         let (_, write) = server.unwrap().split();
         let (mut read, _write) = client.unwrap().split();
-        let world = World::new(false).await;
+        let world = World::new().await;
         let (_answers, queue) = mpsc::channel(MAX_CALLS);
         let events = world.engine.listen();
         let writer = tokio::spawn(async move {

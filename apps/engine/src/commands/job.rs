@@ -92,7 +92,7 @@ impl Command for List {
             .0
             .shared
             .jobs
-            .active(&self.0.own(context.caller()))
+            .active(context.caller())
             .iter()
             .filter(|job| job.id() != context.job())
             .map(Job::from)
@@ -142,11 +142,17 @@ impl Command for Cancel {
     ) -> Result<(Action, RunId), CommandError> {
         // A job that does not exist is only reported when the command runs, because it can also
         // end between the two.
-        let job = self.0.shared.jobs.find(&self.0.own(caller), input.id);
+        let job = self.0.shared.jobs.find(caller, input.id);
+        // A caller finds only its own jobs, and a person finds all of them.
+        let effect = if job.is_ok() {
+            Effect::StopOwnJob
+        } else {
+            Effect::ChangeLocal
+        };
         let command = job.map_or("ended", |job| job.command());
         let preview = Preview::new("Stop a running command.").detail("Command", command);
         Ok((
-            Action::new(Effect::ChangeLocal, preview).body(input.id.to_string()),
+            Action::new(effect, preview).body(input.id.to_string()),
             input.id,
         ))
     }
@@ -156,8 +162,7 @@ impl Command for Cancel {
         id: RunId,
         context: Context,
     ) -> Result<Outcome<CancelOutput>, CommandError> {
-        let caller = self.0.own(context.caller());
-        self.0.shared.jobs.find(&caller, id)?.cancel();
+        self.0.shared.jobs.find(context.caller(), id)?.cancel();
         Ok(Outcome::new(
             CancelOutput { id },
             "Asked the command to stop.",

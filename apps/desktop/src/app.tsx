@@ -26,6 +26,7 @@ import type { ChatSource } from "@/agent/source"
 import type { AreaId } from "@/areas/areas"
 import { DecoderProvider } from "@/decoder/decoder-context"
 import type { DecoderSource } from "@/decoder/source"
+import { LeavingQuestion } from "@/engine/leaving-question"
 import { useEngineStatus } from "@/engine/status"
 import { BottomBar } from "@/frame/bottom-bar"
 import { LeftRail } from "@/frame/left-rail"
@@ -266,6 +267,7 @@ export function App({
                   onOpenSettings={openSettings}
                   onOpenApprovals={showAgentPanel}
                 />
+                <LeavingQuestion />
                 <div className="relative flex min-h-0 flex-1">
                   {isRailOver && (
                     <button

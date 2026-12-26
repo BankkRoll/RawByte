@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn lines_hold_no_secret_and_no_line_break() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let secrets = Arc::new(KnownSecrets::default());
         secrets.set_connection("0123456789abcdef0123456789abcdef");
         let log = Log::new(folder.path(), secrets);
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn it_stays_small() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let secrets = Arc::new(KnownSecrets::default());
         secrets.set_connection(&"5".repeat(64));
         let log = Log::new(folder.path(), secrets);

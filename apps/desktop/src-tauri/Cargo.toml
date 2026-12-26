@@ -17,7 +17,6 @@ tauri-build = { version = "2.8.1", default-features = false, features = [] }
 [dependencies]
 rawbyte-core.workspace = true
 rawbyte-protocol.workspace = true
-rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6", "gtk3"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tauri = { version = "2.13.1", default-features = false, features = ["common-controls-v6", "compression", "wry", "x11"] }
@@ -34,3 +33,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.22.11"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

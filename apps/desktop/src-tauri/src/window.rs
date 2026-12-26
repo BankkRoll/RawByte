@@ -148,10 +148,12 @@ mod tests {
             capability["permissions"],
             json!([
                 "allow-engine-call",
+                "allow-engine-cancel",
                 "allow-engine-forecast",
                 "allow-engine-retry",
                 "allow-engine-state",
                 "allow-open-page",
+                "allow-quit-answer",
                 "allow-save-appearance",
                 "core:event:allow-listen",
                 "core:event:allow-unlisten"

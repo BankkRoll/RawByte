@@ -150,6 +150,11 @@ impl Peer {
         })
     }
 
+    /// Whether the same process still runs.
+    pub fn is_running(&self) -> bool {
+        Self::find(self.process).is_ok_and(|now| now == *self)
+    }
+
     /// Whether the process runs this program file.
     pub fn runs(&self, program: &Path) -> bool {
         program

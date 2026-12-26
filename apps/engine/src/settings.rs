@@ -6,6 +6,7 @@
 
 use std::{io, path::PathBuf};
 
+use rawbyte_commands::difference::ScopeText;
 use rawbyte_core::{CommandError, ErrorCode, Timestamp, id::ProjectId};
 use rawbyte_gate::{Day, Limits, RequiredHeader, Rule, Scope, TestKind, TestingHours, Window};
 use schemars::JsonSchema;
@@ -200,6 +201,58 @@ impl ScopeSettings {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(scope.with_headers(headers))
     }
+
+    /// The form that a person compares before confirming a change.
+    pub(crate) fn text(&self) -> ScopeText {
+        let mut other = Vec::new();
+        if let Some(expires) = self.expires {
+            other.push(("Permission ends", date(expires)));
+        }
+        if let Some(hours) = &self.hours {
+            let windows = hours.windows.iter().map(|window| {
+                let WindowSettings { day, from, to } = window;
+                format!("{} {from} to {to}", name(day))
+            });
+            let windows: Vec<_> = windows.collect();
+            other.push((
+                "Testing hours",
+                format!("{} ({})", windows.join(", "), hours.zone),
+            ));
+        }
+        if !self.banned.is_empty() {
+            let kinds: Vec<_> = self.banned.iter().map(name).collect();
+            other.push(("Banned kinds of test", kinds.join(", ")));
+        }
+        if !self.headers.is_empty() {
+            let headers = self.headers.iter();
+            let lines: Vec<_> = headers
+                .map(|header| format!("{}: {}", header.name, header.value))
+                .collect();
+            other.push(("Required headers", lines.join(", ")));
+        }
+        ScopeText {
+            include: self.include.clone(),
+            exclude: self.exclude.clone(),
+            other,
+        }
+    }
+}
+
+/// A time as a person reads it. One outside the calendar is shown as its number.
+fn date(time: Timestamp) -> String {
+    let millis = time.as_millis();
+    jiff::Timestamp::from_millisecond(millis).map_or_else(
+        |_| millis.to_string(),
+        |time| time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+    )
+}
+
+/// The name of a value in the settings, in words.
+fn name(value: &impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name.replace('_', " "),
+        _ => String::new(),
+    }
 }
 
 /// Limits for target traffic.
@@ -241,6 +294,57 @@ impl Default for LimitSettings {
             total_at_once,
             budget,
         }
+    }
+}
+
+impl LimitSettings {
+    /// Whether nothing becomes possible that `other` did not allow.
+    pub(crate) fn is_within(&self, other: &Self) -> bool {
+        fn lower<T: PartialOrd>(new: Option<T>, old: Option<T>) -> bool {
+            match (new, old) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(new), Some(old)) => new <= old,
+            }
+        }
+        self.per_second <= other.per_second
+            && self.at_once <= other.at_once
+            && self.connections <= other.connections
+            && lower(self.total_per_second, other.total_per_second)
+            && lower(self.total_at_once, other.total_at_once)
+            && lower(self.budget, other.budget)
+    }
+
+    /// Every limit that differs, with its value here and in `other`.
+    pub(crate) fn compare(&self, other: &Self) -> Vec<(&'static str, String, String)> {
+        let rows = |limits: &Self| {
+            let total = |limit: Option<u64>| {
+                limit.map_or_else(|| "no limit".to_owned(), |limit| limit.to_string())
+            };
+            [
+                (
+                    "Requests per second for each host",
+                    limits.per_second.to_string(),
+                ),
+                ("Requests at once for each host", limits.at_once.to_string()),
+                ("Connections for each host", limits.connections.to_string()),
+                (
+                    "Requests per second in total",
+                    total(limits.total_per_second.map(u64::from)),
+                ),
+                (
+                    "Requests at once in total",
+                    total(limits.total_at_once.map(u64::from)),
+                ),
+                ("Requests until the engine restarts", total(limits.budget)),
+            ]
+        };
+        rows(self)
+            .into_iter()
+            .zip(rows(other))
+            .filter(|((_, old), (_, new))| old != new)
+            .map(|((label, old), (_, new))| (label, old, new))
+            .collect()
     }
 }
 
@@ -329,7 +433,7 @@ mod tests {
             "headers": [{ "name": "X-Bug-Bounty", "value": "me" }]
         }));
         scope.build().unwrap();
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let settings = SettingsFolder(folder.path().to_owned());
         let project = ProjectId::new();
         let confirmed = Confirmed {
@@ -374,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_damaged_file_is_an_error_and_not_an_old_scope() {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::Folder::new();
         let settings = SettingsFolder(folder.path().to_owned());
         let project = ProjectId::new();
         for damaged in ["", "{", "{}", r#"{"scope":{"include":["*"],"extra":1}}"#] {

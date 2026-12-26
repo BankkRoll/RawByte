@@ -36,6 +36,7 @@ CREATE TABLE exchanges (
     duration_ms INTEGER,
     scheme TEXT,
     host TEXT,
+    host_key TEXT,
     port INTEGER,
     protocol TEXT,
     tls TEXT,
@@ -48,8 +49,11 @@ CREATE TABLE exchanges (
     tenant TEXT,
     run TEXT,
     in_scope INTEGER,
+    redirected_from TEXT,
+    connection TEXT CHECK (length(CAST(connection AS BLOB)) <= 32768),
     color TEXT,
     method TEXT NOT NULL,
+    method_key TEXT NOT NULL,
     path TEXT NOT NULL,
     path_key TEXT NOT NULL,
     query TEXT,
@@ -59,14 +63,18 @@ CREATE TABLE exchanges (
     grpc_method TEXT,
     status INTEGER,
     response_type TEXT,
+    response_type_key TEXT,
     response_size INTEGER,
     redirect TEXT,
     title TEXT
 ) STRICT;
 CREATE INDEX exchanges_started ON exchanges (started, seq);
-CREATE INDEX exchanges_host ON exchanges (host COLLATE NOCASE, started, seq);
+CREATE INDEX exchanges_host ON exchanges (host_key, started, seq);
+CREATE INDEX exchanges_host_up ON exchanges (host_key, started DESC, seq DESC);
 CREATE INDEX exchanges_status ON exchanges (status, started, seq);
-CREATE INDEX exchanges_method ON exchanges (method COLLATE NOCASE, started, seq);
+CREATE INDEX exchanges_status_up ON exchanges (status, started DESC, seq DESC);
+CREATE INDEX exchanges_method ON exchanges (method_key, started, seq);
+CREATE INDEX exchanges_method_up ON exchanges (method_key, started DESC, seq DESC);
 CREATE INDEX exchanges_path ON exchanges (path_key, started, seq);
 CREATE INDEX exchanges_duration ON exchanges (duration_ms, started, seq);
 CREATE INDEX exchanges_response_size ON exchanges (response_size, started, seq);
@@ -74,7 +82,10 @@ CREATE INDEX exchanges_request_type ON exchanges (
     substr(request_type, 1, instr(request_type || ';', ';') - 1), started, seq);
 CREATE INDEX exchanges_response_type ON exchanges (
     substr(response_type, 1, instr(response_type || ';', ';') - 1), started, seq);
+CREATE INDEX exchanges_response_type_key ON exchanges (response_type_key, started, seq);
+CREATE INDEX exchanges_response_type_up ON exchanges (response_type_key, started DESC, seq DESC);
 CREATE INDEX exchanges_run ON exchanges (run, seq) WHERE run IS NOT NULL;
+CREATE INDEX exchanges_redirected ON exchanges (redirected_from) WHERE redirected_from IS NOT NULL;
 CREATE INDEX exchanges_identity ON exchanges (identity COLLATE NOCASE, seq) WHERE identity IS NOT NULL;
 
 CREATE TABLE bodies (

@@ -11,15 +11,15 @@ use std::{collections::BTreeMap, fmt::Write as _, fs, path::Path};
 
 use rawbyte_commands::decision::Situation;
 use rawbyte_core::{
-    CommandError, PermissionClass, Risk,
-    id::{ActionId, IdentityId, RunId},
+    CommandError, PermissionClass,
+    id::{ActionId, RunId},
 };
 use rawbyte_protocol::client::Notice;
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Catalog, Place, catalog, tests::World};
+use super::{Catalog, Place, approval::Description, catalog, tests::World};
 
 const HEADER: &str =
     "// Generated from the engine's Rust definitions. Do not edit it: the next run replaces it.\n";
@@ -91,40 +91,6 @@ struct Forecast {
     action: Description,
     /// Whether it would run, ask or be refused.
     outlook: Outlook,
-}
-
-/// One action in plain language. Secrets are replaced by their labels.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Description {
-    /// Command name.
-    command: String,
-    /// The command's own description of this action.
-    sentence: String,
-    /// Note that the action cannot be reversed.
-    undo_note: Option<String>,
-    /// Values that a target or an agent may control.
-    details: Vec<ShownDetail>,
-    /// Exact targets, which a target or an agent may control.
-    targets: Vec<String>,
-    /// Identity whose session is used.
-    identity: Option<IdentityId>,
-    /// Exact type of the secret that would be revealed.
-    secret_kind: Option<String>,
-    /// Number of requests.
-    requests: u32,
-    /// Risk of the action.
-    risk: Risk,
-}
-
-/// One value below the sentence.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ShownDetail {
-    /// Fixed label from the command.
-    label: String,
-    /// Value that a target or an agent may control.
-    untrusted_content: String,
 }
 
 /// Expected decision for a call.
@@ -490,7 +456,7 @@ fn single(kind: &str, schema: &Keywords) -> String {
         "boolean" | "null" => kind.to_owned(),
         "array" => {
             let item = child("items");
-            if item.contains(" | ") {
+            if item.contains(" | ") && !item.ends_with(")[]") {
                 format!("({item})[]")
             } else {
                 format!("{item}[]")
@@ -516,7 +482,7 @@ fn single(kind: &str, schema: &Keywords) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_typescript_files_are_current() {
-    let world = World::new(false).await;
+    let world = World::new().await;
     let catalog = catalog(&world.engine).unwrap();
     let files = Files::read(&catalog);
     let folder =
@@ -549,7 +515,7 @@ async fn the_copied_reply_types_match_the_real_ones() {
         let copy: T = serde_json::from_value(real.clone()).unwrap();
         assert_eq!(serde_json::to_value(copy).unwrap(), real);
     }
-    let world = World::new(false).await;
+    let world = World::new().await;
     let executor = world.executor();
     let reply = super::tests::call(&executor, world.person(), "traffic.search", json!({}))
         .await

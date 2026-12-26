@@ -19,6 +19,10 @@ const MAX_LENGTH: usize = 64;
 /// could let its action happen twice.
 pub(crate) const MAX_REMEMBERED: usize = 1024;
 
+/// Size of the results that are kept per caller. After that the oldest ones are dropped, and only
+/// their names stay.
+const MAX_KEPT_BYTES: usize = 32 * 1024 * 1024;
+
 /// How long a finished call is remembered.
 pub const RETENTION: Duration = Duration::from_hours(1);
 
@@ -76,11 +80,17 @@ impl Key {
             id,
         }
     }
+
+    fn is_of_same_caller(&self, other: &Self) -> bool {
+        self.project == other.project && self.actor == other.actor
+    }
 }
 
 struct Remembered {
     input: ActionHash,
-    job: Arc<Job>,
+    /// `None` when the result was too large to keep any longer.
+    job: Option<Arc<Job>>,
+    size: usize,
     ends: Option<Instant>,
 }
 
@@ -102,7 +112,8 @@ impl Operations {
         calls.retain(|_, call| call.ends.is_none_or(|ends| ends > now));
         if let Some(call) = calls.get(key) {
             return if call.input == input {
-                Ok(Joined::Existing(Arc::clone(&call.job)))
+                let job = call.job.as_ref().ok_or_else(no_longer_kept)?;
+                Ok(Joined::Existing(Arc::clone(job)))
             } else {
                 Err(CommandError::before_send(
                     ErrorCode::Conflict,
@@ -111,8 +122,8 @@ impl Operations {
                 .with_next("Use a new operation ID."))
             };
         }
-        let same_caller = |other: &&Key| other.project == key.project && other.actor == key.actor;
-        if calls.keys().filter(same_caller).count() >= MAX_REMEMBERED {
+        let used = calls.keys().filter(|other| other.is_of_same_caller(key));
+        if used.count() >= MAX_REMEMBERED {
             return Err(CommandError::before_send(
                 ErrorCode::LimitReached,
                 "Too many operation IDs were used in a short time.",
@@ -124,23 +135,52 @@ impl Operations {
             key.clone(),
             Remembered {
                 input,
-                job: Arc::clone(&job),
+                job: Some(Arc::clone(&job)),
+                size: 0,
                 ends: None,
             },
         );
         Ok(Joined::Created(job))
     }
 
-    /// Keeps the result for later repeats, unless nothing happened and trying again is safe.
-    pub(crate) fn finish(&self, key: &Key, result: &Result<Response, CommandError>) {
+    /// Keeps the result, which has `size` bytes, for later repeats, unless nothing happened and
+    /// trying again is safe.
+    pub(crate) fn finish(&self, key: &Key, result: &Result<Response, CommandError>, size: usize) {
         let mut calls = lock(&self.0);
-        if acted(result) {
-            if let Some(call) = calls.get_mut(key) {
-                call.ends = Some(deadline(RETENTION));
-            }
-        } else {
+        if !acted(result) {
             calls.remove(key);
+            return;
         }
+        if let Some(call) = calls.get_mut(key) {
+            call.ends = Some(deadline(RETENTION));
+            call.size = size;
+        }
+        let mut finished: Vec<_> = calls
+            .iter_mut()
+            .filter(|(other, call)| {
+                other.is_of_same_caller(key) && call.ends.is_some() && call.job.is_some()
+            })
+            .map(|(_, call)| call)
+            .collect();
+        finished.sort_unstable_by_key(|call| std::cmp::Reverse(call.ends));
+        let mut kept: usize = 0;
+        // The newest result always stays.
+        for (index, call) in finished.into_iter().enumerate() {
+            kept = kept.saturating_add(call.size);
+            if index > 0 && kept > MAX_KEPT_BYTES {
+                call.job = None;
+            }
+        }
+    }
+}
+
+fn no_longer_kept() -> CommandError {
+    CommandError {
+        code: ErrorCode::Conflict,
+        reason: "This operation has already happened, but its result is no longer kept.".into(),
+        sent: SentState::Unknown,
+        retry: RetrySafety::Unsafe,
+        next: Some("Check the activity record before trying again.".into()),
     }
 }
 
@@ -159,7 +199,47 @@ pub(crate) enum Joined {
 
 #[cfg(test)]
 mod tests {
-    use super::OperationId;
+    use std::sync::Arc;
+
+    use rawbyte_core::{
+        Actor, ErrorCode, RetrySafety,
+        id::{ProjectId, RunId},
+    };
+    use serde_json::Value;
+    use tokio_util::sync::CancellationToken;
+
+    use super::{Joined, Key, MAX_KEPT_BYTES, OperationId, Operations};
+    use crate::{
+        ActionHash, Caller,
+        job::{Jobs, lost},
+    };
+
+    #[tokio::test]
+    async fn a_dropped_result_still_blocks_a_second_run() {
+        let (jobs, operations) = (Jobs::default(), Operations::default());
+        let caller = Caller::new(Actor::Agent { run: RunId::new() }, ProjectId::new());
+        let input = ActionHash::of_input("a.b", &Value::Null, None);
+        let key = |name: &str| Key::new(&caller, name.parse().unwrap());
+        let join = |name: &str| {
+            let create = || jobs.create("a.b", caller.clone(), CancellationToken::new());
+            operations.join_or_create(&key(name), input, create)
+        };
+        for name in ["one", "two"] {
+            assert!(matches!(join(name), Ok(Joined::Created(_))));
+            operations.finish(&key(name), &Err(lost()), MAX_KEPT_BYTES);
+            assert!(matches!(join(name), Ok(Joined::Existing(_))));
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let error = join("one").err().unwrap();
+        assert_eq!(
+            (error.code, error.retry),
+            (ErrorCode::Conflict, RetrySafety::Unsafe)
+        );
+        let Ok(Joined::Existing(job)) = join("two") else {
+            panic!("the newest result is gone");
+        };
+        assert!(Arc::strong_count(&job) > 1);
+    }
 
     #[test]
     fn names_are_short_and_plain() {

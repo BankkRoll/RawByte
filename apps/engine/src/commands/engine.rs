@@ -5,6 +5,7 @@ use rawbyte_gate::ResumeError;
 use rawbyte_protocol::PROTOCOL;
 
 use super::{prelude::*, shapes::RecordCheck};
+use crate::controls::StaysStopped;
 
 /// What the engine is doing.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -114,12 +115,16 @@ impl Command for Stop {
 
     async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, ()), CommandError> {
         let preview = Preview::new("Close every connection to a target and refuse new ones.");
-        Ok((Action::new(Effect::ChangeLocal, preview), ()))
+        let action = Action::new(Effect::ChangeLocal, preview).tightens(true);
+        Ok((action, ()))
     }
 
     async fn run(&self, (): (), _: Context) -> Result<Outcome<SwitchOutput>, CommandError> {
         // It runs right here and not on another thread, because it must not wait for a free one.
         let stopped = self.0.controls.stop();
+        // What was asked before the stop must not be allowed by a click after it.
+        self.0.shared.approvals.close_all();
+        self.0.shared.approvals.forget_answers();
         let outcome = Outcome::new(
             SwitchOutput {
                 stopped: true,
@@ -144,7 +149,8 @@ pub(crate) struct Resume(pub(crate) Arc<Engine>);
 
 impl Command for Resume {
     type Input = NoInput;
-    type Work = ();
+    /// How often traffic had been stopped when the person looked.
+    type Work = u64;
     type Output = SwitchOutput;
 
     fn definition(&self) -> Definition {
@@ -154,24 +160,40 @@ impl Command for Resume {
             PermissionClass::Sensitive,
             Risk::Passive,
         )
-        .person_only()
+        .tool("traffic_resume")
         .cannot_undo("Traffic that was sent cannot be taken back. You can stop it again.")
     }
 
-    async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, ()), CommandError> {
+    async fn prepare(&self, _: &NoInput, _: &Caller) -> Result<(Action, u64), CommandError> {
+        // Read before the state, so that a stop in between makes the answer invalid.
+        let stops = self.0.controls.stops();
+        let now = if self.0.controls.is_stopped() {
+            "stopped"
+        } else {
+            "allowed within scope"
+        };
         let preview = Preview::new("Allow connections to targets in scope again.");
-        Ok((Action::new(Effect::ChangeControls, preview), ()))
+        let action = Action::new(Effect::ChangeControls, preview)
+            .difference(Difference::changed(
+                "Target traffic",
+                now,
+                "allowed within scope",
+            ))
+            .body(stops.to_string());
+        Ok((action, stops))
     }
 
-    async fn run(&self, (): (), context: Context) -> Result<Outcome<SwitchOutput>, CommandError> {
+    async fn run(&self, stops: u64, _: Context) -> Result<Outcome<SwitchOutput>, CommandError> {
         self.0
             .controls
-            .resume(context.caller().actor())
+            .resume(&CONFIRMED_BY, stops)
             .map_err(|error| {
                 let code = match &error {
-                    ResumeError::NotAPerson(_) => ErrorCode::PermissionDenied,
-                    ResumeError::StoppedAgain => ErrorCode::Conflict,
-                    ResumeError::NotSaved(cause) => {
+                    StaysStopped::Gate(ResumeError::NotAPerson(_)) => ErrorCode::PermissionDenied,
+                    StaysStopped::StoppedAgain | StaysStopped::Gate(ResumeError::StoppedAgain) => {
+                        ErrorCode::Conflict
+                    }
+                    StaysStopped::Gate(ResumeError::NotSaved(cause)) => {
                         self.0.log.write("the stop switch was not saved", cause);
                         ErrorCode::Internal
                     }

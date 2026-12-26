@@ -36,8 +36,30 @@ export type Actor =
       kind: "mcp_client"
     }
 
+/** How much the person allows. */
+export type Allowance =
+  /** This action, one time. */
+  | "once"
+  /** All of this kind until the run ends. */
+  | "this_run"
+  /** All of this kind in the project until this time. */
+  | {
+      project_until: Timestamp
+    }
+
 /** The overall answer. */
 export type Answer = "allowed" | "blocked" | "unknown"
+
+/** What came out of a question to the person. */
+export type Answered =
+  /** Allowed one time. */
+  | "allowed_once"
+  /** Allowed together with all further actions of this kind. */
+  | "allowed_kind"
+  /** The person said no, or closed the question. */
+  | "declined"
+  /** Nobody answered in time, or the action changed or was withdrawn in between. */
+  | "expired"
 
 /** Value of a parameter. */
 export type Argument =
@@ -47,6 +69,14 @@ export type Argument =
   | boolean
   /** Text. */
   | string
+
+/** A call and the question that it waits for. */
+export interface Asked {
+  /** The question. */
+  approval: `apr_${string}`
+  /** Ticket of the call. */
+  ticket: number
+}
 
 /** Who did something. */
 export interface Author {
@@ -62,6 +92,18 @@ export interface Bytes {
   encoding: Encoding
   /** The content. */
   text: string
+}
+
+/** One value before and after. */
+export interface ChangeLine {
+  /** The value afterwards. Missing when it is removed. */
+  after: TextPart[] | null
+  /** The value now. Missing when there is none. */
+  before: TextPart[] | null
+  /** Label in words of the engine. */
+  label: string
+  /** What the new value opens. */
+  opens: TextPart[] | null
 }
 
 /** How a check ended. */
@@ -83,8 +125,12 @@ export type CheckStep =
 export type ChoiceInput =
   /** Allow this action one time. */
   | "once"
-  /** Allow this exact action until the run ends. */
+  /** Allow all of this kind until the run ends, in the words of the question. */
   | "this_run"
+  /** Allow all of this kind in the project until this time, in the words of the question. */
+  | {
+      project_until: Timestamp
+    }
   /** Refuse. */
   | "deny"
 
@@ -99,6 +145,14 @@ export type Color =
   | "gray"
   /** Removes the color. */
   | "none"
+
+/** Names one header. */
+export interface ColumnInput {
+  /** Header name, compared without case. */
+  name: string
+  /** Which message. */
+  side: SideInput
+}
 
 /** A failed command. */
 export interface CommandError {
@@ -132,12 +186,29 @@ export interface Content {
   text?: string | null
 }
 
+/** One kind of data that can be removed by itself. */
+export type DataKind =
+  /** Everything that the engine and the app remember, such as confirmed scopes. It is removed when the app closes. */
+  | "settings"
+  /** Passwords and keys in the keychain of the system. */
+  | "secrets"
+  /** The certificate for HTTPS capture and its key. */
+  | "authority"
+  /** Every project in the projects folder, with those that were deleted. */
+  | "projects"
+
 /** One action in plain language. Secrets are replaced by their labels. */
 export interface Description {
+  /** What to notice first. */
+  cautions: ShownCaution[]
   /** Command name. */
   command: string
   /** Values that a target or an agent may control. */
   details: ShownDetail[]
+  /** What would change. */
+  differences: ShownDifference[]
+  /** Stable name of what the action does, such as `send_read`. */
+  effect: string
   /** Identity whose session is used. */
   identity: `idn_${string}` | null
   /** Number of requests. */
@@ -148,18 +219,34 @@ export interface Description {
   secret_kind: string | null
   /** The command's own description of this action. */
   sentence: string
-  /** Exact targets, which a target or an agent may control. */
+  /** Statement that the person makes by allowing it. */
+  statement: string | null
+  /** Number of all targets. */
+  target_count: number
+  /** First exact targets, which a target or an agent may control. */
   targets: string[]
+  /** Whether it only takes away something that was allowed. */
+  tightens: boolean
   /** Note that the action cannot be reversed. */
   undo_note: string | null
 }
 
-/** One value below the question. */
-export interface Detail {
-  /** Label from the command. */
-  label: string
-  /** The value. */
-  value: Untrusted<string>
+/** Details that somebody else could have chosen. */
+export interface DetailsText {
+  /** Device that sent the request. */
+  device: string | null
+  /** Address of the target. */
+  ip: string | null
+  /** Program that sent the request. */
+  process: string | null
+  /** Protocol, such as `http/2`. */
+  protocol: string | null
+  /** The recorded chain in order, with this exchange in it. Empty without redirects. */
+  redirects: RedirectOutput[]
+  /** The `Referer` header of the request. */
+  referrer: string | null
+  /** The protected connection. */
+  tls: TlsOutput | null
 }
 
 /** How bytes are written as text. */
@@ -178,6 +265,8 @@ export interface EntryOutput {
   action: `act_${string}`
   /** Who acted. */
   actor: Author
+  /** What the person answered, when they were asked about it. */
+  answered: Answered | null
   /** Permission class. */
   class: string
   /** Command name. */
@@ -262,6 +351,14 @@ export interface ExplainedCheck {
   step: CheckStep
 }
 
+/** One labeled value. */
+export interface Fact {
+  /** Label in words of the engine. */
+  label: string
+  /** The value. An empty list is an empty value. */
+  value: TextPart[]
+}
+
 /** A failed step. */
 export interface Failure {
   /** What went wrong. */
@@ -280,6 +377,40 @@ export interface FixOutput {
   text: string
 }
 
+/** A row of a search. */
+export interface FoundRow {
+  /** Who made the last change. */
+  actor: Author
+  /** When its response, color or labels last changed. */
+  changed: Timestamp
+  /** Color mark. */
+  color: string | null
+  /** The texts can come from a file that somebody imported. */
+  context: Untrusted<RowContext>
+  /** Milliseconds to the end of the response. */
+  duration_ms: number | null
+  /** Whether the request carries credentials. */
+  has_credentials: boolean
+  /** Identifier. */
+  id: `exc_${string}`
+  /** Number of notes. */
+  notes: number
+  /** Port that the connection was opened to. */
+  port: number | null
+  /** Size of the request body as it was sent. */
+  request_size: number
+  /** Size of the response body as it was received. */
+  response_size: number | null
+  /** When the request was sent. */
+  started: Timestamp
+  /** Response status. */
+  status: number | null
+  /** Tags. */
+  tags: string[]
+  /** Text that the target or the traffic controls. */
+  traffic: Untrusted<RowText>
+}
+
 /** A header that the program requires. */
 export interface HeaderSettings {
   /** Name. */
@@ -287,6 +418,31 @@ export interface HeaderSettings {
   /** Value. */
   value: string
 }
+
+/** Whom a rule belongs to. */
+export type Holder =
+  /** The built-in agent. */
+  | {
+      kind: "agent"
+    }
+  /** One paired outside client. */
+  | {
+      /** The client. */
+      client: `cli_${string}`
+      kind: "mcp_client"
+    }
+  /** A script. */
+  | {
+      kind: "script"
+      /** Its name. */
+      name: string
+    }
+  /** A pack. */
+  | {
+      kind: "pack"
+      /** Its name. */
+      name: string
+    }
 
 /** Testing hours in one time zone. */
 export interface HourSettings {
@@ -342,6 +498,22 @@ export type Kind =
   /** Traffic meant to measure or exhaust capacity. */
   | "load"
 
+/** What is there. */
+export interface Leftovers {
+  /** Whether there is a certificate or its key. */
+  has_authority: boolean
+  /** Whether there are settings. That is always so while the engine runs. */
+  has_settings: boolean
+  /** Projects directly in the projects folder, with those that were deleted. */
+  projects: number
+  /** Full path of the projects folder. */
+  projects_folder: string
+  /** Whether that folder is a link. Projects behind it are neither counted nor removed. */
+  projects_folder_is_link: boolean
+  /** Entries in the keychain, without the key of the certificate. */
+  secrets: number
+}
+
 /** Limits for target traffic. */
 export interface LimitSettings {
   /** Requests at the same time for each host. */
@@ -372,6 +544,32 @@ export interface Listed {
   open: boolean
 }
 
+/** One rule. */
+export interface ListedRule {
+  /** When it was given. */
+  created: Timestamp
+  /** Whom it belongs to. */
+  holder: Holder
+  /** Identifier for ending it. */
+  id: `apr_${string}`
+  /** Identity that it is limited to. */
+  identity: `idn_${string}` | null
+  /** Largest number of requests or actions. */
+  limit: number
+  /** Run that it ends with. Without one, it lasts until a date. */
+  run: `run_${string}` | null
+  /** Targets, when it is limited to them, with secrets replaced by their labels. */
+  targets: Untrusted<string>[]
+  /** What the limit counts. */
+  unit: Unit
+  /** When it ends at the latest. */
+  until: Timestamp
+  /** How much of the limit is used. */
+  used: number
+  /** The rule in words. */
+  words: string
+}
+
 /** One message without its body. */
 export interface MessageOutput {
   /** Stored size of the body. */
@@ -382,6 +580,48 @@ export interface MessageOutput {
   head: Untrusted<Bytes>
   /** Size of the whole message as it was seen. */
   wire_size: number
+}
+
+/** The rules that "allow all of this kind" can give. */
+export interface OfferedRule {
+  /** The rule in words when it lasts until the run ends. Missing when the caller has no run. */
+  for_run: string | null
+  /** Identity that the rule is limited to. */
+  identity: `idn_${string}` | null
+  /** Latest date that can be chosen. */
+  latest_date: Timestamp
+  /** Largest number of requests or actions. */
+  limit: number
+  /** Requests that a single action may send. */
+  most_requests: number
+  /** What the limit counts. */
+  unit: Unit
+  /** The rule in words when it lasts until a date. Missing when that is not possible. */
+  until_date: string | null
+}
+
+/** One confirmation in the list. */
+export interface OpenQuestion {
+  /** The action. */
+  action: Description
+  /** Who wants to act. */
+  actor: Actor
+  /** When it was asked. */
+  asked: Timestamp
+  /** When it ends without an answer. */
+  ends: Timestamp
+  /** Identifier for the answer. */
+  id: `apr_${string}`
+  /** Rows of the decision table that ask. */
+  reasons: string[]
+  /** Whether a person already allowed an earlier version, which has changed since then. */
+  renewed: boolean
+  /** What "allow all of this kind" would allow. Missing when only one time is possible. */
+  rule: OfferedRule | null
+  /** Run that the action belongs to. */
+  run: `run_${string}` | null
+  /** Calls that wait for this answer. */
+  waiting: number
 }
 
 /** The open project in short. */
@@ -467,6 +707,14 @@ export interface Pinned {
   note: string
 }
 
+/** One place in a message. */
+export interface Place {
+  /** Number of bytes. */
+  length: number
+  /** First byte. Counting starts at the head, and the body follows it directly. */
+  offset: number
+}
+
 /** One mistake. */
 export interface ProblemOutput {
   /** Stable code. */
@@ -477,38 +725,6 @@ export interface ProblemOutput {
   message: string
   /** The part that is wrong. */
   range: Range
-}
-
-/** One question. */
-export interface Question {
-  /** Who wants to act. */
-  actor: Actor
-  /** When it was asked. */
-  asked: Timestamp
-  /** Command name. */
-  command: string
-  /** Values that a target or an agent may control. */
-  details: Detail[]
-  /** Identifier for the answer. */
-  id: `apr_${string}`
-  /** Whether the answer can cover the rest of the run. */
-  offers_run: boolean
-  /** Why it needs an answer. */
-  reasons: string[]
-  /** Number of requests. */
-  requests: number
-  /** Risk of the action. */
-  risk: Risk
-  /** Run that the action belongs to. */
-  run: `run_${string}` | null
-  /** Exact type of the secret that would be revealed. */
-  secret: string | null
-  /** The command's own description of the action. */
-  sentence: string
-  /** Exact targets. */
-  targets: Untrusted<string>[]
-  /** Note that the action cannot be reversed. */
-  undo_note: string | null
 }
 
 /** A part of the text, in UTF-16 units. */
@@ -541,6 +757,15 @@ export type RecordCheck =
   | {
       state: "unreadable"
     }
+
+/** One step of a chain of redirects. */
+export interface RedirectOutput {
+  /** Null when no such exchange is stored. */
+  id: `exc_${string}` | null
+  status: number | null
+  /** Address of the exchange, or the target of a redirect as the response wrote it. Null when the exchange was removed. */
+  url: string | null
+}
 
 /** Whether running the same command again is safe. */
 export type RetrySafety =
@@ -594,6 +819,18 @@ export interface Row {
   traffic: Untrusted<RowText>
 }
 
+/** What the engine recorded about an exchange beside its bytes. */
+export interface RowContext {
+  /** Identity that was used. */
+  identity: string | null
+  /** Whether the target was in scope. Null when nobody recorded it. */
+  in_scope: boolean | null
+  /** Place in the order of capture. It is no count, because a cleanup leaves gaps. */
+  number: number
+  /** Who caused it, such as `browser`, `user` or `agent`. */
+  source: string | null
+}
+
 /** The parts of a row that come from the traffic itself. */
 export interface RowText {
   /** gRPC method. */
@@ -643,16 +880,57 @@ export type SentState =
   /** The engine cannot tell. */
   | "unknown"
 
+/** Something to notice before allowing an action. */
+export interface ShownCaution {
+  /** Stable name. */
+  kind: string
+  /** Fixed sentence. */
+  text: string
+}
+
 /** One value below the sentence. */
 export interface ShownDetail {
   /** Fixed label from the command. */
   label: string
+  /** Characters that are left out in the middle of a long value. */
+  not_shown: number
   /** Value that a target or an agent may control. */
   untrusted_content: string
 }
 
+/** One value before and after a change. A target or an agent may control both. */
+export interface ShownDifference {
+  /** Value afterwards. Missing when it is removed. */
+  after: string | null
+  /** Value now. Missing when it is added. */
+  before: string | null
+  /** Fixed label from the command. */
+  label: string
+  /** What a new scope rule would open. */
+  meaning: string | null
+}
+
 /** One of the two messages. */
 export type SideInput = "request" | "response"
+
+/** A column that can be sorted, by its name in the query language. */
+export type SortField =
+  | "time"
+  | "method"
+  | "host"
+  | "path"
+  | "status"
+  | "response.type"
+  | "response.size"
+  | "duration"
+
+/** An order of the rows. */
+export interface SortInput {
+  /** Whether the largest or latest comes first. Rows without a value always come last. */
+  descending?: boolean
+  /** What decides the order. */
+  field: SortField
+}
 
 /** Whether the engine can be used. */
 export type State =
@@ -713,8 +991,58 @@ export interface SuggestionOutput {
   transform: string
 }
 
+/** A piece of a value. Show it as plain text and never as markup. */
+export type TextPart =
+  /** Text without hidden characters. */
+  | {
+      kind: "text"
+      text: string
+    }
+  /** A hidden character, or one that changes the direction, written as a code. Mark it, because a value can contain an imitation of it. */
+  | {
+      kind: "code"
+      text: string
+    }
+  /** A moment, for the time zone of the person. */
+  | {
+      kind: "time"
+      text: Timestamp
+    }
+
 /** Milliseconds since the Unix epoch, in UTC. */
 export type Timestamp = number
+
+/** Milliseconds from the start of the exchange to each step. */
+export interface TimingsOutput {
+  connected: number | null
+  finished: number | null
+  first_received: number | null
+  first_sent: number | null
+  last_sent: number | null
+  secured: number | null
+}
+
+/** What the handshake agreed on. */
+export interface TlsOutput {
+  /** Whether the connection went on despite the problems, because the person accepts any certificate of this host. */
+  accepted_by_choice: boolean | null
+  cipher: string | null
+  issuer: string | null
+  key_exchange: string | null
+  /** Hosts and addresses that the certificate is for, at most 16. */
+  names: string[] | null
+  /** Problems of the certificate. Empty after a check without a problem, null without a check. */
+  problems: string[] | null
+  /** Protocol that the server agreed to, such as `h2`. */
+  protocol: string | null
+  /** Whether the handshake carried the server name. */
+  sent_name: boolean | null
+  /** Name that the certificate was issued to. */
+  subject: string | null
+  valid_from: Timestamp | null
+  valid_until: Timestamp | null
+  version: string | null
+}
 
 /** A part of the engine's state. */
 export type Topic =
@@ -728,10 +1056,20 @@ export type Topic =
   | "traffic"
   /** The activity record. */
   | "activity"
-  /** Open questions. */
+  /** Open confirmations. */
   | "approvals"
+  /** What a person allowed for all actions of a kind. */
+  | "rules"
   /** Running jobs. */
   | "jobs"
+
+/** How many exchanges match. */
+export interface Total {
+  /** Matches that were counted. */
+  count: number
+  /** Whether that is all of them. Otherwise there are at least that many. */
+  is_exact: boolean
+}
 
 /** One transform. */
 export interface TransformOutput {
@@ -755,6 +1093,19 @@ export interface TransformOutput {
   summary: string
 }
 
+/** Work that closing the app would end. */
+export interface Unfinished {
+  /** How many commands run. */
+  running: number
+}
+
+/** What the limit of a rule counts. */
+export type Unit =
+  /** Requests to the target. */
+  | "requests"
+  /** Times that the command runs. */
+  | "actions"
+
 /** A folder that cannot be used. */
 export interface Unusable {
   /** Name of the folder. */
@@ -762,6 +1113,17 @@ export interface Unusable {
   /** Why. */
   reason: string
 }
+
+/** Where a confirmation stands. */
+export type WaitState =
+  /** The person has not answered. */
+  | "waiting"
+  /** Allowed. The caller repeats its call now, with the same input and this approval. */
+  | "allowed"
+  /** Refused. Repeating the call returns the person's message. */
+  | "refused"
+  /** It was used, has expired or never existed. */
+  | "ended"
 
 export type Weekday =
   | "monday"
@@ -786,6 +1148,8 @@ export interface WindowSettings {
 export interface ActivitySearchInput {
   /** Kind of actor, such as `user` or `agent`. */
   actor?: string | null
+  /** Only actions that a person was asked about, each of them once. */
+  asked?: boolean
   /** Only entries before this number, which is how the next page is read. */
   before?: number | null
   /** Command name, or an area such as `scope`. */
@@ -810,8 +1174,12 @@ export interface ActivitySearchOutput {
 export interface ApprovalAnswerInput {
   /** The answer. */
   choice: ChoiceInput
+  /** Fingerprint of the question that the person read for this choice. Only a refusal needs none. */
+  fingerprint?: string | null
   /** The question. */
   id: `apr_${string}`
+  /** Tells the caller what to do instead. Only a refusal can have one. */
+  message?: string | null
 }
 
 /** The recorded answer. */
@@ -825,10 +1193,103 @@ export interface ApprovalAnswerOutput {
 /** Input of a command that needs none. */
 export type ApprovalListInput = Record<string, never>
 
-/** Every open question. */
+/** Every open confirmation. */
 export interface ApprovalListOutput {
-  /** Questions, oldest first. */
-  approvals: Question[]
+  /** Confirmations, oldest first. */
+  approvals: OpenQuestion[]
+}
+
+/** Input of reading a question. */
+export interface ApprovalQuestionInput {
+  /** What allowing it would mean. Each choice has words of its own. */
+  choice: Allowance
+  /** The question. */
+  id: `apr_${string}`
+}
+
+/** A question as the person reads it. Nothing is left out: an action that is too large to be shown is refused before there is a question. */
+export interface ApprovalQuestionOutput {
+  /** Label of the button that allows. */
+  allow: string
+  /** What to notice first, with the most important one at the start. */
+  cautions: string[]
+  /** What would change. */
+  changes: ChangeLine[]
+  /** What allowing it means. */
+  choice: Allowance
+  /** Text of others, such as targets or the name of a client. Never show it among the facts. */
+  contents: Fact[]
+  /** Until when it can be answered. */
+  ends: Timestamp
+  /** What the engine itself knows about it, such as the number of requests. */
+  facts: Fact[]
+  /** Goes back with the answer, so that it counts for exactly these words and this choice. */
+  fingerprint: string
+  /** Who asks for what kind of thing, in words of the engine. */
+  heading: string
+  /** The question. */
+  id: `apr_${string}`
+  /** Whether it deserves more care than usual. */
+  is_high_risk: boolean
+  /** Further sentences of the engine, such as that it cannot be undone. */
+  notes: string[]
+  /** What the person states by allowing it. */
+  pledge: string | null
+  /** Label of the button that refuses. */
+  refuse: string
+  /** What "all of this kind" covers. Missing when only this one action is allowed. */
+  rule: string | null
+  /** What would happen, in words of the engine. */
+  sentence: string
+}
+
+/** Input of waiting for a person. */
+export interface ApprovalWaitInput {
+  /** The approval that the waiting call returned. */
+  approval: `apr_${string}`
+  /** Seconds to wait for an answer, 45 at most. Without it, the state is returned at once. */
+  wait_seconds?: number
+}
+
+/** Result of waiting for a person. */
+export interface ApprovalWaitOutput {
+  /** Where the confirmation stands. */
+  state: WaitState
+}
+
+/** Input of a command that needs none. */
+export type DataFindInput = Record<string, never>
+
+/** What is there. */
+export interface DataFindOutput {
+  /** Whether there is a certificate or its key. */
+  has_authority: boolean
+  /** Whether there are settings. That is always so while the engine runs. */
+  has_settings: boolean
+  /** Projects directly in the projects folder, with those that were deleted. */
+  projects: number
+  /** Full path of the projects folder. */
+  projects_folder: string
+  /** Whether that folder is a link. Projects behind it are neither counted nor removed. */
+  projects_folder_is_link: boolean
+  /** Entries in the keychain, without the key of the certificate. */
+  secrets: number
+}
+
+/** Input of a removal. */
+export interface DataRemoveInput {
+  /** What to remove, and nothing else. */
+  kinds: DataKind[]
+}
+
+/** What a removal left. */
+export interface DataRemoveOutput {
+  /** Whether a step failed. What it could not remove is in `left`. */
+  has_failed: boolean
+  /** What is there now. */
+  left: Leftovers
+  /** Whether the settings are removed when the app closes. */
+  settings_on_exit: boolean
 }
 
 /** Input of a command that needs none. */
@@ -1149,6 +1610,36 @@ export interface QueryCompleteOutput {
   suggestions: CompletionOutput[]
 }
 
+/** Input of a command that needs none. */
+export type RuleEndAllAllowedInput = Record<string, never>
+
+/** How many rules ended. */
+export interface RuleEndAllAllowedOutput {
+  /** Rules that allowed something without asking and are gone. */
+  ended: number
+}
+
+/** Input of ending a rule. */
+export interface RuleEndAllowedInput {
+  /** The rule, such as `apr_...`. */
+  rule: string
+}
+
+/** The rule that ended. */
+export interface RuleEndAllowedOutput {
+  /** The rule. */
+  rule: `apr_${string}`
+}
+
+/** Input without any field. */
+export type RuleListAllowedInput = Record<string, never>
+
+/** The rules that apply. */
+export interface RuleListAllowedOutput {
+  /** Rules, newest first. */
+  rules: ListedRule[]
+}
+
 /** Input of the scope test. */
 export interface ScopeExplainInput {
   /** Kind of test. A single manual request when left out. */
@@ -1254,6 +1745,52 @@ export interface TrafficAnnotateOutput {
   changed: `exc_${string}`[]
 }
 
+/** Input of reading how an exchange was carried. */
+export interface TrafficDetailsInput {
+  /** The exchange. */
+  id: `exc_${string}`
+}
+
+/** How an exchange was carried. A null value was not recorded, unless its text says otherwise. */
+export interface TrafficDetailsOutput {
+  /** Whether the connection was protected. */
+  is_encrypted: boolean | null
+  /** Whether an earlier request had already used the connection. */
+  is_reused: boolean | null
+  /** When each step was done. */
+  timings: TimingsOutput | null
+  /** The parts that a target or another program wrote. */
+  traffic: Untrusted<DetailsText>
+}
+
+/** Input of finding text in one message. */
+export interface TrafficFindInput {
+  /** Whether to undo compression and transfer coding of the body first. */
+  decoded?: boolean
+  /** The exchange. */
+  id: `exc_${string}`
+  /** Whether `pattern` is a regular expression. `^` and `$` match at lines, and `\b` knows ASCII words only. */
+  is_regex?: boolean
+  /** Matches to return, at most 10000. */
+  limit?: number | null
+  /** Whether upper and lower case differ. */
+  match_case?: boolean
+  /** Text or regular expression, at most 4096 bytes. */
+  pattern: string
+  /** Which message. */
+  side: SideInput
+}
+
+/** What was found. */
+export interface TrafficFindOutput {
+  /** Whether everything after the last match was searched too. It was not when the time was over, the body is very large, or its encoding is damaged. */
+  is_whole: boolean
+  /** Places in order. They never overlap. */
+  matches: Place[]
+  /** Whether there are more matches than the limit. */
+  more: boolean
+}
+
 /** Input of reading one exchange. */
 export interface TrafficGetInput {
   /** Part of a body to return with it. */
@@ -1278,6 +1815,20 @@ export interface TrafficGetOutput {
   row: Row
 }
 
+/** Input of reading header values for a table. */
+export interface TrafficHeadersInput {
+  /** The headers, at most 8. */
+  columns: ColumnInput[]
+  /** The exchanges, at most 500. */
+  exchanges: `exc_${string}`[]
+}
+
+/** Header values. */
+export interface TrafficHeadersOutput {
+  /** One list per exchange in the order of the input, with one value per column. A repeated header is joined with commas. Values are cut after 256 bytes and then end with `…`. Control characters are replaced. A missing header or exchange gives null. */
+  values: Untrusted<(string | null)[][]>
+}
+
 /** Input of a command that needs none. */
 export type TrafficResumeInput = Record<string, never>
 
@@ -1291,20 +1842,30 @@ export interface TrafficResumeOutput {
 
 /** Input of a search. */
 export interface TrafficSearchInput {
+  /** Whether to count every match too. */
+  count?: boolean
   /** Where the last page ended. */
   cursor?: string | null
   /** Rows to return, at most 500 for a person and 100 for others. */
   limit?: number | null
   /** Query text. Everything matches when it is empty. */
   query?: string | null
+  /** Matches to pass over after the cursor. */
+  skip?: number | null
+  /** An order that replaces the one in the query. Send it again with every cursor. */
+  sort?: SortInput | null
 }
 
 /** One page of rows. */
 export interface TrafficSearchOutput {
   /** Whether the search index still catches up. The rows are complete either way. */
   indexing: boolean
+  /** Whether later exchanges enter at the start of this order. */
+  newest_first: boolean
   /** Matching exchanges in order. */
-  rows: Row[]
+  rows: FoundRow[]
+  /** Matches in the whole project, when the input asked for it. */
+  total: Total | null
   /** Exchanges that could not be checked because a body is damaged. They may match too. */
   unreadable: `exc_${string}`[]
 }
@@ -1395,6 +1956,14 @@ export type Notice =
   | {
       event: Event
     }
+  /** A call of the interface waits for a person. It can come again for the same call, because an action that changed is asked again. */
+  | {
+      asking: Asked
+    }
+  /** The person closes the app while commands run, and the app waits for their decision. */
+  | {
+      leaving: Unfinished
+    }
 
 /** What a command can affect. Every command declares exactly one class. */
 export type PermissionClass =
@@ -1420,6 +1989,13 @@ export interface Commands {
     output: ApprovalAnswerOutput
   }
   "approval.list": { input: ApprovalListInput; output: ApprovalListOutput }
+  "approval.question": {
+    input: ApprovalQuestionInput
+    output: ApprovalQuestionOutput
+  }
+  "approval.wait": { input: ApprovalWaitInput; output: ApprovalWaitOutput }
+  "data.find": { input: DataFindInput; output: DataFindOutput }
+  "data.remove": { input: DataRemoveInput; output: DataRemoveOutput }
   "engine.quit": { input: EngineQuitInput; output: EngineQuitOutput }
   "engine.status": { input: EngineStatusInput; output: EngineStatusOutput }
   "evidence.pin": { input: EvidencePinInput; output: EvidencePinOutput }
@@ -1457,6 +2033,18 @@ export interface Commands {
   }
   "query.check": { input: QueryCheckInput; output: QueryCheckOutput }
   "query.complete": { input: QueryCompleteInput; output: QueryCompleteOutput }
+  "rule.end_all_allowed": {
+    input: RuleEndAllAllowedInput
+    output: RuleEndAllAllowedOutput
+  }
+  "rule.end_allowed": {
+    input: RuleEndAllowedInput
+    output: RuleEndAllowedOutput
+  }
+  "rule.list_allowed": {
+    input: RuleListAllowedInput
+    output: RuleListAllowedOutput
+  }
   "scope.explain": { input: ScopeExplainInput; output: ScopeExplainOutput }
   "scope.set": { input: ScopeSetInput; output: ScopeSetOutput }
   "scope.set_limits": {
@@ -1468,7 +2056,16 @@ export interface Commands {
     input: TrafficAnnotateInput
     output: TrafficAnnotateOutput
   }
+  "traffic.details": {
+    input: TrafficDetailsInput
+    output: TrafficDetailsOutput
+  }
+  "traffic.find": { input: TrafficFindInput; output: TrafficFindOutput }
   "traffic.get": { input: TrafficGetInput; output: TrafficGetOutput }
+  "traffic.headers": {
+    input: TrafficHeadersInput
+    output: TrafficHeadersOutput
+  }
   "traffic.resume": { input: TrafficResumeInput; output: TrafficResumeOutput }
   "traffic.search": { input: TrafficSearchInput; output: TrafficSearchOutput }
   "traffic.stop": { input: TrafficStopInput; output: TrafficStopOutput }

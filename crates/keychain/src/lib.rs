@@ -68,6 +68,13 @@ pub trait Keychain: Send + Sync {
 
     /// Removes a value. Fails with [`KeychainError::Missing`] when there is none.
     fn remove(&self, name: &EntryName) -> Result<(), KeychainError>;
+
+    /// Lists the names of all entries of Rawbyte, without reading a value.
+    ///
+    /// Fails when the keychain cannot be searched, so an empty list means that nothing is there.
+    /// Windows always answers [`KeychainError::Unavailable`]: Credential Manager can only list the
+    /// entries of every program together with their values, and nobody here should read those.
+    fn names(&self) -> Result<Vec<EntryName>, KeychainError>;
 }
 
 /// Gives a value to `store` after the checks that are the same everywhere.

@@ -33,6 +33,12 @@ pub(super) fn remove(name: &str) -> Result<(), KeychainError> {
     run(name, Entry::delete_credential)
 }
 
+/// SECURITY: the system hands out the entries of every program with their values, so nothing asks
+/// for them. The uninstaller removes the entries on Windows.
+pub(super) const fn names() -> Result<Vec<String>, KeychainError> {
+    Err(KeychainError::Unavailable)
+}
+
 fn run<R>(name: &str, call: impl FnOnce(&Entry) -> Result<R, Error>) -> Result<R, KeychainError> {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     entry(name)

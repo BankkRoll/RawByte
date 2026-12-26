@@ -4,7 +4,7 @@ use rawbyte_core::{AgentMode, id::ProjectId};
 use rawbyte_secrets::Redactor;
 use thiserror::Error;
 
-use crate::{Caller, Definition};
+use crate::{Caller, Definition, rule::Place};
 
 /// Live answers that a decision depends on.
 ///
@@ -21,6 +21,40 @@ pub trait Policy: Send + Sync {
 
     /// Whether the target is inside the confirmed scope. Anything unclear is `false`.
     fn in_scope(&self, project: ProjectId, target: &str) -> bool;
+
+    /// Scheme, host and port of a target, in the form that the gate compares. Without it, "allow
+    /// all of this kind" covers only the unchanged action.
+    ///
+    /// SECURITY: parse the target with the same code that connects to it. Two readings of one
+    /// address would let a rule for one host cover another.
+    fn place(&self, target: &str) -> Option<Place> {
+        let _ = target;
+        None
+    }
+
+    /// What a new scope rule would open, in words for the person who is asked about it. `None` if
+    /// the gate would refuse the rule. Without it, a question shows the rule and its cautions only.
+    ///
+    /// SECURITY: let the gate's own rule describe itself. A second reading of the text could tell
+    /// the person something else than what the gate then allows.
+    fn reach(&self, rule: &str) -> Option<String> {
+        let _ = rule;
+        None
+    }
+
+    /// Whether a person stopped all target traffic. An approval does not change that.
+    fn is_stopped(&self, project: ProjectId) -> bool {
+        let _ = project;
+        false
+    }
+
+    /// Whether the app can ask a person about their own actions.
+    ///
+    /// With `true`, also a person's own change of controls, deletion for good or view of a secret
+    /// waits for an answer, unless it is a change that only reduces what is allowed.
+    fn confirms_own_changes(&self) -> bool {
+        false
+    }
 
     /// Whether a person switched on denial-of-service tests for this project.
     fn allows_denial_of_service(&self, project: ProjectId) -> bool {

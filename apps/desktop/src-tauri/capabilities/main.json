@@ -1,15 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window can call the engine's commands, hear its notices, open pages of the website by name, save its appearance and hear when another window changed it. The app confirms dangerous commands outside the window. It has no file, shell or network access.",
+  "description": "The main window can call the engine's commands, stop its own calls, hear its notices, answer whether the app may quit while work runs, open pages of the website by name, save its appearance and hear when another window changed it. It has no file, shell or network access.",
   "local": true,
   "windows": ["main"],
   "permissions": [
     "allow-engine-call",
+    "allow-engine-cancel",
     "allow-engine-forecast",
     "allow-engine-retry",
     "allow-engine-state",
     "allow-open-page",
+    "allow-quit-answer",
     "allow-save-appearance",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

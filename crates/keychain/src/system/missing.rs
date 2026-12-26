@@ -15,3 +15,7 @@ pub(super) fn set(_name: &str, _value: &[u8]) -> Result<(), KeychainError> {
 pub(super) fn remove(_name: &str) -> Result<(), KeychainError> {
     Err(KeychainError::Unavailable)
 }
+
+pub(super) const fn names() -> Result<Vec<String>, KeychainError> {
+    Err(KeychainError::Unavailable)
+}

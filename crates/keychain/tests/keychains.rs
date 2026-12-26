@@ -81,8 +81,21 @@ fn behaves_like_a_keychain(keychain: &dyn Keychain) {
         );
     }
 
+    lists(keychain, name, true);
     keychain.remove(name).unwrap();
     assert_eq!(keychain.get(name).unwrap_err(), KeychainError::Missing);
+    lists(keychain, name, false);
+}
+
+fn lists(keychain: &dyn Keychain, name: &EntryName, expected: bool) {
+    match keychain.names() {
+        Ok(names) => assert_eq!(names.contains(name), expected),
+        // Windows would hand out the values of every program along with the names.
+        Err(error) => assert!(
+            cfg!(windows) && error == KeychainError::Unavailable,
+            "{error}"
+        ),
+    }
 }
 
 #[test]
